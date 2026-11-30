@@ -5,20 +5,21 @@ Data/RecipeSources.lua: who teaches, sells, drops or rewards each recipe, by rec
 new or changed in Forever (tools/recipe_sources.py, which names the other sources read for it).
 
 Spawns, trainers' spell lists, the 1.12 teaching spells and vendors' stock come from cmangos/classic-db (GPL-3.0),
-pinned to one commit and cached in ~/.cache/professionsforever/classic-db. A trainer inside a dungeon is placed at
+read at its newest commit and cached in ~/.cache/professionsforever/classic-db. A trainer inside a dungeon is placed at
 that dungeon's entrance. Trainer rows seen on a Forever build come from ForeverTDB (advocaite/TrinityCore, GPL-2.0 or later),
-pinned to one release and cached in ~/.cache/professionsforever/forever-tdb (bsdtar unpacks it): the trainers
+its newest forever-tdb release, cached in ~/.cache/professionsforever/forever-tdb (bsdtar unpacks it): the trainers
 classic-db lacks with what they teach, and the skill and cost to learn a recipe, which win over 1.12's. Its rows
 without a Forever build are its 1.12 base, which duplicates classic-db, and are not read. Spell names, skill, faction and map data come from the wago.tools
 tables for the WoW: Forever build (product wowf), cached the same way gen_recipes.py does; run that first, since
-the reagents come from its Data/Recipes.lua. Run it by hand when the pin or the Forever build moves; leave the
-attribution in the generated file.
+the reagents come from its Data/Recipes.lua. Nothing is pinned: every run takes the newest of each source and names
+it in the generated files. Run it by hand; leave the attribution in the generated file.
 
 Usage: tools/gen_npcs.py [--build 1.60.1.70888] [--refresh]
     no --build   use the newest wowf build wago.tools lists
     --refresh    download the Wago tables and the classic-db dump again even if cached
 """
 import argparse
+import functools
 import gzip
 import re
 import subprocess
@@ -33,18 +34,20 @@ from wago import CACHE, cached_table, fetch, latest_build, rows
 wago.AGENT = "ProfessionsForever-npc-generator (run by hand)"
 
 CLASSIC_DB = "cmangos/classic-db"
-COMMIT = "c33f90b8eeb3f8bacb53d5cbfee45075c80b416c"
-DUMP = "Full_DB/ClassicDB_1_12_1_z2815.sql.gz"
-DUMP_CACHE = CACHE.parent / "classic-db" / COMMIT / "ClassicDB.sql.gz"
+DUMP_FOLDER = "Full_DB"  # holds the one full dump, a .sql.gz
 TDB = "advocaite/TrinityCore"
-TDB_TAG = "forever-tdb-2026-10-14"
-TDB_ASSET = "TDB_full_forever_2026_10_14.7z"
-TDB_SQL = "TDB_full_world_forever_2026_10_14.sql"
-TDB_CACHE = CACHE.parent / "forever-tdb" / TDB_TAG.removeprefix("forever-tdb-") / TDB_SQL
+TDB_TAGS = "forever-tdb-"  # its ForeverTDB releases: forever-tdb-2026-10-14, with the dump as a .7z
+TDB_SQL = "TDB_full_world_*.sql"  # the world database in that archive
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "Data" / "ClassicNpcs.lua"
 SOURCES = ROOT / "Data" / "RecipeSources.lua"
 RECIPES = ROOT / "Data" / "Recipes.lua"
+RECORDED = ROOT / "Data" / "Npcs.lua"  # players' recordings, merged by tools/merge_npcs.lua
+NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not selling a recipe a source names them for
+# The reputation discount a trainer's price may have been recorded with: 10% from Honored, in 1.12 and in Forever
+# (Friendly pays the full price there, as the WhatsTraining addon found on build 1.60.1.70205).
+DISCOUNTS = (10,)
+HONORED = 10
 
 WAGO_TABLES = ("UiMap", "UiMapAssignment", "FactionTemplate", "SkillLine", "SkillLineAbility", "SpellName", "AreaTable", "Map",
                *recipe_sources.TABLES)
@@ -83,20 +86,42 @@ TOKEN = re.compile(r"'((?:[^'\\]|\\.|'')*)'|(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)|(
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "Z": "\x1a"}
 
 
+def classic_commit():
+    return recipe_sources.newest_commit(CLASSIC_DB)
+
+
 def download_dump(refresh):
-    if refresh or not DUMP_CACHE.exists():
-        print(f"downloading {DUMP} ({COMMIT[:8]})")
-        DUMP_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        DUMP_CACHE.write_bytes(fetch(f"https://raw.githubusercontent.com/{CLASSIC_DB}/{COMMIT}/{DUMP}"))
+    """The path of classic-db's full dump at its newest commit, downloaded once."""
+    commit = classic_commit()
+    target = CACHE.parent / "classic-db" / commit / "ClassicDB.sql.gz"
+    if refresh or not target.exists():
+        dump, = recipe_sources.folder_files(CLASSIC_DB, commit, DUMP_FOLDER, ".sql.gz")
+        print(f"downloading {dump} ({commit[:8]})")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(fetch(f"https://raw.githubusercontent.com/{CLASSIC_DB}/{commit}/{dump}"))
+    return target
+
+
+@functools.lru_cache(maxsize=None)
+def tdb_release():
+    """The newest ForeverTDB release: (its tag, where its archive downloads from)."""
+    newest = next(r for r in recipe_sources.github(f"{TDB}/releases") if r["tag_name"].startswith(TDB_TAGS))
+    archive, = (a["browser_download_url"] for a in newest["assets"] if a["name"].endswith(".7z"))
+    return newest["tag_name"], archive
 
 
 def download_tdb():
-    if not TDB_CACHE.exists():
-        print(f"downloading {TDB_ASSET} ({TDB_TAG})")
-        archive = TDB_CACHE.with_name("tdb.7z")
-        archive.parent.mkdir(parents=True, exist_ok=True)
-        archive.write_bytes(fetch(f"https://github.com/{TDB}/releases/download/{TDB_TAG}/{TDB_ASSET}"))
-        subprocess.run(["bsdtar", "-xf", archive, "-C", archive.parent, TDB_SQL], check=True)
+    """The path of the newest ForeverTDB release's world database, downloaded and unpacked once."""
+    tag, url = tdb_release()
+    folder = CACHE.parent / "forever-tdb" / tag.removeprefix(TDB_TAGS)
+    if not list(folder.glob(TDB_SQL)):
+        print(f"downloading {url.rsplit('/', 1)[-1]} ({tag})")
+        archive = folder / "tdb.7z"
+        folder.mkdir(parents=True, exist_ok=True)
+        archive.write_bytes(fetch(url))
+        subprocess.run(["bsdtar", "-xf", archive, "-C", folder, TDB_SQL], check=True)
+    sql, = folder.glob(TDB_SQL)
+    return sql
 
 
 def unescape(text):
@@ -194,6 +219,112 @@ def hostile_to(player, npc):
     return int(player["EnemyGroup"]) & int(npc["FactionGroup"]) != 0
 
 
+def base_price(cost):
+    """A 1.12 trainer price with the Honored discount taken back out, when it looks recorded with one. Trainer prices
+    are multiples of 50 copper from a silver up (209 of the 212 seen on a Forever build are), so one that is not, and
+    is exactly 10% under such a multiple, was read by a character with the discount: 405 is 450."""
+    if cost < 100 or cost % 50 == 0:
+        return cost
+    for base in range(cost * 100 // (100 - HONORED) // 50 * 50, cost * 2, 50):
+        if base * (100 - HONORED) // 100 == cost:
+            return base
+        if base * (100 - HONORED) // 100 > cost:
+            break
+    return cost
+
+
+def not_sold():
+    """{recipe spell: {vendor npc}} from tools/not_sold.tsv."""
+    out = {}
+    for line in NOT_SOLD.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            spell, npc = line.split("\t")[:2]
+            out.setdefault(int(spell), set()).add(int(npc))
+    return out
+
+
+def recorded():
+    """What players' trainer windows showed, from Data/Npcs.lua: {recipe spell: {npc}} seen teaching it,
+    {recipe spell: {npc}} whose full list lacked it, {recipe spell: (skill, cost)} asked for it."""
+    text = RECORDED.read_text(encoding="utf-8")
+
+    def block(name, entry):
+        body = re.search(rf"^    {name} = \{{\n(.*?)^    \}},", text, re.S | re.M)
+        return re.findall(rf"\[(\d+)\] = {entry}", body.group(1)) if body else []
+
+    taught = {int(spell): {int(i) for i in ids.split(",")} for spell, ids in block("trainerRecipes", r'"([\d,]+)"')}
+    absent = {int(spell): {int(i) for i in ids.split(",")} for spell, ids in block("trainerNot", r'"([\d,]+)"')}
+    learn = {int(spell): (int(skill), int(cost)) for spell, skill, cost in block("trainerLearn", r"\{ (\d+), (\d+) \}")}
+    return taught, absent, learn
+
+
+def recorded_supply():
+    """What players' vendor windows showed of a recipe item's supply, from Data/Npcs.lua: {(vendor, item): whether it
+    was limited}. An item seen both ways counts as limited, as the addon has it."""
+    text = RECORDED.read_text(encoding="utf-8")
+    body = re.search(r"^    vendors = \{\n(.*?)^    \},", text, re.S | re.M)
+    seen = {}
+    for npc, entry in re.findall(r"^        \[(\d+)\] = \{(.*)\},$", body.group(1) if body else "", re.M):
+        for field, limited in (("noLimit", False), ("limited", True)):
+            ids = re.search(rf'\b{field} = "([\d,]+)"', entry)
+            for item in re.findall(r"\d+", ids.group(1) if ids else ""):
+                seen[int(npc), int(item)] = limited
+    return seen
+
+
+def apply_supply(sources, item_spell, names):
+    """A vendor's supply of a recipe as players saw it replaces what the sources say of it (1.12's data, mostly):
+    Forever's vendors don't always follow it. Only for a vendor some source lists. Returns the lines to report."""
+    report = []
+    for (npc, item), limited in sorted(recorded_supply().items()):
+        spell = item_spell.get(item)
+        if spell is None or npc not in sources.by_spell.get(spell, {}).get("V", {}):
+            continue
+        if ((spell, npc) in sources.limited) != limited:
+            (sources.limited.add if limited else sources.limited.discard)((spell, npc))
+            report.append(f"{names(spell)} ({spell}): vendor {npc}'s supply is {'limited' if limited else 'not limited'}"
+                          f" (was {'not limited' if limited else 'limited'})")
+    return report
+
+
+def apply_recorded(sources, recipes, classic_learn, forever_learn, trainer_learn, names):
+    """Players' recordings come before every other source. A trainer seen teaching a recipe is a source of it ("p"). A
+    trainer whose full list lacked a recipe is taken off it, and a recipe left with no trainer loses the skill and cost
+    1.12's trainers asked. The skill and cost a trainer asked replace any other. Returns the lines to report."""
+    taught, absent, learn = recorded()
+    report = []
+    for spell, npcs in taught.items():
+        if spell in recipes:
+            for npc in npcs:
+                sources.add(spell, "T", npc, "p")
+    for spell, npcs in sorted(absent.items()):
+        by_kind = sources.by_spell.get(spell, {})
+        trainers = by_kind.get("T", {})
+        gone = sorted(npc for npc in npcs if trainers.get(npc, "p") != "p")
+        for npc in gone:
+            del trainers[npc]
+        if gone and not trainers:
+            del by_kind["T"]
+            if not by_kind:
+                del sources.by_spell[spell]
+            was = trainer_learn.pop(spell, None)
+            classic_learn.pop(spell, None)
+            forever_learn.pop(spell, None)
+            report.append(f"{names(spell)} ({spell}): no trainer teaches it; taken off {gone}"
+                          + (f", with its skill {was[0]} and cost {was[1]}" if was else ""))
+        elif gone:
+            report.append(f"{names(spell)} ({spell}): taken off {gone}; {len(trainers)} other trainers keep it")
+    for spell, (skill, cost) in sorted(learn.items()):
+        if spell in recipes and sources.by_spell.get(spell, {}).get("T"):
+            was = trainer_learn.get(spell)
+            forever_learn[spell] = (skill, cost)
+            trainer_learn[spell] = (skill, cost, True)
+            if not was or was[:2] != (skill, cost):
+                report.append(f"{names(spell)} ({spell}): a trainer asks skill {skill}, {cost} copper"
+                              + (f" (was skill {was[0]}, {was[1]} copper{'' if was[2] else ', from 1.12'})" if was else " (new)"))
+    return report
+
+
 def generate(tables, sql, tdb):
     spell_names = {r["ID"]: r["Name_lang"] for r in rows(tables["SpellName"])}
     skill_names = {int(r["ID"]): r["DisplayName_lang"] for r in rows(tables["SkillLine"]) if int(r["ID"]) in PROFESSIONS}
@@ -246,14 +377,17 @@ def generate(tables, sql, tdb):
 
     # (from a template, entry) -> {(spell, skill needed to learn it)}, to tell which ranks a trainer teaches.
     trainer_reqs = {}
-    # recipe spell -> {(skill needed to learn it, cost in copper)} of 1.12's trainers
-    classic_learn = {}
+    # recipe spell -> {(skill needed to learn it, cost in copper)} of 1.12's trainers, a price recorded with the
+    # Honored discount put back to the trainer's own (base_price); `undiscounted` are the recipes that had one.
+    classic_learn, undiscounted = {}, set()
     for table in ("npc_trainer", "npc_trainer_template"):
         for r in records(sql[table]):
             trainer_reqs.setdefault((table.endswith("template"), r["entry"]), set()).add((r["spell"], r["reqskillvalue"]))
             spell = learns.get(r["spell"], r["spell"])
             if spell in recipes:
-                classic_learn.setdefault(spell, set()).add((r["reqskillvalue"], r["spellcost"]))
+                cost = base_price(r["spellcost"])
+                undiscounted.update({spell} if cost != r["spellcost"] else ())
+                classic_learn.setdefault(spell, set()).add((r["reqskillvalue"], cost))
 
     def sides_of(faction):
         npc = templates.get(str(faction))
@@ -361,16 +495,23 @@ def generate(tables, sql, tdb):
         for s in taught:
             sources.add(s, "T", npc_id, "d")
 
+    stats["recorded"] = apply_recorded(sources, recipes, classic_learn, forever_learn, trainer_learn,
+                                       lambda spell: spell_names.get(str(spell), "?"))
+
     # Forever's recipe items, and who sells, drops or rewards them.
     item_spell = recipe_sources.recipe_items(tables, recipes)
     stats["QuestieDB sources"] = recipe_sources.questie(item_spell, sources)
     forever_db = recipe_sources.ForeverDB()
     forever_db.add(item_spell, sources)
     stats["forever-db sources"] = forever_db.count
-    # A vendor classic-db doesn't have selling a recipe or a reagent is placed from forever-db.
+    net = recipe_sources.ForeverDBNet()
+    stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
+    stats["ForeverDB.net sources"] = net.count
+    # A vendor classic-db doesn't have selling a recipe or a reagent is placed from forever-db, else where
+    # ForeverDB.net's players saw it.
     for by_kind in sources.by_spell.values():
         for npc_id in by_kind.get("V", ()):
-            entry = npc_id not in out["vendors"] and forever_db.npc(npc_id, maps.zones)
+            entry = npc_id not in out["vendors"] and (forever_db.npc(npc_id, maps.zones) or net.npc(npc_id, maps.zones))
             if entry:
                 out["vendors"][npc_id] = entry
     # Where each quest that rewards a recipe is given, from forever-db.
@@ -417,7 +558,24 @@ def generate(tables, sql, tdb):
         door = next((d for d in doors if here & {d[0], *d[2]}), None) or next((d for d in doors if d[1] == instances[m]), None)
         dungeons[m] = {"name": instances[m], **({"uiMap": area_ui[door[3]], "x": door[4] / 100, "y": door[5] / 100} if door else {})}
     stats["dungeons with an entrance"] = sum(1 for d in dungeons.values() if "uiMap" in d)
-    tagged = recipe_sources.tags(tables, recipes, classic_spells, classic_learn, forever_learn)
+    # Vendors reviewed by hand as not selling a recipe come off it, whatever source named them.
+    banned, dropped = not_sold(), []
+    for spell, npcs in sorted(banned.items()):
+        by_kind = sources.by_spell.get(spell, {})
+        gone = sorted(npc for npc in npcs if by_kind.get("V", {}).pop(npc, None))
+        for kind in "VD":  # forever-db also lists a vendor as dropping what it sells
+            for npc in npcs:
+                by_kind.get(kind, {}).pop(npc, None)
+            if kind in by_kind and not by_kind[kind]:
+                del by_kind[kind]
+        if spell in sources.by_spell and not by_kind:
+            del sources.by_spell[spell]
+        dropped.append(f"{spell_names.get(str(spell), '?')} ({spell}): vendors {sorted(npcs)} do not sell it"
+                       + (f"; taken off {gone}" if gone else "; no source named them"))
+    stats["not sold"] = (banned, dropped)
+    stats["supply"] = apply_supply(sources, item_spell, lambda spell: spell_names.get(str(spell), "?"))
+    stats["undiscounted"] = len(undiscounted)
+    tagged = recipe_sources.tags(tables, recipes, classic_spells, classic_learn, forever_learn, DISCOUNTS)
     stats.update({"recipes": len(recipes), "in 1.12": len(classic_spells), "with a source": len(sources.by_spell)})
     for kind in "TVDOQ":
         stats[f"with {kind}"] = sum(1 for by_kind in sources.by_spell.values() if by_kind.get(kind))
@@ -448,14 +606,30 @@ def entry_text(e):
     return "{ " + ", ".join(parts) + " }"
 
 
-def credits():
+def credits(net_credit, net_version):
     return [
-        f"-- Trainers, vendors and their limited supplies: {CLASSIC_DB} (GPL-3.0), commit {COMMIT}.",
-        f"-- Forever's own trainers, and the skill and cost to learn a recipe seen on a Forever build: {TDB} ForeverTDB (GPL-2.0 or later), release {TDB_TAG}.",
-        f"-- Vendors, drops, objects and quest rewards: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.FOREVER_DB_COMMIT},",
-        f"-- and QuestieDB ({recipe_sources.QUESTIE}, commit {recipe_sources.QUESTIE_COMMIT}; also the dungeon entrances), whose team allows copying under the",
+        net_credit,
+        "-- Vendors seen selling a recipe item in Forever, their limited supplies, and single drops and quests: ForeverDB.net's addon,",
+        f"-- version {net_version} (GPL-3.0 with an attribution term: keep the line above).",
+        f"-- Trainers, vendors and their limited supplies: {CLASSIC_DB} (GPL-3.0), commit {classic_commit()}.",
+        f"-- Forever's own trainers, and the skill and cost to learn a recipe seen on a Forever build: {TDB} ForeverTDB (GPL-2.0 or later), release {tdb_release()[0]}.",
+        f"-- Vendors, drops, objects and quest rewards: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.newest_commit(recipe_sources.FOREVER_DB)},",
+        f"-- and QuestieDB ({recipe_sources.QUESTIE}, commit {recipe_sources.newest_commit(recipe_sources.QUESTIE)}; also the dungeon entrances), whose team allows copying under the",
         "-- GPLv3 terms. QuestieDB's data will be removed from this file on request.",
     ]
+
+
+def render_not_sold(banned):
+    lines = [
+        "",
+        "-- [recipe spell ID] = \",npcId,npcId,\": vendors that do not sell the recipe in Forever although a source says so,",
+        "-- reviewed by hand (tools/not_sold.tsv). Taken off FP.RecipeSources above; kept for the vendors Questie lists.",
+        "FP.RecipeNotSold = {",
+    ]
+    for spell in sorted(banned):
+        lines.append(f'    [{spell}] = ",{",".join(map(str, sorted(banned[spell])))},",')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 
 def render_learn(trainer_learn):
@@ -526,9 +700,9 @@ def render_specs(specs):
 def render(out, build):
     lines = [
         "-- Generated by tools/gen_npcs.py - do not edit.",
-        f"-- Spawns, trainer spell lists and vendor stock: {CLASSIC_DB} (GPL-3.0), commit {COMMIT}.",
-        f"-- Forever's own trainers: {TDB} ForeverTDB (GPL-2.0 or later), release {TDB_TAG}.",
-        f"-- Forever's own recipe vendors: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.FOREVER_DB_COMMIT}.",
+        f"-- Spawns, trainer spell lists and vendor stock: {CLASSIC_DB} (GPL-3.0), commit {classic_commit()}.",
+        f"-- Forever's own trainers: {TDB} ForeverTDB (GPL-2.0 or later), release {tdb_release()[0]}.",
+        f"-- Forever's own recipe vendors: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.newest_commit(recipe_sources.FOREVER_DB)}.",
         f"-- Spells, skills, factions and maps: wago.tools DB2 tables (product wowf, build {build}).",
         "local _, FP = ...",
         "",
@@ -553,13 +727,34 @@ def main():
 
     build = args.build or latest_build()
     tables = {t: cached_table(build, t, args.refresh) for t in WAGO_TABLES}
-    download_dump(args.refresh)
-    download_tdb()
-    out, sources, trainer_learn, tagged, item_spell, quests, specs, droppers, stats = generate(tables, load_dump(DUMP_CACHE, SQL_TABLES), load_dump(TDB_CACHE, TDB_TABLES))
+    out, sources, trainer_learn, tagged, item_spell, quests, specs, droppers, stats = generate(
+        tables, load_dump(download_dump(args.refresh), SQL_TABLES), load_dump(download_tdb(), TDB_TABLES))
+    corrections = stats.pop("recorded")
+    banned, dropped = stats.pop("not sold")
+    undiscounted = stats.pop("undiscounted")
+    supply = stats.pop("supply")
+    net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
+    print(f"{len(corrections)} corrections from players' recordings ({RECORDED.name}):")
+    for line in corrections:
+        print("  " + line)
+    print(f"{len(dropped)} recipes with a vendor reviewed as not selling them ({NOT_SOLD.name}):")
+    for line in dropped:
+        print("  " + line)
+    print(f"{len(supply)} vendor supplies corrected from players' recordings ({RECORDED.name}):")
+    for line in supply:
+        print("  " + line)
+    print(f"ForeverDB.net {net_version}: {net_unlimited} vendor supplies 1.12 has as limited are not limited in Forever")
+    print(f"{len(net_added)} sources new from ForeverDB.net {net_version}:")
+    for line in net_added:
+        print("  " + line)
+    print(f"{len(net_unmatched)} ForeverDB.net drops and quests not matched to one id by name:")
+    for line in net_unmatched:
+        print("  " + line)
+    print(f"{undiscounted} recipes had a 1.12 trainer price recorded with the Honored discount: put back to the trainer's own")
     texts = {TARGET: render(out, build),
-             SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits()) + render_learn(trainer_learn)
-                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers)}
+             SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version)) + render_learn(trainer_learn)
+                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned)}
     for target, text in texts.items():
         old = target.read_text(encoding="utf-8") if target.exists() else ""
         target.write_text(text, encoding="utf-8")

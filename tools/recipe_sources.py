@@ -3,25 +3,36 @@ beside the NPCs those sources name. Not run by itself.
 
 Every source is a (kind, id) pair with the code of the best source that has it. Sources in priority order:
 
-    p  a player's recording on a Forever build (none are merged yet)
+    p  a player's recording on a Forever build (Data/Npcs.lua, merged by tools/merge_npcs.lua): the trainers seen
+       teaching a recipe; a trainer seen not to teach one is taken off it whatever source named it
     w  the Forever client (wago.tools, product wowf)
     t  QuestieDB Forever, traced in game by players
     q  QuestieDB Forever, its base and generated Forever delta
+    n  ForeverDB.net, what its players' addons recorded in Forever: vendors seen selling a recipe item, and whether
+       its supply there is limited (which replaces what 1.12's data says), and a recipe item's one known drop or quest
     f  forever-db, a merge of open databases (it does not say which of them has a given vendor or drop)
     d  ForeverTDB, rows seen on a Forever build
     c  cmangos classic-db: a 1.12 fact, not confirmed in Forever
 
 Kinds: T trainer, V vendor, L vendor with a limited supply, D creature drop, O object (chest, node), Q quest reward.
 
-QuestieDB (Questie/QuestieDB) and forever-db (foreverfraddons/forever-db) are pinned to one commit each and cached in
-~/.cache/professionsforever. Recipe items are joined to recipe spells by ID with the Forever client's item effects.
+No source is pinned to a version: every run takes the newest of each, and the generated files name what they were made
+from. QuestieDB (Questie/QuestieDB) and forever-db (foreverfraddons/forever-db) are read at the newest commit of their
+main branch, cached by commit. ForeverDB.net's data (another project than forever-db) is read from its ForeverDB addon
+as installed in the AddOns folder in .addons-path, whatever version that is. It is GPL-3.0 with an attribution term:
+the generated file keeps its "-- Data: ForeverDB.net" line, and the addon credits "Data from ForeverDB.net
+(https://foreverdb.net)" (About, README). Recipe items are joined to recipe spells by ID with the Forever client's
+item effects.
 """
+import functools
+import json
 import re
+import sys
+from pathlib import Path
 
 from wago import CACHE, fetch, rows
 
 QUESTIE = "Questie/QuestieDB"
-QUESTIE_COMMIT = "4f628e8328ed8923ffba169c8b432996e0a7a326"
 QUESTIE_BASE = "data/Forever/foreverItemDB.lua"
 # Applied over the base in this order, as QuestieDB does: its generated Forever delta, its hand-written fixes, traces.
 QUESTIE_DELTAS = ("src/corrections/Forever/generated/foreverBaseItem.lua", "src/corrections/Forever/foreverItemFixes.lua")
@@ -32,10 +43,7 @@ QUESTIE_FIELDS = {"npcDrops": "D", "objectDrops": "O", "questRewards": "Q", "ven
 QUESTIE_INDEX = {"npcDrops": 2, "objectDrops": 3, "questRewards": 6, "vendors": 14}
 
 FOREVER_DB = "foreverfraddons/forever-db"
-FOREVER_DB_COMMIT = "7cbe0ad546f82b45cc8849534f829b9ce4e1446c"
-FOREVER_DB_FILES = ("ForeverDB/ForeverDB.lua", "ForeverDB/ForeverDB_3.lua", "ForeverDB_Full/ForeverDB_Full.lua",
-                    "ForeverDB_Full/ForeverDB_Full_2.lua", "ForeverDB_Full/ForeverDB_Full_3.lua",
-                    "ForeverDB_Full/ForeverDB_Full_4.lua", "ForeverDB_Full/ForeverDB_Full_5.lua")
+FOREVER_DB_FOLDERS = ("ForeverDB", "ForeverDB_Full")  # its data is split over the .lua files of these two addons
 # Its tables read here: vendors, creature drops, object drops and quest rewards per item; an NPC's name, the side it is
 # friendly to and its spots on Forever's maps (uiMap -> x, y, ... in thousandths); a quest's name and levels, who gives
 # it ("c" creature or "o" object, then the id) and who may take it; an object's name.
@@ -44,18 +52,35 @@ FOREVER_DB_TABLES = {"vend": "V", "drop": "D", "odrop": "O", "rew": "Q", "npc": 
 # A quest's first qx value: the side in the high 32 bits (1 Alliance, 2 Horde, 0 by race), the races in the low ones.
 ALLIANCE_RACES, HORDE_RACES = 77, 178
 
+FOREVERDB_NET_CREDIT = "-- Data: ForeverDB.net"
+
 TABLES = ("SkillLineAbility", "SpellReagents", "SpellEffect", "ItemEffect", "ItemXItemEffect")
 LEARN_TRIGGER = "6"  # ItemEffect.TriggerType of a recipe item's "learn" effect
 CREATE_ITEM = "24"   # SpellEffect.Effect that makes an item
-PRIORITY = "pwtqfdc"
+PRIORITY = "pwtqnfdc"
 KINDS = "TVLDOQ"
 MOST = 10  # creatures or objects listed for one recipe, the likeliest first: a world drop has hundreds
 
 LUA_TOKEN = re.compile(r"""\s*(?:(-?\d+(?:\.\d+)?)|'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|(nil|true|false)|\[(-?\d+)\]\s*=|([{},]))""")
 
 
+def github(path):
+    return json.loads(fetch(f"https://api.github.com/repos/{path}"))
+
+
+@functools.lru_cache(maxsize=None)
+def newest_commit(repo):
+    """The newest commit of a GitHub repository's main branch: what a run reads the repository at."""
+    return github(f"{repo}/commits?per_page=1")[0]["sha"]
+
+
+def folder_files(repo, commit, folder, ending):
+    """The paths of a folder's files with that ending, at a commit."""
+    return sorted(e["path"] for e in github(f"{repo}/contents/{folder}?ref={commit}") if e["name"].endswith(ending))
+
+
 def cached_file(repo, commit, path):
-    """A file of a GitHub repository at a pinned commit, downloaded once."""
+    """A file of a GitHub repository at a commit, downloaded once."""
     target = CACHE.parent / repo.split("/")[1].lower() / commit / path.rsplit("/", 1)[-1]
     if not target.exists():
         print(f"downloading {path} ({repo} {commit[:8]})")
@@ -162,7 +187,7 @@ class Sources:
 def questie(item_spell, sources):
     """Adds what QuestieDB's Forever data lists for the recipe items; returns how many sources it gave."""
     lists = {}  # (item, field) -> ids
-    with open(cached_file(QUESTIE, QUESTIE_COMMIT, QUESTIE_BASE), encoding="utf-8") as f:
+    with open(cached_file(QUESTIE, newest_commit(QUESTIE), QUESTIE_BASE), encoding="utf-8") as f:
         for line in f:
             m = re.match(r"\[(\d+)\] = (\{.*\}),$", line)
             if m and int(m.group(1)) in item_spell:
@@ -172,7 +197,7 @@ def questie(item_spell, sources):
                         lists[int(m.group(1)), field] = set(entry[index - 1])
 
     def changes(path):
-        text = cached_file(QUESTIE, QUESTIE_COMMIT, path).read_text(encoding="utf-8")
+        text = cached_file(QUESTIE, newest_commit(QUESTIE), path).read_text(encoding="utf-8")
         for block in re.finditer(r"^        \[(\d+)\] = \{(.*?)^        \},", text, re.M | re.S):
             item = int(block.group(1))
             if item in item_spell:
@@ -199,7 +224,7 @@ def questie(item_spell, sources):
 def dungeon_doors():
     """QuestieDB's dungeon entrances: [(the dungeon's area ID, its name, its other area IDs, the zone's area ID, x, y)],
     x and y in hundredths of the zone's map. The first entrance of each; a battleground's depends on the side and is left out."""
-    text = open(cached_file(QUESTIE, QUESTIE_COMMIT, QUESTIE_DUNGEONS), encoding="utf-8").read()
+    text = open(cached_file(QUESTIE, newest_commit(QUESTIE), QUESTIE_DUNGEONS), encoding="utf-8").read()
     entry = re.compile(r'^\s*\[(\d+)\] = \{"([^"]*)",(?:nil|\{([\d,]*)\}),\d+,\{\{(\d+), ?([\d.]+), ?([\d.]+)\}', re.M)
     return [(int(m[1]), m[2], [int(a) for a in (m[3] or "").split(",") if a], int(m[4]), float(m[5]), float(m[6]))
             for m in entry.finditer(text)]
@@ -210,9 +235,10 @@ class ForeverDB:
 
     def __init__(self, tables=FOREVER_DB_TABLES):
         self.raw = {t: {} for t in tables}
-        for path in FOREVER_DB_FILES:
+        commit = newest_commit(FOREVER_DB)
+        for path in (p for folder in FOREVER_DB_FOLDERS for p in folder_files(FOREVER_DB, commit, folder, ".lua")):
             current = None
-            with open(cached_file(FOREVER_DB, FOREVER_DB_COMMIT, path), encoding="utf-8") as f:
+            with open(cached_file(FOREVER_DB, commit, path), encoding="utf-8") as f:
                 for line in f:
                     if line.startswith("D."):
                         current = self.raw.get(line[2:line.index(" ")])
@@ -268,10 +294,91 @@ class ForeverDB:
                             "horde": side == 2 or side == 0 and (not races or bool(races & HORDE_RACES))}
 
 
-def tags(tables, recipe_spells, classic_spells, classic_learn, forever_learn):
+class ForeverDBNet:
+    """ForeverDB.net's vendors and item facts, from its addon's Data folder as installed."""
+
+    def __init__(self):
+        paths = Path(__file__).resolve().parent.parent / ".addons-path"
+        addons = next((line.strip() for line in paths.read_text(encoding="utf-8").splitlines()
+                       if line.strip() and not line.startswith("#")), None) if paths.exists() else None
+        addon = Path(addons or "") / "ForeverDB"
+        toc = addon / "ForeverDB.toc"
+        if not (addons and toc.exists()):
+            sys.exit("The ForeverDB addon (ForeverDB.net) is not in the AddOns folder in .addons-path: install it to generate")
+        self.version = re.search(r"^## Version: (\S+)", toc.read_text(encoding="utf-8"), re.M).group(1)
+        npcs = (addon / "Data" / "NPCs.lua").read_text(encoding="utf-8")
+        items = (addon / "Data" / "Items.lua").read_text(encoding="utf-8")
+        self.credit = next((line for line in npcs.splitlines() if line.startswith(FOREVERDB_NET_CREDIT)), None)
+        if not self.credit:
+            sys.exit("ForeverDB.net's credit line is missing from its data; refusing to use it without it")
+
+        def table(name):
+            return lua_value(next(line for line in npcs.splitlines() if line.startswith(f"ns.{name} = "))[len(name) + 6:])
+        # [npc] = [name, title, ui map, x, y (percent), side ("A", "H" or ""), 1 when seen in Forever]
+        self.npcs = table("npcs")
+        # [item] = [npc, price, stack, limited supply (how many; 0 for none), npc, ...]
+        self.sold = table("sold")
+        # [item] = "fact|fact": d<source>~<chance x10>~<classic>~<sources>~<chance x100>, q<quest>~<classic>, ...
+        self.facts = {int(item): text.split("|") for item, text in re.findall(r'\[(\d+)\]="([^"]*)"', items)}
+        self.count, self.unmatched, self.unlimited = 0, [], 0
+
+    def add(self, item_spell, sources, forever_db):
+        """Adds, for the recipe items: each vendor seen selling it in Forever, whose supply is limited or not as seen
+        there, whatever 1.12's data says; and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
+        of forever-db (the item facts carry names, not ids). Returns the lines to report."""
+        npc_ids, quest_ids = {}, {}
+        for table, index in (("npc", npc_ids), ("quest", quest_ids)):
+            for key, raw in forever_db.raw[table].items():
+                value = lua_value(raw)
+                if key.isdigit() and value and isinstance(value[0], str):
+                    index.setdefault(value[0], []).append(int(key))
+        report = []
+        for item, spell in sorted(item_spell.items()):
+            row = self.sold.get(item, ())
+            for npc, limited in zip(row[::4], row[3::4]):
+                if self.npcs.get(npc, [0] * 7)[6] == 1 and npc not in SOD_SUPPLY_OFFICERS:
+                    new = npc not in sources.by_spell.get(spell, {}).get("V", {})
+                    sources.add(spell, "L" if limited else "V", npc, "n")
+                    if not limited and (spell, npc) in sources.limited:
+                        sources.limited.discard((spell, npc))
+                        self.unlimited += 1
+                    self.count += 1
+                    if new:
+                        report.append(f"item {item}: vendor {npc} {self.npcs[npc][0]}" + (" (limited supply)" if limited else ""))
+            for fact in self.facts.get(item, ()):
+                parts = fact[1:].split("~")
+                if fact[:1] == "d" and parts[2] != "1" and parts[3] == "1":
+                    ids, kind, chance = npc_ids.get(parts[0], ()), "D", int(parts[4])
+                elif fact[:1] == "q" and parts[1] != "1":
+                    named = re.fullmatch(r"Quest (\d+)", parts[0])
+                    ids, kind, chance = [int(named.group(1))] if named else quest_ids.get(parts[0], ()), "Q", 0
+                else:
+                    continue
+                if len(ids) != 1:
+                    self.unmatched.append(f"item {item}: {fact} ({len(ids)} of that name)")
+                elif ids[0] not in sources.by_spell.get(spell, {}).get(kind, {}):
+                    sources.add(spell, kind, ids[0], "n", chance)
+                    self.count += 1
+                    report.append(f"item {item}: {'drop' if kind == 'D' else 'quest'} {ids[0]} {parts[0]}")
+        return report
+
+    def npc(self, npc_id, zones):
+        """A vendor's entry for Data/ClassicNpcs.lua where it was seen in Forever, or None."""
+        info = self.npcs.get(npc_id)
+        if info and info[6] == 1 and info[2] in zones:
+            return {"npc": info[0], "sub": info[1], "zone": zones[info[2]], "uiMap": info[2], "x": info[3] / 100,
+                    "y": info[4] / 100, "alliance": info[5] in ("A", ""), "horde": info[5] in ("H", "")}
+
+
+def tags(tables, recipe_spells, classic_spells, classic_learn, forever_learn, discounts=()):
     """{recipe spell: "N" for one new in Forever, or "C" and what changed since 1.12: r reagents, o the item it makes,
     s the skill a trainer asks, c what a trainer charges}. A 1.12 recipe that is the same has none. The skill and cost
-    count as changed only where a Forever build's value is none of the ones 1.12's trainers have."""
+    count as changed only where a Forever build's value is none of the ones 1.12's trainers have; nor is the cost
+    changed when a 1.12 price is the Forever one less a reputation discount (`discounts`, in percent), which is how
+    that 1.12 price was recorded."""
+    def same_price(now, then):
+        return now == then or any(abs(then - now * (100 - d) / 100) <= 1 for d in discounts)
+
     reagents, outputs = {}, {}
     for r in rows(tables["SpellReagents"]):
         spell = int(r["SpellID"])
@@ -295,7 +402,7 @@ def tags(tables, recipe_spells, classic_spells, classic_learn, forever_learn):
         now, then = forever_learn.get(spell), classic_learn.get(spell)
         if now and then:
             changed += "s" if now[0] not in {skill for skill, _ in then} else ""
-            changed += "c" if now[1] not in {cost for _, cost in then} else ""
+            changed += "c" if not any(same_price(now[1], cost) for _, cost in then) else ""
         if changed:
             out[spell] = "C" + changed
     return out
@@ -312,7 +419,8 @@ def render(sources, tagged, item_spell, build, credits):
         "-- Kinds: T trainer, V vendor, L vendor with a limited supply, D creature that drops its recipe item (the "
         f"likeliest {MOST}),",
         f"-- O object that holds it (the likeliest {MOST}), Q quest that rewards it. T, V, L and D are NPC ids.",
-        "-- Sources: t QuestieDB Forever (traced in game), q QuestieDB Forever (base), f forever-db, d ForeverTDB (seen on a",
+        "-- Sources: p a player's trainer window in Forever, t QuestieDB Forever (traced in game), q QuestieDB Forever (base), n ForeverDB.net (seen in",
+        "-- Forever by its players), f forever-db, d ForeverTDB (seen on a",
         "-- Forever build), c classic-db (1.12, not confirmed in Forever). Each id is under the best source that has it.",
         "FP.RecipeSources = {",
     ]

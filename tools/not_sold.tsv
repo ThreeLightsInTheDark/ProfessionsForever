@@ -1,0 +1,6 @@
+# Vendors that do not sell a recipe in WoW: Forever although a source says they do. Reviewed by hand: add a line
+# only when sure (tools/coverage_report.lua --vendors --recipes shows on how many days a vendor was seen without
+# an item). tools/gen_npcs.py takes each vendor off the recipe in Data/RecipeSources.lua and writes the list as
+# FP.RecipeNotSold, which also keeps Questie's vendors for the recipe from naming them.
+# recipe spell ID <tab> vendor NPC ID <tab> note (recipe, vendor, how it is known)
+15906	4897	Dragonbreath Chili, Helenia Olden: Wowhead comments, 2026-11

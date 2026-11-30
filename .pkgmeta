@@ -17,5 +17,5 @@ ignore:
   - Libs/ThreeLightsLib/load-order.txt
 
 manual-changelog:
-  filename: CHANGELOG.md
+  filename: RELEASE-NOTES.md
   markup-type: markdown

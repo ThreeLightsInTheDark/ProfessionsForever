@@ -13,7 +13,43 @@
     "items": {
         "include": [
             {
-                "bonding": [0, 2, 3]
+                "bonding": [
+                    0,
+                    2,
+                    3
+                ]
+            },
+            {
+                "note": "Every reagent of a recipe, whatever its binding. Written by tools/gen_recipes.py: run it first.",
+                "idFile": "tools/recipe_reagents.txt"
+            },
+            {
+                "note": "Rogue poisons and Blinding Powder: build 1.60.1.71139 has them bind on pickup, a bug Blizzard said is temporary. Remove once a build has them tradable again.",
+                "ids": [
+                    5530,
+                    3775,
+                    3776,
+                    2892,
+                    2893,
+                    8984,
+                    8985,
+                    20844,
+                    6947,
+                    6949,
+                    6950,
+                    8926,
+                    8927,
+                    8928,
+                    5237,
+                    6951,
+                    9186,
+                    226374,
+                    234444,
+                    10918,
+                    10920,
+                    10921,
+                    10922
+                ]
             }
         ]
     }

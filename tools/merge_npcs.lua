@@ -1,5 +1,7 @@
 -- Merges the trainers, bankers and vendors players recorded (SavedVariables/ProfessionsForever.lua files)
 -- into Data/Npcs.lua. NPCs in the player files replace what Data/Npcs.lua has for them; the rest is kept.
+-- Run tools/gen_npcs.py afterwards: it corrects Data/RecipeSources.lua from what was recorded (a trainer seen not to
+-- teach a recipe is taken off that recipe, the skill and price a trainer asked replace 1.12's).
 -- Trainers' recipes are kept by recipe spell ID; a file last saved by a version that kept them by name has to be
 -- opened in game once with this version first, which moves them over. Class and weapon trainers that older versions
 -- recorded are left out: 1.12 NPCs with no profession that Data/ClassicNpcs.lua doesn't list as profession trainers.
@@ -40,7 +42,10 @@ local function clean(e)
     local uiMap, x, y = number(e.uiMap, 1, 1e6), number(e.x, 0, 1), number(e.y, 0, 1)
     if not (uiMap and x and y) then return end
     local c = { uiMap = math.floor(uiMap), x = x, y = y, npc = text(e.npc), sub = text(e.sub), skill = text(e.skill),
-        zone = text(e.zone), alliance = e.alliance == true or nil, horde = e.horde == true or nil }
+        zone = text(e.zone), alliance = e.alliance == true or nil, horde = e.horde == true or nil,
+        full = e.full == true or nil, partial = e.partial == true and e.full ~= true or nil }
+    -- ",item:day:day,": the days a vendor's whole stock was seen without a recipe item (Waypoints/WaypointVendors.lua).
+    if type(e.absent) == "string" and e.absent:match("^,[%d:,]*,$") and not e.absent:find("[:,][:,]") then c.absent = e.absent end
     if type(e.ver) == "string" and e.ver:match("^%d+[%d.]*$") then c.ver = e.ver end
     c.build = number(e.build, 1, 1e9)
     for _, k in ipairs({ "items", "ranks", "noRanks", "limited", "noLimit" }) do
@@ -84,11 +89,44 @@ local function mergeOpposites(dst, src, yes, no)
     for k, list in pairs(lists) do dst[k] = list[1] and joinIds(list) or nil end
 end
 
+local ABSENT_DAYS = 5 -- as in Waypoints/WaypointVendors.lua
+
+-- The days a vendor was seen without an item, from every recording together, less the items one of them saw in
+-- stock; the newest few days are kept.
+local function mergeAbsent(dst, src)
+    local byItem = {}
+    for _, e in ipairs({ dst, src }) do
+        for part in (e.absent or ""):gmatch("[^,]+") do
+            local item = part:match("^%d+")
+            byItem[item] = byItem[item] or {}
+            for day in part:gmatch(":(%d+)") do byItem[item][tonumber(day)] = true end
+        end
+    end
+    local stocked = {}
+    for _, e in ipairs({ dst, src }) do
+        for _, id in ipairs(ids(e.items)) do stocked[tostring(id)] = true end
+    end
+    local parts = {}
+    for item, set in pairs(byItem) do
+        if not stocked[item] then
+            local days = {}
+            for day in pairs(set) do days[#days + 1] = day end
+            table.sort(days)
+            while #days > ABSENT_DAYS do table.remove(days, 1) end
+            parts[#parts + 1] = item .. ":" .. table.concat(days, ":")
+        end
+    end
+    table.sort(parts)
+    dst.absent = parts[1] and ("," .. table.concat(parts, ",") .. ",") or nil
+end
+
 local function mergeEntry(dst, src)
+    mergeAbsent(dst, src)
     mergeOpposites(dst, src, "limited", "noLimit")
     mergeOpposites(dst, src, "ranks", "noRanks")
     for _, k in ipairs({ "npc", "sub", "skill", "zone" }) do dst[k] = dst[k] or src[k] end
-    dst.alliance, dst.horde = dst.alliance or src.alliance, dst.horde or src.horde
+    dst.alliance, dst.horde, dst.full = dst.alliance or src.alliance, dst.horde or src.horde, dst.full or src.full
+    dst.partial = not dst.full and (dst.partial or src.partial) or nil
     if dst.items or src.items then dst.items = joinIds(union(ids(dst.items), ids(src.items))) end
 end
 
@@ -99,7 +137,7 @@ local professionTrainers = builtIn.ClassicNpcs.trainers
 local skippedNames = 0
 
 local function newSet()
-    local set = { trainerRecipes = {} }
+    local set = { trainerRecipes = {}, trainerNot = {}, trainerLearn = {} }
     for _, kind in ipairs(KINDS) do set[kind] = {} end
     return set
 end
@@ -123,14 +161,48 @@ local function add(set, source)
             skippedNames = skippedNames + 1
         end
     end
+    for recipe, list in pairs(type(source.trainerNot) == "table" and source.trainerNot or {}) do
+        if number(recipe, 1, 1e9) and type(list) == "string" and list:match("^[%d,]+$") then
+            set.trainerNot[recipe] = union(set.trainerNot[recipe] or {}, ids(list))
+        end
+    end
+end
+
+-- A trainer seen teaching a recipe teaches it, whoever else noted it as not taught: a recipe can't be seen in a list
+-- it isn't in, while a list can lack one for other reasons. Returns how many such notes were dropped.
+local function teachingWins(set)
+    local dropped = 0
+    for recipe, list in pairs(set.trainerNot) do
+        local taught, kept = {}, {}
+        for _, id in ipairs(set.trainerRecipes[recipe] or {}) do taught[id] = true end
+        for _, id in ipairs(list) do
+            if taught[id] then dropped = dropped + 1 else kept[#kept + 1] = id end
+        end
+        set.trainerNot[recipe] = kept[1] and kept or nil
+    end
+    return dropped
 end
 
 local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+
+-- What a trainer asked for a recipe, { skill, cost }: the trainer's own price, the recording character's reputation
+-- discount already taken back out (Waypoints/WaypointTrainers.lua; what it was charged and its standing follow, and
+-- are not merged). Recordings made before that could be discounted, so of two the dearer one is kept.
+local function addLearn(set, source)
+    for recipe, e in pairs(type(source.trainerLearn) == "table" and source.trainerLearn or {}) do
+        local skill, cost = type(e) == "table" and number(e[1], 0, 300), type(e) == "table" and number(e[2], 0, 1e8)
+        if number(recipe, 1, 1e9) and skill and cost then
+            local old = set.trainerLearn[recipe]
+            set.trainerLearn[recipe] = { math.floor(skill), math.floor(math.max(cost, old and old[2] or 0)) }
+        end
+    end
+end
 
 local FP = {}
 load(TARGET, "ProfessionsForever", FP)
 local data = newSet()
 add(data, FP.NpcData or {})
+addLearn(data, FP.NpcData or {})
 local before = {}
 for _, kind in ipairs(KINDS) do before[kind] = count(data[kind]) end
 
@@ -142,6 +214,7 @@ for i = 1, #arg do
     local db = env.ProfessionsForeverDB
     if type(db) ~= "table" then error(arg[i] .. ": no ProfessionsForeverDB in this file", 0) end
     add(incoming, db)
+    addLearn(incoming, db)
 end
 -- Stock, ranks and factions are still combined with the shipped entry: sold-out limited-supply items drop off a
 -- vendor's list, a rank seen not offered drops off a trainer's, and each faction only adds its own flag.
@@ -149,7 +222,9 @@ for _, kind in ipairs(KINDS) do
     for id, e in pairs(incoming[kind]) do
         local old = data[kind][id]
         if old then
-            e.alliance, e.horde = e.alliance or old.alliance, e.horde or old.horde
+            e.alliance, e.horde, e.full = e.alliance or old.alliance, e.horde or old.horde, e.full or old.full
+            e.partial = not e.full and (e.partial or old.partial) or nil
+            mergeAbsent(e, old)
             local merged = { limited = old.limited, noLimit = old.noLimit, ranks = old.ranks, noRanks = old.noRanks }
             mergeOpposites(merged, e, "limited", "noLimit")
             mergeOpposites(merged, e, "ranks", "noRanks")
@@ -161,6 +236,15 @@ for _, kind in ipairs(KINDS) do
 end
 for recipe, list in pairs(incoming.trainerRecipes) do
     data.trainerRecipes[recipe] = union(data.trainerRecipes[recipe] or {}, list)
+end
+for recipe, list in pairs(incoming.trainerNot) do
+    data.trainerNot[recipe] = union(data.trainerNot[recipe] or {}, list)
+end
+local contradicted = teachingWins(data)
+-- A newly recorded skill replaces the shipped one (Forever may have changed it); the price stays the dearer.
+for recipe, e in pairs(incoming.trainerLearn) do
+    local old = data.trainerLearn[recipe]
+    data.trainerLearn[recipe] = { e[1], math.max(e[2], old and old[2] or 0) }
 end
 
 -- Output ---------------------------------------------------------------
@@ -178,7 +262,7 @@ local function field(k, v)
     return ("%s = %d"):format(k, v)
 end
 
-local ORDER = { "npc", "sub", "skill", "zone", "uiMap", "x", "y", "alliance", "horde", "ver", "build", "ranks", "noRanks", "items", "limited", "noLimit" }
+local ORDER = { "npc", "sub", "skill", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "ranks", "noRanks", "items", "limited", "noLimit", "absent" }
 
 local function entryText(e)
     local parts = {}
@@ -215,6 +299,19 @@ for _, recipe in ipairs(sortedKeys(data.trainerRecipes)) do
     end
 end
 out[#out + 1] = "    },"
+out[#out + 1] = "    -- [recipe spell ID] = \"npcId,npcId\": trainers whose full list was seen without the recipe. tools/gen_npcs.py takes"
+out[#out + 1] = "    -- them off the recipe in Data/RecipeSources.lua; kept here so that generating it again does not bring them back."
+out[#out + 1] = "    trainerNot = {"
+for _, recipe in ipairs(sortedKeys(data.trainerNot)) do
+    out[#out + 1] = ("        [%d] = %q,"):format(recipe, table.concat(sorted(data.trainerNot[recipe]), ","))
+end
+out[#out + 1] = "    },"
+out[#out + 1] = "    -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it, seen in Forever"
+out[#out + 1] = "    trainerLearn = {"
+for _, recipe in ipairs(sortedKeys(data.trainerLearn)) do
+    out[#out + 1] = ("        [%d] = { %d, %d },"):format(recipe, data.trainerLearn[recipe][1], data.trainerLearn[recipe][2])
+end
+out[#out + 1] = "    },"
 out[#out + 1] = "}"
 
 local f = assert(io.open(TARGET, "w"))
@@ -226,6 +323,12 @@ for _, kind in ipairs(KINDS) do
     print(("%s: %d (%+d)"):format(kind, now, now - before[kind]))
 end
 print(("trainerRecipes: %d"):format(kept))
+print(("trainerNot: %d"):format(count(data.trainerNot)))
+if contradicted > 0 then
+    print(("%d notes of a recipe not taught were dropped: the trainer was seen teaching it"):format(contradicted))
+end
+print(("trainerLearn: %d"):format(count(data.trainerLearn)))
+print("Now run tools/gen_npcs.py to correct Data/RecipeSources.lua from these.")
 if skippedNames > 0 then
     print(("%d recipes listed by name were skipped: open the game once with this version, then merge that file again"):format(skippedNames))
 end

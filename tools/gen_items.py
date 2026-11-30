@@ -15,7 +15,10 @@ the "items" entry of tools/project.json:
       "include": [                       an item is kept when it matches any one of these
           { "bonding": [0, 2, 3] },      ItemSparse.Bonding: 0 none, 1 on pickup, 2 on equip, 3 on use, 4 quest, 5 account
           { "minQuality": 3 },           OverallQualityID: 0 poor, 1 common, 2 uncommon, 3 rare, 4 epic, 5 legendary
-          { "equippable": true, "minQuality": 2 }
+          { "equippable": true, "minQuality": 2 },
+          { "ids": [6947, 5530], "note": "why" },  these items whatever their data says; a note is not read
+          { "idFile": "tools/item_ids.txt" }      the items a file lists: item IDs apart by spaces or line ends, with
+                                                   "#" lines as comments; one of the addon's own tools writes it
       ]
   }
 
@@ -42,7 +45,7 @@ NS = PROJECT["namespace"]
 JUNK_PREFIXES = ("[", "(", "zz", "old", "deprecated", "test", "nyi", "dnt", "monster -")
 # Developer leftovers named anywhere in the name: "2700 Test 2h Axe 63 blue", "UNUSED - ...", "QA Tabard of ...".
 JUNK_WORDS = re.compile(r"\b(test|qa|unused|placeholder)\b", re.I)
-FILTER_KEYS = {"bonding", "minQuality", "equippable"}
+FILTER_KEYS = {"bonding", "minQuality", "equippable", "ids", "idFile", "note"}
 
 wago.AGENT = "ThreeLightsLib-item-generator (run by hand)"
 
@@ -55,10 +58,17 @@ def settings():
         unknown = set(rule) - FILTER_KEYS
         if unknown:
             sys.exit(f"tools/project.json: unknown item filter keys {sorted(unknown)}")
+        if "idFile" in rule:
+            listed = (ROOT / rule["idFile"]).read_text(encoding="utf-8").splitlines()
+            rule["listed"] = {int(i) for line in listed if not line.startswith("#") for i in line.split()}
     return ROOT / items.get("output", "Data/Items.lua"), items["include"]
 
 
 def matches(rule, row):
+    if "ids" in rule and int(row["ID"]) not in rule["ids"]:
+        return False
+    if "listed" in rule and int(row["ID"]) not in rule["listed"]:
+        return False
     if "bonding" in rule and int(row["Bonding"]) not in rule["bonding"]:
         return False
     if "minQuality" in rule and int(row["OverallQualityID"]) < rule["minQuality"]:
