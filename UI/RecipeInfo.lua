@@ -122,9 +122,10 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
         end
     end
     -- What a trainer asks: seen on a Forever build, or 1.12's where no one has seen Forever's.
-    local learn = trainer and not pv and FP.RecipeTrainerLearn[recipeID]
-    if learn then
-        tip:AddLine(L[learn[3] and "Trainer Asks: Skill %d, %s" or "Trainer Asks: Skill %d, %s (Classic Value)"]:format(learn[1], FP.Prices:Format(learn[2])), 0.75, 0.75, 0.75, true)
+    local skill, cost, seen
+    if trainer and not pv then skill, cost, seen = FP.Waypoint.TrainerLearn(recipeID) end
+    if skill then
+        tip:AddLine(L[seen and "Trainer Asks: Skill %d, %s" or "Trainer Asks: Skill %d, %s (Classic Value)"]:format(skill, FP.Prices:Format(cost)), 0.75, 0.75, 0.75, true)
     end
     if sold then tip:AddLine(L["Sold by: %s"]:format(sold), 1, 0.82, 0, true) end
     if loading then tip:AddLine(L["Looking up vendors..."], 0.6, 0.6, 0.6) end
@@ -136,9 +137,19 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     if dropped then tip:AddLine(dropped, 1, 0.82, 0, true) end
     if found then tip:AddLine(found, 1, 0.82, 0, true) end
     if not (hasSrc or trainer or sold or loading or quests[1] or dropped or found) then
-        tip:AddLine(L["Source not discovered yet"], 1, 0.82, 0)
-        tip:AddLine(L["Visit a trainer for this profession and ProfessionsForever will remember what they teach."], 0.75, 0.75, 0.75, true)
-        tip:AddLine(L["Recipes a trainer doesn't offer are usually sold by a vendor, dropped, or earned from a quest."], 0.6, 0.6, 0.6, true)
+        -- A recipe an item teaches is not a trainer's: say which item, and that nobody knows yet where it comes from.
+        local item = not pv and FP.Waypoint.RecipeItemsOf(recipeID)[1]
+        if not pv and FP.Guide:IsStarter(recipeID) then
+            tip:AddLine(L["Comes With the Profession"], 1, 0.82, 0)
+            tip:AddLine(L["Every character knows this recipe from the moment the profession is learned."], 0.75, 0.75, 0.75, true)
+        elseif item then
+            tip:AddLine(L["Taught by: %s"]:format(FP.ItemName(item)), 1, 0.82, 0, true)
+            tip:AddLine(L["Where it drops or who sells it is not known yet."], 0.75, 0.75, 0.75, true)
+        else
+            tip:AddLine(L["Source not discovered yet"], 1, 0.82, 0)
+            tip:AddLine(L["Visit a trainer for this profession and ProfessionsForever will remember what they teach."], 0.75, 0.75, 0.75, true)
+            tip:AddLine(L["Recipes a trainer doesn't offer are usually sold by a vendor, dropped, or earned from a quest."], 0.6, 0.6, 0.6, true)
+        end
     end
     if not learned and FP.Waypoint:Available(recipeID) and (trainer or sold or quests[1] or dropped or found) and not UI.PreviewLink(recipeID) then
         tip:AddLine(L["Ctrl-click: set a waypoint"], 0.5, 0.8, 1)
@@ -161,13 +172,14 @@ function UI.SourceSummary(recipeID)
     local dropped, found = FP.Waypoint:DropSummary(recipeID)
     if dropped or found then return dropped or found, true end
     if loading then return L["Looking up vendors..."], false end
+    if FP.Guide:IsStarter(recipeID) then return L["Comes With the Profession"], false end
     return L["Location not currently known"], false
 end
 
--- "Requires skill 150" for a recipe that needs more than the starting skill: green once the open profession's skill
+-- "Requires skill 150" for a recipe that needs more than the starting skill (its recipe item's, or its trainer's): green once the open profession's skill
 -- reaches it, red until then.
 function UI.RequiredSkillText(recipeID)
-    local need = FP.RecipeMinSkill[recipeID]
+    local need = FP.Guide:RequiredSkill(recipeID)
     if not need then return end
     local level = select(2, FP.RankInfo()) or 0
     return Hex(level >= need and STATUS_COLORS.full or STATUS_COLORS.missing) .. L["Requires skill %d"]:format(need) .. "|r"

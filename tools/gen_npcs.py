@@ -43,6 +43,7 @@ TARGET = ROOT / "Data" / "ClassicNpcs.lua"
 SOURCES = ROOT / "Data" / "RecipeSources.lua"
 RECIPES = ROOT / "Data" / "Recipes.lua"
 RECORDED = ROOT / "Data" / "Npcs.lua"  # players' recordings, merged by tools/merge_npcs.lua
+VENDOR_QUESTS = ROOT / "tools" / "vendor_quests.tsv"  # vendors reviewed by hand as selling a recipe only after a quest
 NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not selling a recipe a source names them for
 # The reputation discount a trainer's price may have been recorded with: 10% from Honored, in 1.12 and in Forever
 # (Friendly pays the full price there, as the WhatsTraining addon found on build 1.60.1.70205).
@@ -240,6 +241,16 @@ def not_sold():
         if line.strip() and not line.startswith("#"):
             spell, npc = line.split("\t")[:2]
             out.setdefault(int(spell), set()).add(int(npc))
+    return out
+
+
+def vendor_quests():
+    """{recipe spell: {vendor npc: quest name}} from tools/vendor_quests.tsv."""
+    out = {}
+    for line in VENDOR_QUESTS.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            spell, npc, _, quest = line.split("\t")[:4]
+            out.setdefault(int(spell), {})[int(npc)] = quest
     return out
 
 
@@ -619,6 +630,20 @@ def credits(net_credit, net_version):
     ]
 
 
+def render_vendor_quests(gated):
+    lines = [
+        "",
+        "-- [recipe spell ID] = { [vendor NPC ID] = quest name in English }: vendors that sell the recipe only to a character",
+        "-- who has done that quest for them, reviewed by hand (tools/vendor_quests.tsv).",
+        "FP.RecipeVendorQuest = {",
+    ]
+    for spell in sorted(gated):
+        vendors = ", ".join(f"[{npc}] = {lua_string(quest)}" for npc, quest in sorted(gated[spell].items()))
+        lines.append(f"    [{spell}] = {{ {vendors} }},")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def render_not_sold(banned):
     lines = [
         "",
@@ -754,7 +779,8 @@ def main():
     print(f"{undiscounted} recipes had a 1.12 trainer price recorded with the Honored discount: put back to the trainer's own")
     texts = {TARGET: render(out, build),
              SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version)) + render_learn(trainer_learn)
-                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned)}
+                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned)
+                      + render_vendor_quests(vendor_quests())}
     for target, text in texts.items():
         old = target.read_text(encoding="utf-8") if target.exists() else ""
         target.write_text(text, encoding="utf-8")

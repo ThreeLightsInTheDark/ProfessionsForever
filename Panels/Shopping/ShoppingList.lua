@@ -80,7 +80,7 @@ function Shop:Update()
     f.total:SetText(total > 0 and FP.Prices:Format(total) or "-")
     -- Under the total: what has no price, and how old the prices are.
     local notes = {}
-    if hasPrices and unpriced > 0 then notes[#notes + 1] = L["%d without an auction price"]:format(unpriced) end
+    if hasPrices and unpriced > 0 then notes[#notes + 1] = L["%d without a price"]:format(unpriced) end
     notes[#notes + 1] = FP.Prices:ScanText()
     f.unpriced:SetText(table.concat(notes, "  -  "))
     local colors = FP.UI.STATUS_COLORS
@@ -134,6 +134,10 @@ function Shop:FillRowTooltip(row, tip)
     tip:SetItemByID(id)
     local hidden = Tips.hidden -- detail a provider held back (every disenchant result)
     FP.Prices:AddUnitLine(tip, id, pv and pv.unit)
+    if not pv then
+        FP.Prices:AddNeutralLine(tip, id)
+        FP.Prices:AddVendorLine(tip, id)
+    end
     local blocks = {
         queue = function()
             if row.queue <= 0 then return end

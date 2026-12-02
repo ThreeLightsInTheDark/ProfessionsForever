@@ -2,17 +2,52 @@ local _, FP = ...
 local L = FP.L
 local UI = FP.UI
 
--- The popup for the recipes offered in the zone just entered (Core/ZoneRecipes.lua): a header per profession,
--- then a row per recipe with who sells or teaches it, or the quest that rewards it. A click opens the recipe, a
--- right-click sets a waypoint. It reopens where it was dragged to. Pinned, it stays open (Escape does not close it) and
+-- The popup for the recipes offered in the zone just entered (Core/ZoneRecipes.lua): a header per profession, under
+-- it a row per source, the nearest first (who sells or teaches, the quest that rewards, what drops), with how far
+-- that is and an arrow that points the way, and under each source a row per recipe it offers. A click on a recipe
+-- opens it, a right-click on a recipe or its source sets a waypoint. It reopens where it was dragged to. Pinned, it stays open (Escape does not close it) and
 -- follows you from zone to zone.
 
 local W, PAD, TOP, BOTTOM = 380, 14, 40, 46
-local HEAD_H, ROW_H, MAX_LIST = 28, 34, 306 -- the list scrolls past nine recipes
-local ICON, INDENT = 20, 26
+local HEAD_H, SOURCE_H, ROW_H, MAX_LIST = 24, 24, 18, 306 -- the list scrolls past that height
+local ICON, INDENT = 20, 26 -- a profession's name stands after its icon
+local SOURCE_INDENT, RECIPE_INDENT = 4, 16
+local skillW -- the width of the widest "Requires skill N", measured with the first row
 
 local NAME = "ProfessionsForeverZoneRecipes"
 local frame
+-- Seconds between updates while the window is open: of the rows' distances, and of their arrows.
+local DIST_EVERY, ARROW_EVERY = 1, 0.05
+local ARROW = 24 -- as tall as a source row
+local ARROW_COL = ARROW + 4 -- the arrows have the right edge of the rows to themselves
+local AHEAD = math.cos(math.rad(20)) -- the arrow is green while the source is within 20 degrees of straight ahead
+local ARROW_TEXTURE = "Interface\\AddOns\\ProfessionsForever\\Media\\arrow" -- white, pointing up, edge to edge (tools/gen_arrow.py)
+
+-- Each source row's arrow toward the source, as you stand and face now: up is straight ahead, and it is green when
+-- you are heading the right way. With `text`, the distance too. Neither where the source has no place on a map, and
+-- no arrow where the game doesn't say which way you face (inside a dungeon).
+local function Aim(f, text)
+    local pc, px, py = FP.Waypoint.PlayerWorldPos()
+    local facing = GetPlayerFacing()
+    for _, row in ipairs(f.rows) do
+        if row:IsShown() and row.isSource then
+            local near = px and row.cont and row.cont == pc
+            local north, west = near and row.wx - px, near and row.wy - py
+            if near and facing then
+                -- World x grows to the north and y to the west; facing is 0 to the north and grows turning left,
+                -- as a texture's rotation does.
+                local turn = math.atan2(west, north) - facing
+                row.arrow:SetRotation(turn)
+                if math.cos(turn) >= AHEAD then row.arrow:SetVertexColor(0.1, 1, 0.1) else row.arrow:SetVertexColor(0.8, 0.8, 0.8) end
+            end
+            row.arrow:SetShown(near and facing and true or false)
+            if text then
+                row.dist:SetText(near and L["%d yd"]:format(math.sqrt(north * north + west * west)) or "")
+                row.name:SetWidth(f.list:GetWidth() - SOURCE_INDENT - ARROW_COL - (near and row.dist:GetStringWidth() + 12 or 4))
+            end
+        end
+    end
+end
 
 -- Where the window was dragged to (its top left corner, so a longer list grows down), else above the middle.
 local function PlaceWindow(f)
@@ -100,16 +135,44 @@ local function Create()
     ignoredLabel:SetPoint("BOTTOMRIGHT", -PAD, 18)
     ignoredLabel:SetText(L["Show Ignored"])
     f.showIgnored:SetPoint("RIGHT", ignoredLabel, "LEFT", -2, 0)
+    -- The distances follow you while the window is open; the order of the rows waits for the list's next refresh.
+    local sinceText, sinceArrow = 0, 0
+    f:SetScript("OnUpdate", function(_, elapsed)
+        sinceText, sinceArrow = sinceText + elapsed, sinceArrow + elapsed
+        if sinceArrow < ARROW_EVERY then return end
+        local text = sinceText >= DIST_EVERY
+        sinceArrow, sinceText = 0, text and 0 or sinceText
+        Aim(f, text)
+    end)
     f:Hide()
     return f
 end
 
 local HINT_COLOR = { 0.5, 0.8, 1 }
 
--- The recipe's item, as the vendor or the quest hands it over (for a trainer's recipe: what it makes, or the spell
--- for an enchant), where it comes from, and what the clicks do.
+local function SourceText(e)
+    if e.kind == "T" then return L["Trained by: %s"]:format(e.npc) end
+    if e.kind == "Q" then return UI.QuestSource(e.spot) end
+    if e.kind == "D" then return L["Dropped by: %s"]:format(e.npc) end
+    if e.kind == "O" then return L["Found in: %s"]:format(e.npc) end
+    return L["Sold by: %s"]:format(e.npc)
+end
+
+local function CanWaypoint(e)
+    return FP.Waypoint:NavAvailable() and not e.spot.dungeon -- inside its dungeon, a creature has no place on a map
+end
+
+-- A recipe row: the recipe's item, as the vendor or the quest hands it over (for a trainer's recipe: what it makes,
+-- or the spell for an enchant), where it comes from, and what the clicks do. A source row: who it is.
 local function RowTooltip(tip, row)
     local e = row.entry
+    if row.isSource then
+        tip:AddLine(SourceText(e), 1, 1, 1)
+        if CanWaypoint(e) then
+            UI:AddHints(tip, { { L["Right-click: Waypoint"], L["Right-click: waypoint to %s"]:format(e.npc) } }, false, HINT_COLOR)
+        end
+        return
+    end
     local shown = e.kind ~= "T" and e.item or FP.RecipeOutputs[e.recipe]
     if shown then tip:SetItemByID(shown) else tip:SetSpellByID(e.recipe) end
     tip:AddLine(" ")
@@ -117,7 +180,7 @@ local function RowTooltip(tip, row)
     if e.held then tip:AddLine(L[e.held], 0.1, 1, 0.1) end
     if e.ignored then tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6) end
     local hints = { { L["Click: Open"], L["Click: open this recipe"] } }
-    if FP.Waypoint:NavAvailable() and not e.spot.dungeon then -- inside its dungeon, a creature has no place on a map
+    if CanWaypoint(e) then
         hints[2] = { L["Right-click: Waypoint"], L["Right-click: waypoint to %s"]:format(e.npc) }
     end
     hints[#hints + 1] = e.ignored
@@ -126,11 +189,13 @@ local function RowTooltip(tip, row)
     UI:AddHints(tip, hints, false, HINT_COLOR)
 end
 
--- Click: the recipe in the main window. Right-click: a waypoint to the NPC the row names. Shift-click: ignores the
--- recipe in this zone, or stops ignoring it.
+-- A recipe row. Click: the recipe in the main window. Right-click: a waypoint to its source. Shift-click: ignores
+-- the recipe in this zone, or stops ignoring it. A source row takes the right-click only.
 local function RowClick(row, button)
     local e = row.entry
-    if IsShiftKeyDown() then
+    if row.isSource then
+        if button == "RightButton" and not e.spot.dungeon then FP.Waypoint:ForSpot(e.spot, e.npc, e.name) end
+    elseif IsShiftKeyDown() then
         FP.ZoneRecipes:SetIgnored(e.recipe, not e.ignored)
     elseif button == "RightButton" then
         if not e.spot.dungeon then FP.Waypoint:ForSpot(e.spot, e.npc, e.name) end
@@ -139,8 +204,8 @@ local function RowClick(row, button)
     end
 end
 
--- Row i of the list: a profession's header (icon and name) or a recipe (name, the skill it needs on the right, and
--- its source under it). Only recipe rows take the mouse.
+-- Row i of the list: a profession's header (icon and name), a source (who, how far, the arrow) or a recipe (name,
+-- and the skill it needs on the right). The headers don't take the mouse.
 local function Row(f, i)
     local row = f.rows[i]
     if row then return row end
@@ -156,28 +221,34 @@ local function Row(f, i)
     row.icon:SetPoint("LEFT")
     UI.TrimIcon(row.icon)
     row.name = UI:Text(row, 0)
-    row.skill = UI:Text(row, -1, "RIGHT")
-    row.skill:SetPoint("TOPRIGHT", -4, -4)
-    row.source = UI:Text(row, -1)
-    row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-    row.source:SetTextColor(0.7, 0.7, 0.7)
-    row.source:SetWidth(f.list:GetWidth() - INDENT)
-    for _, t in ipairs({ row.name, row.source }) do t:SetWordWrap(false) end
+    -- The skill a recipe needs: one column, as wide as its widest text (of the three-digit skills), so the words
+    -- line up. It stands as far from the right edge as the recipe names do from the left.
+    row.skill = UI:Text(row, -1, "LEFT")
+    if not skillW then
+        skillW = 0
+        for skill = 100, 300 do
+            row.skill:SetText(L["Requires skill %d"]:format(skill))
+            skillW = math.max(skillW, row.skill:GetStringWidth())
+        end
+    end
+    row.skill:SetWidth(skillW)
+    row.skill:SetPoint("RIGHT", -RECIPE_INDENT, 0)
+    row.dist = UI:Text(row, -1, "RIGHT")
+    row.dist:SetPoint("RIGHT", -4 - ARROW_COL, 0)
+    row.dist:SetTextColor(0.7, 0.7, 0.7)
+    row.arrow = row:CreateTexture(nil, "ARTWORK")
+    row.arrow:SetSize(ARROW, ARROW)
+    row.arrow:SetPoint("RIGHT", -2, 0)
+    row.arrow:SetTexture(ARROW_TEXTURE)
+    row.name:SetWordWrap(false)
     f.rows[i] = row
     return row
 end
 
-local function SourceText(e)
-    if e.kind == "T" then return L["Trained by: %s"]:format(e.npc) end
-    if e.kind == "Q" then return UI.QuestSource(e.spot) end
-    if e.kind == "D" then return L["Dropped by: %s"]:format(e.npc) end
-    if e.kind == "O" then return L["Found in: %s"]:format(e.npc) end
-    local text = L["Sold by: %s"]:format(e.npc)
-    return e.kind == "L" and ("%s (%s)"):format(text, L["Limited Supply"]) or text
-end
-
 -- Whether the window is on screen.
 function UI:ZoneRecipesShown() return frame ~= nil and frame:IsShown() end
+
+function UI:HideZoneRecipes() frame:Hide() end
 
 -- The pin or the saved position changed (the pin button, the options): the button, Escape and the place follow.
 function UI:RefreshZonePin()
@@ -196,7 +267,15 @@ function UI:ShowZoneRecipes(zone, found)
     f.empty:SetShown(#found == 0)
     f.drops:Sync()
     f.showIgnored:SetChecked(FP.db.zoneShowIgnored)
-    local n, y, profession = 0, 0, nil
+    -- The rows reach the window's right edge unless the list is long enough to scroll: then the bar stands there.
+    local height, profession, group = 0, nil, nil
+    for _, e in ipairs(found) do
+        height = height + (e.profession ~= profession and HEAD_H or 0) + ((e.profession ~= profession or e.group ~= group) and SOURCE_H or 0) + ROW_H
+        profession, group = e.profession, e.group
+    end
+    f.list:SetWidth(W - 2 * PAD - (height > MAX_LIST and UI.BAR_GUTTER or 0))
+    local n, y = 0, 0
+    profession, group = nil, nil
     local function Place(h)
         n = n + 1
         local row = Row(f, n)
@@ -210,13 +289,14 @@ function UI:ShowZoneRecipes(zone, found)
     end
     for _, e in ipairs(found) do
         if e.profession ~= profession then
-            profession = e.profession
+            profession, group = e.profession, nil
             local head = Place(HEAD_H)
-            head.entry = nil
+            head.entry, head.isSource = nil, false
             head:EnableMouse(false)
             head.icon:SetTexture(e.icon)
             head.icon:Show()
-            head.source:Hide()
+            head.dist:Hide()
+            head.arrow:Hide()
             head.skill:Hide()
             head.name:ClearAllPoints()
             head.name:SetPoint("LEFT", INDENT, 0)
@@ -224,13 +304,29 @@ function UI:ShowZoneRecipes(zone, found)
             head.name:SetWidth(f.list:GetWidth() - INDENT)
             head.name:SetText(profession)
         end
+        -- One row for whoever offers the recipes that follow, with the one distance and arrow they share.
+        if e.group ~= group then
+            group = e.group
+            local source = Place(SOURCE_H)
+            source.entry, source.isSource = e, true
+            source.cont, source.wx, source.wy = FP.Waypoint.SpotWorldPos(e.spot)
+            source:EnableMouse(true)
+            source.icon:Hide()
+            source.skill:Hide()
+            source.dist:Show()
+            source.name:ClearAllPoints()
+            source.name:SetPoint("LEFT", SOURCE_INDENT, 0)
+            source.name:SetTextColor(0.7, 0.7, 0.7)
+            source.name:SetText(SourceText(e))
+        end
         local row = Place(ROW_H)
         row.icon:Hide()
-        row.source:Show()
+        row.dist:Hide()
+        row.arrow:Hide()
         row.name:ClearAllPoints()
-        row.name:SetPoint("TOPLEFT", INDENT, -3)
+        row.name:SetPoint("LEFT", RECIPE_INDENT, 0)
         if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
-        row.entry = e
+        row.entry, row.isSource = e, false
         row:EnableMouse(true)
         -- "Requires skill 150": green once the character's skill in the profession reaches it, red until then.
         row.skill:SetShown(e.need ~= nil)
@@ -239,24 +335,22 @@ function UI:ShowZoneRecipes(zone, found)
             row.skill:SetText(L["Requires skill %d"]:format(e.need))
             row.skill:SetTextColor(c[1], c[2], c[3])
         end
-        row.name:SetWidth(f.list:GetWidth() - INDENT - (e.need and row.skill:GetStringWidth() + 12 or 0))
-        row.name:SetText(e.name)
-        -- A recipe whose item the character already has says where it is, in green, instead of its source.
-        -- An ignored one says so, in gray.
-        row.source:SetText(e.ignored and L["Ignored"] or e.held and L[e.held] or SourceText(e))
-        if e.ignored then
-            row.source:SetTextColor(0.5, 0.5, 0.5)
-        elseif e.held then
-            row.source:SetTextColor(0.1, 1, 0.1)
-        else
-            row.source:SetTextColor(0.7, 0.7, 0.7)
-        end
+        row.name:SetWidth(f.list:GetWidth() - RECIPE_INDENT - (e.need and RECIPE_INDENT + skillW + 8 or 4))
+        -- After the name: an ignored recipe says so, in gray; one whose item the character already has says where
+        -- it is, in green; one the vendor sells only after a quest names the quest; one the vendor has a limited
+        -- supply of says that.
+        local quest = (e.kind == "V" or e.kind == "L") and FP.Waypoint.AfterQuest(e.recipe, e.spot.id)
+        local note = e.ignored and L["Ignored"] or e.held and ("|cff19ff19%s|r"):format(L[e.held])
+            or quest and ("|cffb3b3b3%s|r"):format(L["After %s"]:format(quest))
+            or e.kind == "L" and ("|cffb3b3b3%s|r"):format(L["Limited Supply"])
+        row.name:SetText(note and ("%s (%s)"):format(e.name, note) or e.name)
     end
     for i = n + 1, #f.rows do f.rows[i]:Hide() end
     -- A list that fits must be strictly shorter than the window's room for it, or rounding leaves a sliver to
     -- scroll and the bar stays.
     f.list:SetHeight(y > MAX_LIST and y or 1)
-    f:SetHeight(TOP + math.max(math.min(y, MAX_LIST), ROW_H) + BOTTOM)
+    f:SetHeight(TOP + math.max(math.min(y, MAX_LIST), SOURCE_H) + BOTTOM)
     if not sameZone then f.scroll.barScrollTo(0) end
     f:Show()
+    Aim(f, true)
 end

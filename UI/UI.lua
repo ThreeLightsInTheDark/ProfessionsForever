@@ -59,7 +59,10 @@ function UI:Refresh()
 end
 
 function UI:Show(page)
-    if self.frame and not self.frame:IsShown() and self.CombatBlocked(self.frame) then
+    -- Not built in combat either, as the Camp and Queue windows aren't: its secure buttons made then did not work
+    -- afterwards (a click was refused with "tried to call the protected function RunMacroText", 2026-12-01), and
+    -- the window could not be closed by the fight.
+    if (not self.frame and InCombatLockdown()) or (self.frame and not self.frame:IsShown() and self.CombatBlocked(self.frame)) then
         return FP:Print(L["Cannot do that in combat."])
     end
     -- New frames start shown, so IsShown() can't detect the first open.

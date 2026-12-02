@@ -66,7 +66,9 @@ end
 --   onCollapse(collapse): expand (false) or collapse (true) every group; canCollapse() -> false grays out both
 --   buttons (optional); hideCollapse() -> true hides them (optional)
 --   onDensity(): after the row spacing changed
---   filters() -> { { key (a db key), label, dim (shown, can't be switched) } }, filterDefaults = { [key] = default },
+--   filters() -> the Filters menu's rows, each one of: { key (a db key), label, dim (shown, can't be switched) }, a
+--   switch; { key, label, value = v }, one choice of a group sharing the key (db[key] is the picked value);
+--   { header = label }, a heading. filterDefaults = { [key] = default },
 --   onFilter(): after a filter changed or was reset; filterActive() -> true when something besides the filters
 --   counts as filtered (optional); onReset(): extra reset work before onFilter (optional)
 --   extra(parent) -> a 24x24 button for between the Filters menu and the reset button (optional)
@@ -153,18 +155,36 @@ function UI:CreateListHeader(parent, top, opts)
     end
     h.filtersDD = self:Dropdown(parent, 10, 24, function() return L["Filters"] end, function()
         local items = {}
+        -- The open menu redraws from each row's `checked`.
+        local function Recheck()
+            for _, item in ipairs(items) do
+                if item.key then item.checked = db[item.key] == item.value end
+            end
+        end
         for _, filter in ipairs(opts.filters()) do
-            local key = filter[1]
-            local item = { text = L[filter[2]], checked = db[key], keepOpen = true, dim = filter[3] }
-            if not filter[3] then
-                item.onSelect = function()
-                    db[key] = not db[key]
-                    item.checked = db[key] -- the open menu redraws from this
+            local key, value = filter[1], filter.value
+            local item
+            if filter.header then
+                item = { text = L[filter.header], header = true }
+            elseif value ~= nil then
+                item = { text = L[filter[2]], key = key, value = value, indent = 1, keepOpen = true, onSelect = function()
+                    db[key] = value
+                    Recheck()
                     opts.onFilter()
+                end }
+            else
+                item = { text = L[filter[2]], key = key, value = true, keepOpen = true, dim = filter[3] }
+                if not filter[3] then
+                    item.onSelect = function()
+                        db[key] = not db[key]
+                        Recheck()
+                        opts.onFilter()
+                    end
                 end
             end
             items[#items + 1] = item
         end
+        Recheck()
         return items
     end)
     h.filterReset = self:Button(parent, "X", 24, 24, function()

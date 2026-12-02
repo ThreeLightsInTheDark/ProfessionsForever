@@ -6,7 +6,7 @@ local O = FP.Options
 -- The About page's links. A row with an empty URL still shows, so the place for it is visible.
 local LINKS = {
     { label = "Discord", url = "https://discord.gg/Ay4E5GEhA2" },
-    { label = "Issue Tracker", url = "https://github.com/ProfessionsForever/Professions_Forever/issues" },
+    { label = "Issue Tracker", url = "https://github.com/ThreeLightsInTheDark/ProfessionsForever/issues" },
     { label = "Donate", url = "https://ko-fi.com/professionsforever" },
 }
 
@@ -25,6 +25,7 @@ local DATA_CREDITS = {
     { "cmangos classic-db (GPL-3.0)", "trainers, vendors and bankers" },
     { "ForeverTDB (GPL-2.0 or later)", "trainers added in Forever" },
     { "forever-db (GPL-3.0), QuestieDB", "recipe vendors, drops and quest rewards" },
+    { "Data from ForeverDB.net (https://foreverdb.net)", "recipe vendors, drops and quests seen in Forever" },
     { "wago.tools", "recipe, skill and map data" },
 }
 

@@ -6,6 +6,8 @@ AuctionHouseFrame = nil
 ---@type any
 Auctionator = nil
 ---@type any
+BlackwaterForever = nil
+---@type any
 Syndicator = nil
 ---@type any
 EllesmereUI = nil

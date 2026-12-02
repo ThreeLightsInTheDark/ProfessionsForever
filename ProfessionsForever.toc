@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: ProfessionsForever
 ## Notes: A replacement professions window for WoW: Forever that knows your bags, bank, mail and alts: a crafting queue, a shopping list with Auctionator pricing, a transfer planner, Disenchanting Mode and disenchant advice, recipe cooldowns, and navigation to vendors, trainers and bankers.
-## Author: Thorgrim Lightfist - PvE
+## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
 ## Version: 0.10.9
@@ -9,7 +9,7 @@
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
 ## SavedVariablesPerCharacter: ProfessionsForeverCharDB
-## OptionalDeps: Auctionator, Syndicator, TomTom, Polestar, Questie, QuestieDB, EllesmereUI, SkillUpForever
+## OptionalDeps: Auctionator, BlackwaterForever, Syndicator, TomTom, Polestar, Questie, QuestieDB, EllesmereUI
 ## AddonCompartmentFunc: ProfessionsForever_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: ProfessionsForever_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
@@ -25,6 +25,7 @@ Alts\TransferPlanner.lua
 Alts\Outgoing.lua
 Alts\AltProfessions.lua
 Core\Prices.lua
+Core\NeutralPrices.lua
 Core\Tools.lua
 Core\Recipes.lua
 Core\Chain.lua
@@ -34,6 +35,7 @@ Data\Recipes.lua
 Data\Camp.lua
 Core\Camp.lua
 Core\ReagentUses.lua
+Core\Guide.lua
 Core\KnownRecipes.lua
 Data\Disenchant.lua
 Core\Disenchant.lua
@@ -66,6 +68,7 @@ Core\Fishing.lua
 UI\Common\SidePanel.lua
 UI\Craft.lua
 UI\Shared.lua
+UI\SkillStrip.lua
 UI\Footer.lua
 UI\UI.lua
 UI\Redraw.lua
@@ -82,6 +85,7 @@ Tooltips\QueueNeeds.lua
 Tooltips\Disenchant.lua
 Tooltips\Orders.lua
 Tooltips\Preview.lua
+Tooltips\Drops.lua
 UI\DetailPanel.lua
 UI\Overview.lua
 Panels\Shopping\ShoppingList.lua
@@ -96,7 +100,7 @@ Panels\TransferForm.lua
 Panels\Cooldowns.lua
 Panels\Camp.lua
 Panels\Orders.lua
-Panels\SkillUp.lua
+Panels\Guide.lua
 Panels\ReagentSearch.lua
 Data\ClassicNpcs.lua
 Data\RecipeSources.lua

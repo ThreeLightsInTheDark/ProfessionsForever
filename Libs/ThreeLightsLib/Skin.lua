@@ -45,7 +45,7 @@ end
 
 -- Appearance options and their defaults. accent has none: nil uses the skin's own. The host's saved table
 -- (host.options()) holds only the ones that were changed.
-UI.DEFAULTS = { skin = host.skin and host.skin.key or "dark", font = UI.GAME_FONT, fontSize = 12, opacity = 0.96,
+UI.DEFAULTS = { skin = host.defaultSkin or host.skin and host.skin.key or "dark", font = UI.GAME_FONT, fontSize = 12, opacity = 0.96,
     scale = 1, locked = false }
 
 function UI.Opt(key)
@@ -69,9 +69,9 @@ UI.skins = {
         panel = { bg = { 0.11, 0.11, 0.14, 0.9 }, border = { 0.2, 0.2, 0.25, 1 } },
         button = { bg = { 0.16, 0.16, 0.2, 1 }, border = { 0.3, 0.3, 0.36, 1 } },
     },
-    -- The EllesmereUI look without EllesmereUI: black windows, thin gray borders, teal accent.
+    -- The EllesmereUI look without EllesmereUI: black windows, thin gray borders, teal accent, square text boxes.
     blackout = {
-        name = L["Blackout"], accent = { 0.047, 0.824, 0.616 },
+        name = L["Blackout"], accent = { 0.047, 0.824, 0.616 }, squareInputs = true,
         window = { bg = { 0, 0, 0, 0.95 }, border = { 0.2, 0.2, 0.2, 1 } },
         panel = { bg = { 0.04, 0.04, 0.04, 0.85 }, border = { 0.2, 0.2, 0.2, 1 } },
         button = { bg = { 0.08, 0.08, 0.08, 1 }, border = { 0.2, 0.2, 0.2, 1 } },
@@ -98,7 +98,8 @@ UI.skins = {
     },
 }
 
--- The host's own skin (host.skin = { key, name, accent, window, panel, button }) is listed first and is the default.
+-- The host's own skin (host.skin = { key, name, accent, window, panel, button }) is listed first and is the default,
+-- unless host.defaultSkin names another skin.
 if host.skin then
     UI.skins[host.skin.key] = host.skin
     table.insert(UI.skinOrder, 1, host.skin.key)
@@ -248,16 +249,64 @@ local function ApplyEUIWidget(w)
     if not S then return end
     S.EditBox(w, w.libEUI == "editbox" and PAD_INPUT or nil)
     UI.euiApplied = true
+    w.libEUIDone = true
     if w.libEUILayout then w.libEUILayout() end
     if w.libPlaceholder then w.libPlaceholder() end
 end
 
+-- The same boxes under a skin with squareInputs (Blackout): the template's rounded art gives way to a flat box in the
+-- skin's text box colors, with the accent border while typing. It covers what the template drew, left cap included,
+-- so nothing moves, and it comes off again with the skin. Not over EllesmereUI's styling, which stays until a reload.
+local TEMPLATE_ART = { "Left", "Middle", "Right" }
+local CAP = 5 -- how far left of the box the template's left cap reaches
+local function ApplySquareInput(w)
+    local on = Skin().squareInputs == true and not w.libEUIDone
+    local box = w.libSquare
+    if not (on or box) then return end
+    if not box then
+        box = { w:CreateTexture(nil, "BACKGROUND"), w:CreateTexture(nil, "BORDER"), w:CreateTexture(nil, "BORDER"),
+            w:CreateTexture(nil, "BORDER"), w:CreateTexture(nil, "BORDER") }
+        local fill, top, bottom, left, right = unpack(box)
+        fill:SetPoint("TOPLEFT", -CAP, 0)
+        fill:SetPoint("BOTTOMRIGHT")
+        top:SetPoint("TOPLEFT", fill)
+        top:SetPoint("TOPRIGHT", fill)
+        bottom:SetPoint("BOTTOMLEFT", fill)
+        bottom:SetPoint("BOTTOMRIGHT", fill)
+        left:SetPoint("TOPLEFT", fill)
+        left:SetPoint("BOTTOMLEFT", fill)
+        right:SetPoint("TOPRIGHT", fill)
+        right:SetPoint("BOTTOMRIGHT", fill)
+        top:SetHeight(1)
+        bottom:SetHeight(1)
+        left:SetWidth(1)
+        right:SetWidth(1)
+        w.libSquare = box
+        w:HookScript("OnEditFocusGained", ApplySquareInput)
+        w:HookScript("OnEditFocusLost", ApplySquareInput)
+    end
+    for _, key in ipairs(TEMPLATE_ART) do w[key]:SetAlpha(on and 0 or 1) end
+    local c = Skin().panel
+    local border = c.border
+    if w:HasFocus() then border = UI:GetAccent() end
+    for i, tex in ipairs(box) do
+        tex:SetShown(on)
+        if i == 1 then
+            tex:SetColorTexture(c.bg[1] * 0.55, c.bg[2] * 0.55, c.bg[3] * 0.55, 1)
+        else
+            tex:SetColorTexture(border[1], border[2], border[3], 1)
+        end
+    end
+end
+
+-- Registers an edit box made from Blizzard's InputBoxTemplate, so the skin can restyle it.
 -- kind: "editbox" (left-aligned text) or "numbox" (centered number). Call after anchoring.
 function UI:EUIWidget(w, kind)
     if not w then return end
     w.libEUI = kind
     euiWidgets[#euiWidgets + 1] = w
     ApplyEUIWidget(w)
+    ApplySquareInput(w)
 end
 
 -- opaque: a solid layer under the skin, for windows that sit over the game world (see-through skins stay readable).
@@ -364,7 +413,10 @@ end
 
 function UI:ApplySkin()
     for _, f in ipairs(skinned) do ApplyBackdrop(f) end
-    for _, w in ipairs(euiWidgets) do ApplyEUIWidget(w) end
+    for _, w in ipairs(euiWidgets) do
+        ApplyEUIWidget(w)
+        ApplySquareInput(w)
+    end
     UI:ApplyFonts()
     for _, fn in ipairs(listeners) do fn() end
 end

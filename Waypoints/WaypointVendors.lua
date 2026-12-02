@@ -11,11 +11,13 @@ local RECIPE_PREFIXES = W.RECIPE_PREFIXES
 
 -- "Name (Area)", with the holiday the source is only there for: "Name (Area, Lunar Festival)". The Darkmoon Faire
 -- isn't named again: its area already says so. A doubtful vendor (W.Doubtful) is marked and grayed:
--- "Name (Area, Not Seen in Stock)".
-function W.Label(name, area, holiday, doubtful)
+-- "Name (Area, Not Seen in Stock)". A vendor that sells only after a quest (W.AfterQuest) names it:
+-- "Name (Area, After Zapped Giants)".
+function W.Label(name, area, holiday, doubtful, quest)
     local notes = {}
     notes[#notes + 1] = area
     notes[#notes + 1] = W.HolidayName(holiday)
+    notes[#notes + 1] = quest and L["After %s"]:format(quest) or nil
     notes[#notes + 1] = doubtful and L["Not Seen in Stock"] or nil
     local text = notes[1] and ("%s (%s)"):format(name, table.concat(notes, ", ")) or name
     return doubtful and FP.UI.Hex(FP.UI.STATUS_COLORS.none) .. text .. "|r" or text
@@ -23,6 +25,12 @@ end
 local Label = W.Label
 
 local function RefreshUI() FP.UI:QueueRefresh() end
+
+-- The quest (its name) a vendor wants done before it sells the recipe's item; nil for a vendor that sells to anyone.
+function W.AfterQuest(recipeID, npcId)
+    local gated = FP.RecipeVendorQuest[recipeID]
+    return gated and gated[npcId]
+end
 
 ---------------------------------------------------------------------------
 -- Merchants you open are recorded with their stock; shipped data adds the rest.
@@ -46,14 +54,12 @@ local HOLIDAY_NPCS = { [13420] = 141, [13429] = 141, [13432] = 141, [13433] = 14
 -- come with the Lunar Festival (327 in Forever's Holidays table).
 local HOLIDAY_QUESTS = { [8876] = 327, [8877] = 327, [8878] = 327, [8879] = 327, [8880] = 327, [8881] = 327, [8882] = 327 }
 
--- [recipe spell] = { [vendor npc id] = true }: vendors the built-in data and Questie list for the recipe that players
--- have confirmed don't sell it in Forever. Never listed, unless your own visit records it in their stock.
-local NOT_SOLD = {
-    [15906] = { [4897] = true }, -- Dragonbreath Chili: Helenia Olden (Wowhead comments, 2026-11)
-}
-
+-- Vendors a source lists for the recipe that were reviewed as not selling it in Forever (FP.RecipeNotSold, from
+-- tools/not_sold.tsv). The built-in sources no longer name them; this keeps Questie's vendors from naming them too.
+-- Never listed, unless your own visit records the recipe in their stock.
 local function NotSold(recipeID, npcId)
-    return NOT_SOLD[recipeID] ~= nil and NOT_SOLD[recipeID][npcId] == true
+    local list = FP.RecipeNotSold[recipeID]
+    return list ~= nil and list:find("," .. npcId .. ",", 1, true) ~= nil
 end
 
 -- The holidays a source's label names (locale keys), by calendar event ID.
@@ -177,6 +183,8 @@ local function RecipeItemsOf(recipeID)
     return itemsOf[recipeID] or {}
 end
 
+W.RecipeItemsOf = RecipeItemsOf
+
 -- Whether the vendor's supply of the recipe is limited: as seen at the vendor (your recording or a shipped one), else
 -- as 1.12's data has it.
 function W.LimitedSupply(recipeID, npcId)
@@ -197,18 +205,77 @@ end
 -- some players), but marked, after the others, and not picked for a waypoint while another vendor is known.
 function W.Doubtful(recipeID, npcId)
     local entry = W.KnownEntry("vendors", npcId)
-    if not (entry and entry.ver and entry.items) then return false end
+    -- A stock only ever seen through the window's class filter (entry.partial) says nothing about what is missing.
+    if not (entry and entry.ver and entry.items) or entry.partial then return false end
     for _, item in ipairs(RecipeItemsOf(recipeID)) do
         if entry.items:find("," .. item .. ",", 1, true) then return false end
     end
     return not W.LimitedSupply(recipeID, npcId)
 end
 
+-- A vendor of your faction that always has the recipe's item, for the leveling route to count on: not one with a
+-- limited supply of it, not one seen without it, not one that wants a quest done first, and not a holiday's vendor
+-- while the holiday is off. Nil when none.
+function W.SteadyVendor(recipeID)
+    for _, spot in ipairs(W.KnownRecipeVendors(recipeID)) do
+        if not spot.doubtful and not DARKMOON_NPCS[spot.id] and not (spot.holiday and not W.HolidayOn(spot.holiday))
+            and not W.LimitedSupply(recipeID, spot.id) and not W.AfterQuest(recipeID, spot.id) then
+            return spot
+        end
+    end
+end
+
+-- [npc id] = { recipe item IDs } the shipped sources name that vendor for, built on the first vendor visit.
+local creditedItems
+
+local function CreditedItems(npcId)
+    if not creditedItems then
+        creditedItems = {}
+        for recipeID in pairs(FP.RecipeSources) do
+            for v in (W.SourceIds(recipeID, "VL") or ""):gmatch("%d+") do
+                local id = tonumber(v)
+                creditedItems[id] = creditedItems[id] or {}
+                for _, item in ipairs(RecipeItemsOf(recipeID)) do creditedItems[id][item] = true end
+            end
+        end
+    end
+    return creditedItems[npcId] or {}
+end
+
+-- entry.absent is ",item:day:day,item:day,": for each recipe item a source names the vendor for, the days (YYYYMMDD,
+-- the newest few) its whole stock was seen without it. One visit can find a limited supply sold out; several days
+-- say more. tools/coverage_report.lua counts them, and a person decides what goes into tools/not_sold.tsv.
+local ABSENT_DAYS = 5
+
+local function AbsentDays(list)
+    local out = {}
+    for part in (list or ""):gmatch("[^,]+") do
+        local days = {}
+        for day in part:gmatch(":(%d+)") do days[#days + 1] = tonumber(day) end
+        out[tonumber(part:match("^%d+"))] = days
+    end
+    return out
+end
+
+local function AbsentList(byItem)
+    local parts = {}
+    for item, days in pairs(byItem) do
+        table.sort(days)
+        while #days > ABSENT_DAYS do table.remove(days, 1) end
+        parts[#parts + 1] = item .. ":" .. table.concat(days, ":")
+    end
+    table.sort(parts)
+    return parts[1] and ("," .. table.concat(parts, ",") .. ",") or nil
+end
+
 -- Stock is stored as ",itemID,itemID," to keep the saved file small and searchable. The recipes a vendor sells are
 -- read from it: a recipe item is in the stock like any other.
 local function RememberVendor()
-    local entry = W.Remember("vendors")
+    local entry, npcId = W.Remember("vendors")
     if not entry then return end
+    -- The window can be filtered by class, which hides items: only an unfiltered one shows the whole stock.
+    local whole = GetMerchantFilter() == LE_LOOT_FILTER_ALL
+    if whole then entry.full, entry.partial = true, nil elseif not entry.full then entry.partial = true end
     -- The recipe items seen with a limited supply and with none: Forever's vendors don't always follow 1.12's.
     local limited, noLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
     local ids = {}
@@ -221,6 +288,17 @@ local function RememberVendor()
         end
     end
     entry.limited, entry.noLimit = SupplyList(limited), SupplyList(noLimit)
+    if whole then
+        local absent, today = AbsentDays(entry.absent), tonumber(date("%Y%m%d"))
+        for _, id in ipairs(ids) do absent[id] = nil end -- in stock now
+        for item in pairs(CreditedItems(npcId)) do
+            if not tContains(ids, item) then
+                absent[item] = absent[item] or {}
+                if not tContains(absent[item], today) then table.insert(absent[item], today) end
+            end
+        end
+        entry.absent = AbsentList(absent)
+    end
     -- Combined with what earlier visits saw: sold-out limited-supply items drop off the list, and are far more
     -- common than items a patch removes.
     for v in (entry.items or ""):gmatch("%d+") do
@@ -265,12 +343,12 @@ function W:Summary(recipeID)
     local recipeName = e and e.name or C_Spell.GetSpellName(recipeID) -- a recipe of a profession that isn't open
     local db, zoneDB = Questie()
     local sure, doubtful, seen, loading = {}, {}, {}, false
-    local function Add(name, area, holiday, doubt)
+    local function Add(id, name, area, holiday, doubt)
         name = name or "?"
         if not seen[name] then
             seen[name] = true
             local list = doubt and doubtful or sure
-            list[#list + 1] = Label(name, area, holiday, doubt)
+            list[#list + 1] = Label(name, area, holiday, doubt, W.AfterQuest(recipeID, id))
         end
     end
     if db then
@@ -278,14 +356,14 @@ function W:Summary(recipeID)
         if st and st.map then
             for _, npcId in ipairs(VendorsForRecipe(db, recipeName, recipeID)) do
                 local spot = Spawns(db, zoneDB, npcId)[1]
-                Add(db.QueryNPCSingle(npcId, "name"), spot and spot.area, HOLIDAY_NPCS[npcId], W.Doubtful(recipeID, npcId))
+                Add(npcId, db.QueryNPCSingle(npcId, "name"), spot and spot.area, HOLIDAY_NPCS[npcId], W.Doubtful(recipeID, npcId))
             end
         else
             loading = true
             if not (st and st.building) then W.Index("item", db, RefreshUI) end
         end
     end
-    for _, s in ipairs(W.KnownRecipeVendors(recipeID)) do Add(s.name, s.area, s.holiday, s.doubtful) end
+    for _, s in ipairs(W.KnownRecipeVendors(recipeID)) do Add(s.id, s.name, s.area, s.holiday, s.doubtful) end
     -- Three at most, the doubtful ones last.
     local parts = {}
     for _, list in ipairs({ sure, doubtful }) do
@@ -468,6 +546,12 @@ local function VendorSpots(itemID)
     end
     if db or not _G.QuestieLoader then itemVendors[itemID] = spots end -- Questie may still be starting up
     return spots
+end
+
+-- Whether any known vendor sells the item: the recipe list's Have Main Materials filter counts such a reagent as one
+-- that can always be bought.
+function W:SoldByVendor(itemID)
+    return #VendorSpots(itemID) > 0
 end
 
 -- Only offered when a navigator is usable and a vendor with a location is known.

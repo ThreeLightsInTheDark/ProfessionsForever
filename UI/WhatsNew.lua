@@ -11,6 +11,13 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.11.0"] = {
+        { "INV_Misc_Map_01", "Leveling Guides", "The Skill Up Route window now works out a leveling route for your own character: the recipes you know, the ones trainers teach and vendors sell, and the parts worth making on the way. Pick the cheapest route at your prices, the most profit after selling what you make, or the fewest crafts. No other addon needed." },
+        { "INV_Crate_01", "A Whole Rank in One Trip", "The rank you are leveling comes first, with everything it takes in total. Queue to Skill N puts all of it on the Crafting Queue, so the Shopping List and Transfer Planner cover it at once. The queue stops each step at the skill it ends at." },
+        { "INV_Misc_Book_09", "Before You Learn It", "Pick a profession you have not learned, or one of your other characters', to see its route and what it costs to 300." },
+        { "INV_Misc_Coin_02", "What Counts as a Cost", "Options, General, Costs: Materials You Hold Cost Nothing makes every cost count only what you are missing. A leveling step's tooltip shows what its crafts sell for, the best way marked, and its profit or loss." },
+        { "INV_Scroll_03", "Trainers, Checked", "Opening a profession trainer records the skill and price it asks, and notes the recipes the built-in data wrongly gave it." },
+    },
     ["0.10.6"] = {
         { "INV_Misc_Map_01", "Recipe Scout", "Enter a zone and a window lists the recipes there you haven't learned: from vendors, trainers, quests, and the creatures and chests that drop them, dungeons included, with the skill each needs. Click one to open it, right-click for a waypoint. Shift-click ignores one, the pin keeps the window open, and /pf scout opens it again. Options, General, Recipe Scout chooses what it lists." },
         { "INV_Scroll_03", "Where Recipes Come From", "Recipe tooltips and the recipe panel now name the quest and quest giver for 103 quest recipes, and where a recipe drops. Ctrl-click sets a waypoint to the giver, the drop or the dungeon's entrance when no trainer or vendor is known. Limited supply follows what vendors really sell in Forever." },

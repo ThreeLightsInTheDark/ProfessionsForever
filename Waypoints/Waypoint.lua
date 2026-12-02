@@ -165,6 +165,23 @@ local function PickNearest(cands)
 end
 W.PickNearest = PickNearest
 
+-- For a window that follows the player frame by frame: the player's continent and world position (x north, y west,
+-- in yards), and a spot's ({ uiMap, x, y }; nil for one with no place on a map).
+W.PlayerWorldPos = PlayerWorldPos
+
+function W.SpotWorldPos(spot)
+    if spot.uiMap and spot.x then return WorldPos(spot.uiMap, spot.x, spot.y) end
+end
+
+-- How far the player is from a spot ({ uiMap, x, y }), in yards; nil for one with no place on a map (inside a
+-- dungeon), on another continent, or while the player has no map position.
+function W.DistanceTo(spot)
+    if not (spot.uiMap and spot.x) then return end
+    local pc, px, py = PlayerWorldPos()
+    local c, wx, wy = WorldPos(spot.uiMap, spot.x, spot.y)
+    if c and c == pc and px then return sqrt((wx - px) ^ 2 + (wy - py) ^ 2) end
+end
+
 -- Sorts candidates ({ uiMap, x, y, ... }) in place: the ones on the player's continent nearest first, then the rest in
 -- the order given. Returns the list.
 function W.SortNearest(cands)

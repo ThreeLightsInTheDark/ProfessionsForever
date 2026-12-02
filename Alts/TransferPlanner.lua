@@ -261,25 +261,26 @@ function Planner:Plan(reqs, crafter)
     return result
 end
 
+-- How many of an item the crafter (nil = current character) can draw on: its bags and bank, plus what enabled alts
+-- hold unless other characters' materials are set to Never.
+function Planner:Available(itemID, crafter)
+    local _, _, total = self:Holding(crafter, itemID)
+    if self:Mode() == "never" then return total end
+    if not crafter then return total + FP.Alts:GetEnabledAltTotal(itemID) end
+    for _, key in ipairs(Sources(crafter)) do
+        local _, _, held, mail = self:Holding(key, itemID)
+        total = total + held + mail
+    end
+    return total
+end
+
 -- Crafts possible when everything enabled alts hold is added to what the crafter (nil = current character) has.
 -- reagents: { itemID, qty }. Never lower than the crafter alone can do.
 function Planner:MaxCrafts(reagents, crafter)
     if #reagents == 0 then return 0 end
-    local useAlts = self:Mode() ~= "never"
-    local sources = crafter and useAlts and Sources(crafter)
     local best = huge
     for _, r in ipairs(reagents) do
-        local _, _, total = self:Holding(crafter, r.itemID)
-        local alts = 0
-        if sources then
-            for _, key in ipairs(sources) do
-                local _, _, held, mail = self:Holding(key, r.itemID)
-                alts = alts + held + mail
-            end
-        elseif useAlts then
-            alts = FP.Alts:GetEnabledAltTotal(r.itemID)
-        end
-        best = min(best, floor((total + alts) / r.qty))
+        best = min(best, floor(self:Available(r.itemID, crafter) / r.qty))
     end
     return best
 end

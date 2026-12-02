@@ -223,6 +223,11 @@ local function Add(tip, _, itemID)
     if db.queueTooltipToBuy and e and e.toBuy > 0 then
         tip:AddDoubleLine(L["Still to Buy"], e.toBuy, LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
     end
+    FP.Prices:AddNeutralLine(tip, itemID, LABEL[1], LABEL[2], LABEL[3], true)
+    local vendor = db.tipVendorPrice and FP.Prices:VendorUnit(itemID)
+    if vendor then
+        tip:AddDoubleLine(L["Vendor Price"], FP.Prices:Format(vendor), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+    end
     return true, hidden
 end
 

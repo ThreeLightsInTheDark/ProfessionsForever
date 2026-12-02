@@ -249,15 +249,19 @@ function O.BuildTipHints(page)
     intro:SetTextColor(0.7, 0.7, 0.7)
     page.y = page.y - O.ROW_H
     Drop(page, L["Auction Price"], "tipAuctionPrice", PRICE, PRICE_LABELS,
-        L["\"Auction Price: 25c each\" under the item. Auctionator adds its own Auction line when its auction price tooltip setting is on, so by default this one is left off then."])
+        L["\"Auction Price\" with the price of one, under the item. Auctionator adds its own Auction line when its auction price tooltip setting is on, so by default this one is left off then."])
     Drop(page, L["Click Hints"], "tipHints", HINTS, HINTS_LABELS,
         L["What a click does: \"Click: Quantity, Ctrl: Auction House, Alt: Recipes\" on one line, each action on its own line, or none."])
     Check(page, L["Show Where a Vendor Sells It"], "tipVendor",
         L["\"Sold by\" with the vendor, and Right-click for a waypoint to the nearest one."])
+    Check(page, L["Show Neutral Auction Price"], "tipNeutralPrice",
+        L["The last price Auctionator saw at the neutral auction house, on the same tooltips, with your faction's auction house price as Home Auction Price while Auctionator's own line shows the neutral one. Costs and profits use the home price; a search at the neutral auction house doesn't change them."])
+    Check(page, L["Show Vendor Price"], "tipVendorPrice",
+        L["What a vendor charges for one, on shopping list rows and on the item tooltips of items on your shopping list or needed by your queues. Auctionator learns the price when you open a vendor that sells the item."])
 end
 
 function O.ResetTipHints()
-    O.ResetKeys("tipAuctionPrice", "tipHints", "tipVendor")
+    O.ResetKeys("tipAuctionPrice", "tipHints", "tipVendor", "tipNeutralPrice", "tipVendorPrice")
 end
 
 ---------------------------------------------------------------------------

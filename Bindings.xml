@@ -7,6 +7,7 @@
 	<Binding name="CLICK ProfessionsForeverKey_transfer:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_cooldowns:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_skillup:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK ProfessionsForeverKey_scout:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_camp:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_orders:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_disenchant:LeftButton" category="ADDONS"/>

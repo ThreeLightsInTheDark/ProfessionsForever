@@ -26,26 +26,37 @@ FP:RegisterEvent("PLAYER_LOGIN", function() P:WatchScans() end)
 
 -- Auctionator's last-scan lowest buyout for one item, in copper; nil when unavailable or never scanned. With `link`
 -- the price is that exact item's: gear with a random enchantment ("of the Bear") shares its ID with every other
--- enchantment of it, and their prices differ widely.
+-- enchantment of it, and their prices differ widely. The price is your faction's auction house's: one Auctionator
+-- last saw at the neutral auction house is passed over for the home price kept from before (Core/NeutralPrices.lua).
 function P:Unit(itemID, link)
     local api = API()
     if not api then return nil end
     local ok, price
-    if link then ok, price = pcall(api.GetAuctionPriceByItemLink, CALLER, link)
-    else ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, itemID) end
+    if link then
+        ok, price = pcall(api.GetAuctionPriceByItemLink, CALLER, link)
+    else
+        local kept = self:KeptHome(itemID)
+        if kept then return kept > 0 and kept or nil end
+        ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, itemID)
+    end
     if ok and type(price) == "number" and price > 0 then return price end
 end
 
--- "Auction Price: 25c each" on the addon's own item tooltips. Options, Tooltips, Prices and Hints: by default not while
+-- "Auction Price" with one item's price at the right, on the addon's own item tooltips. Options, Tooltips, Prices and Hints: by default not while
 -- Auctionator already shows its auction price there, or always, or never. `unit` stands in for the real price (the
 -- options' previewer).
 function P:AddUnitLine(tip, itemID, unit)
     local mode = FP.db.tipAuctionPrice
     if mode == "never" then return end
     local A = _G.Auctionator
-    if mode == "auto" and A and A.Config and A.Config.Get(A.Config.Options.AUCTION_TOOLTIPS) then return end
+    -- Auctionator's line is the neutral auction house's price while a home price is kept from it: the home price is
+    -- then shown whatever Auctionator shows, under its own name, and without an age (Auctionator's is the neutral one's).
+    local kept = not unit and self:KeptHome(itemID) ~= nil
+    if mode == "auto" and not kept and A and A.Config and A.Config.Get(A.Config.Options.AUCTION_TOOLTIPS) then return end
     unit = unit or self:Unit(itemID)
-    if unit then tip:AddLine(FP.L["Auction Price: %s each"]:format(self:Format(unit)) .. self:AgeNote(itemID), 1, 0.82, 0) end
+    if not unit then return end
+    if kept then return tip:AddDoubleLine(FP.L["Home Auction Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
+    tip:AddDoubleLine(FP.L["Auction Price"], self:Format(unit) .. self:AgeNote(itemID), 1, 0.82, 0, 1, 1, 1)
 end
 
 ---------------------------------------------------------------------------
@@ -93,6 +104,22 @@ function P:VendorUnit(itemID)
     if not (api and api.GetVendorPriceByItemID) then return nil end
     local ok, price = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
     if ok and type(price) == "number" and price > 0 then return price end
+end
+
+-- What one of the item costs to buy: the cheaper of the vendor and auction prices, and which ("vendor" | "auction");
+-- nil when neither is known. A tie goes to the vendor.
+function P:BuyUnit(itemID)
+    local vendor, auction = self:VendorUnit(itemID), self:Unit(itemID)
+    if vendor and not (auction and auction < vendor) then return vendor, "vendor" end
+    if auction then return auction, "auction" end
+end
+
+-- "Vendor Price" with one item's price at the right, on the shopping list's row tooltips, when a vendor's price is known (Options, Tooltips,
+-- Prices and Hints: Show Vendor Price). Item tooltips have it in their shopping list block (Tooltips/QueueNeeds.lua).
+function P:AddVendorLine(tip, itemID)
+    if not FP.db.tipVendorPrice then return end
+    local unit = self:VendorUnit(itemID)
+    if unit then tip:AddDoubleLine(FP.L["Vendor Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
 end
 
 -- Crafted reagents inside crafted reagents are followed at most this deep (Bolt of Silk Cloth in a robe is depth 1).
@@ -188,13 +215,26 @@ function P:ReagentUnit(itemID)
     if cost then return cost.unit, cost.source end
 end
 
--- What reagents ({ itemID, need }) cost: the total in copper of those with a price, how many have one, how many don't.
+-- How many of a reagent ({ itemID, need, total (what the crafter holds, when it is known) }) a cost counts. All of
+-- them by default: what you hold could be sold instead. With Materials You Hold Cost Nothing (Options, General,
+-- Costs) only what is missing: what the crafter holds in bags and bank, and what your other characters hold when
+-- alts count toward planning, is free. Every cost the addon shows goes through here.
+function P:Charged(reagent)
+    if not FP.db.ownedFree then return reagent.need end
+    local held = reagent.total or select(3, FP.Inv:Owned(reagent.itemID))
+    if FP.Planner:Applies() then held = held + FP.Alts:GetEnabledAltTotal(reagent.itemID) end
+    return math.max(0, reagent.need - held)
+end
+
+-- What reagents ({ itemID, need }) cost: the total in copper of those with a price, how many have one, how many
+-- don't. A reagent held in full costs nothing with Materials You Hold Cost Nothing, price or no price.
 function P:CraftCost(reagents)
     local total, priced, unpriced = 0, 0, 0
     for _, reagent in ipairs(reagents) do
+        local charged = self:Charged(reagent)
         local unit = self:ReagentUnit(reagent.itemID)
-        if unit then
-            total = total + unit * reagent.need
+        if unit or charged == 0 then
+            total = total + (unit or 0) * charged
             priced = priced + 1
         else
             unpriced = unpriced + 1

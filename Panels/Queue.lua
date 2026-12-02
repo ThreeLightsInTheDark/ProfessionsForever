@@ -172,6 +172,7 @@ function Queue:Update()
             -- Unlearned recipes are gray with a star, as in the recipe list.
             row.unlearned = not self:IsLearned(q, view)
             row.enchant = q.enchant
+            row.untilSkill = q.untilSkill
             row.madeBy = row.missing and MadeBy(row.missing, cover)
             local allCovered = row.madeBy and not row.noTools
             for _, m in ipairs(row.missing or {}) do
@@ -183,7 +184,7 @@ function Queue:Update()
             local diffColor = row.plan and DIFF_COLORS[row.plan.difficulty]
             local name = row.unlearned and (q.name .. " *") or q.name
             if row.plan and FP.db.showSkillChance and row.plan.chance > 0 then
-                name = FP.UI.Hex(diffColor or WHITE_RGB) .. math.floor(row.plan.chance * 100 + 0.5) .. "%|r " .. name
+                name = name .. " " .. FP.UI.Hex(diffColor or WHITE_RGB) .. math.floor(row.plan.chance * 100 + 0.5) .. "%|r"
             end
             local gain = row.plan and Whole(row.plan.gain) or 0
             row.gain:SetText(gain > 0 and "+" .. gain or "")
@@ -197,7 +198,7 @@ function Queue:Update()
             row:Show()
         else
             row.index, row.missing, row.fromBank, row.fromMail, row.noTools, row.unlearned, row.enchant = nil, nil, nil, nil, nil, nil, nil
-            row.madeBy, row.plan, row.recipeID = nil, nil, nil
+            row.madeBy, row.plan, row.recipeID, row.untilSkill = nil, nil, nil, nil
             row:Hide()
         end
     end
@@ -242,7 +243,7 @@ function Queue:Create()
             UI:OpenRecipe(q.id, q.skillLine)
         end,
         tooltip = function(row)
-            if not (row.missing or row.fromBank or row.fromMail or row.noTools or row.unlearned or row.enchant or row.plan) then return false end
+            if not (row.missing or row.fromBank or row.fromMail or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
             local plan = row.plan
             if plan then
                 local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB
@@ -255,6 +256,9 @@ function Queue:Create()
                     local n = DIFF_COLORS[nextDiff]
                     GameTooltip:AddLine(L[TURNS[nextDiff]]:format(at), n[1], n[2], n[3])
                 end
+            end
+            if row.untilSkill then
+                GameTooltip:AddLine(L["From the Skill Up Route: crafted until skill %d, however many crafts that takes."]:format(row.untilSkill), 0.5, 0.8, 1, true)
             end
             if row.enchant then
                 GameTooltip:AddLine(L["Enchant"], 1, 1, 1)

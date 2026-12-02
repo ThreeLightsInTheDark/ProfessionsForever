@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Builds the two readme copies from their Markdown sources, so only the Markdown is ever edited.
+"""Builds README.txt, the plain-text readme packaged with the addon, from README.md (which isn't packaged), so only
+README.md is ever edited: the header line, then every section from Features on, except Contents and Development,
+with a Support section before the license.
 
-  README.md      -> README.txt       the plain-text readme packaged with the addon (README.md isn't packaged):
-                                     the header line, then every section from Features on, except Contents and
-                                     Development, with a Support section before the license
-  CURSEFORGE.md  -> CURSEFORGE.html  the CurseForge project page as HTML, for pasting into CurseForge's HTML editor
-                                     (CURSEFORGE.md is kept out of git; the script skips it when it isn't there)
+The CurseForge project page, CURSEFORGE.html, is edited directly (kept out of git, pasted into CurseForge's HTML
+editor).
 
-Usage: tools/gen_readmes.py   (run it after changing README.md or CURSEFORGE.md, and before a release)
+Usage: tools/gen_readmes.py   (run it after changing README.md, and before a release)
 """
 import html
 import re
@@ -18,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SUPPORT = [
     "Discord: https://discord.gg/Ay4E5GEhA2",
-    "Bug reports and ideas: https://github.com/ProfessionsForever/Professions_Forever/issues",
+    "Bug reports and ideas: https://github.com/ThreeLightsInTheDark/ProfessionsForever/issues",
     "Email: professionsforever@gmail.com",
 ]
 SKIP_SECTIONS = {"Contents", "Development"}
@@ -82,23 +81,4 @@ def readme_txt():
     print("README.txt written")
 
 
-def curseforge_html():
-    path = ROOT / "CURSEFORGE.md"
-    if not path.exists():
-        print("CURSEFORGE.md not found, skipped")
-        return
-    try:
-        import markdown
-    except ImportError:
-        sys.exit("CURSEFORGE.html needs Python-Markdown: pip install markdown")
-    src = re.sub(r"<!--.*?-->\n?", "", path.read_text(), flags=re.S).strip()
-    page = markdown.markdown(src, extensions=["tables"])
-    # CurseForge drops align=, so the logo is centred with a style instead.
-    page = re.sub(r'<p align="center"><img src="([^"]+)" alt="([^"]+)" width="256"></p>',
-                  r'<p style="text-align: center;"><img src="\1" alt="\2" width="256" height="256" /></p>', page)
-    (ROOT / "CURSEFORGE.html").write_text(page + "\n")
-    print("CURSEFORGE.html written")
-
-
 readme_txt()
-curseforge_html()

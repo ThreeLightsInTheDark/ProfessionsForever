@@ -94,9 +94,6 @@ function R:LoadAlt(viewing)
     self:ResetEvalCache()
 end
 
--- Category filter value for the favorites group.
-R.FAVORITES = "\1favorites"
-
 -- Favorites are the game's own, shared with Blizzard's window.
 function R:IsFavorite(recipeID)
     return C_TradeSkillUI.IsRecipeFavorite(recipeID) and true or false
@@ -268,7 +265,7 @@ function R:BuildDisplay(recipes, collapsed, expandAll, showCategories, favorites
 end
 
 -- Working Overtime, a node of the Legacy professions talent tree: each point adds 4 percentage points to every
--- skill up chance. The node ID is the one SkillUp Forever reads it by; the tree is the game's own constant.
+-- skill up chance. The tree is the game's own constant.
 local OVERTIME_NODE, OVERTIME_PER_POINT = 110290, 0.04
 local overtimeBonus -- nil until the talent config can be read
 
@@ -297,6 +294,11 @@ end
 FP:RegisterEvent("TRAIT_CONFIG_UPDATED", TalentsChanged)
 FP:RegisterEvent("TRAIT_NODE_CHANGED", TalentsChanged)
 
+-- Whether a profession at `rank` shows no skill up colors, chances or counts: at 300, Forever's top, with Options,
+-- General, Hide Skill Ups at 300 on. Recipe names are then white, in the list, the recipe panel and the queue.
+local MAX_SKILL = 300
+function R:SkillUpsHidden(rank) return FP.db.hideSkillUpsAtMax and (rank or 0) >= MAX_SKILL end
+
 -- Chance (0 to 1) that a craft at `skill` gives a skill up: certain below yellow, falling in a line to nothing at gray,
 -- plus the talent bonus between the two (`bonus`, or the shown profession's). Nil when the recipe has no thresholds in
 -- the data.
@@ -306,6 +308,17 @@ function R:SkillUpChance(recipeID, skill, bonus)
     if skill < yellow then return 1 end
     if skill >= gray then return 0 end
     return min(1, (gray - skill) / (gray - yellow) + (bonus or self:SkillUpBonus()))
+end
+
+-- The skill `crafts` crafts of the recipe should take `skill` to: each craft adds its chance, the expected gain, up
+-- to the rank's `cap` (0 or nil for none). `bonus` as in SkillUpChance. The recipe must have thresholds in the data.
+function R:SkillAfter(recipeID, skill, crafts, cap, bonus)
+    cap = cap and cap > 0 and cap or huge
+    for _ = 1, crafts do
+        if skill >= cap then break end
+        skill = min(cap, skill + self:SkillUpChance(recipeID, skill, bonus))
+    end
+    return skill
 end
 
 -- The recipe's difficulty (0 orange to 3 gray) at `skill`; nil without thresholds in the data.
@@ -421,6 +434,34 @@ function R:EvaluateAlts(ev)
     return ev
 end
 
+-- What the Materials filter and the craftable sort go by, from the stock the Craftable column counts (bags, bank and
+-- enabled alts, Planner:Available): whole crafts, whether every reagent no vendor sells is there for one craft (a
+-- recipe made only of vendor reagents passes), and whether any reagent is held at all. A vendor sells a reagent when
+-- a known vendor stocks it or, with Auctionator in use, it has a vendor price there. Not kept with the evaluation:
+-- the vendors known change as merchants are opened and Questie loads.
+function R:Stock(recipeID)
+    local reagents = self:GetReagents(recipeID)
+    if #reagents == 0 then return 0, false, false end
+    local P, crafter = FP.Planner, self:Crafter()
+    local crafts, main, some = huge, true, false
+    for _, r in ipairs(reagents) do
+        local have = P:Available(r.itemID, crafter)
+        crafts = min(crafts, floor(have / r.qty))
+        if have > 0 then some = true end
+        if have < r.qty and not (FP.Waypoint:SoldByVendor(r.itemID) or FP.Prices:VendorUnit(r.itemID)) then main = false end
+    end
+    return crafts, main, some
+end
+
+-- The Materials filter's choices (FP.db.matsFilter).
+local function PassesMats(self, e, mats)
+    if mats == "any" then return true end
+    local crafts, main, some = self:Stock(e.id)
+    if mats == "ready" then return crafts >= 1 end
+    if mats == "main" then return main end
+    return some
+end
+
 -- Lowercased recipe and reagent names in one string, so a search is one find per recipe. Rebuilt until every
 -- reagent name has loaded.
 local function SearchText(self, e)
@@ -442,7 +483,8 @@ local function MatchesSearch(self, e, search)
 end
 
 -- Sort keys: lower sorts first, compared in order; ties fall back on the name.
--- craftable: crafts from bags, then with the bank, then with enabled alts, then reagents already held in full.
+-- craftable: crafts from bags, then with the bank, then with enabled alts, then recipes short of vendor reagents only,
+-- then reagents already held in full.
 -- chance: highest skill up chance first at the open profession's skill, then recipes with no data, then unlearned ones.
 -- ilevel: gear (weapons and armor) by highest item level first, then everything else; unlearned ones after. Gear the
 -- game hasn't loaded yet sorts with everything else until it arrives (FP.ItemName asks for it and redraws).
@@ -458,7 +500,8 @@ local function SortValue(self, e, key, skill)
     if key == "difficulty" then return e.learned and (e.difficulty or 9) or 10 end
     if key == "craftable" then
         local ev = self:Evaluate(e.id)
-        return -ev.craftBags, -ev.craftTotal, -max(ev.craftTotal, FP.Planner:MaxCrafts(ev.reagents, self:Crafter())), -ev.satisfied
+        local crafts, main = self:Stock(e.id)
+        return -ev.craftBags, -ev.craftTotal, -max(ev.craftTotal, crafts), main and 0 or 1, -ev.satisfied
     end
     if key == "chance" then
         if not e.learned then return 3 end
@@ -479,20 +522,20 @@ end
 -- Sorts that need Auction prices; without Auctionator they sort by name.
 R.PRICE_SORTS = { profit = true, sale = true }
 
--- o: search, categoryName, showUnlearned, unlearnedOnly, matsOnly, skillUps, hideTrivial, sortKey (name|difficulty|chance|craftable|profit|sale|ilevel),
+-- o: search, categoryName, known (learned|all|unlearned), mats (any|ready|main|some), skillUp (any|can: no gray
+-- recipes|high: orange and yellow only), favoritesOnly, sortKey (name|difficulty|chance|craftable|profit|sale|ilevel),
 -- sortDesc, skill (the open profession's skill, for the chance sort).
 function R:GetFiltered(o)
     local out = {}
     local search = o.search and strlower(o.search) or ""
     for _, e in ipairs(self.list) do
-        if (o.unlearnedOnly and not e.learned or not o.unlearnedOnly and (e.learned or o.showUnlearned))
-            and (not o.categoryName or (o.categoryName == R.FAVORITES and e.favorite)
-                or (o.categoryName ~= R.FAVORITES and self:InCategoryNamed(e, o.categoryName)))
+        if (o.known == "all" or (o.known == "unlearned") == not e.learned)
+            and (not o.categoryName or self:InCategoryNamed(e, o.categoryName))
             and (search == "" or MatchesSearch(self, e, search))
-            and (not o.skillUps or (e.learned and e.difficulty ~= nil and e.difficulty <= 1))
-            and (not o.hideTrivial or e.difficulty ~= 3)
+            and (o.skillUp ~= "high" or (e.learned and e.difficulty ~= nil and e.difficulty <= 1))
+            and (o.skillUp ~= "can" or e.difficulty ~= 3)
             and (not o.favoritesOnly or e.favorite)
-            and (not o.matsOnly or self:Evaluate(e.id).haveAny) then
+            and PassesMats(self, e, o.mats) then
             out[#out + 1] = e
         end
     end

@@ -24,7 +24,7 @@
 		},
 		{
 			"label": "Build readmes",
-			"detail": "README.txt from README.md, and CURSEFORGE.html from CURSEFORGE.md",
+			"detail": "README.txt from README.md",
 			"type": "shell",
 			"command": "python3 ${workspaceFolder}/tools/gen_readmes.py",
 			"problemMatcher": []

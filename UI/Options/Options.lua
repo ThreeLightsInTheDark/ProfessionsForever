@@ -36,6 +36,13 @@ local function BuildMainWindow(page)
         UI:UpdateList()
         FP.Queue:Update()
     end)
+    local hide = O.Check(page, L["Hide Skill Ups at 300"], function() return db.hideSkillUpsAtMax end, function(v)
+        db.hideSkillUpsAtMax = v
+        UI:UpdateList()
+        UI:UpdateDetail()
+        FP.Queue:Update()
+    end)
+    UI:Tooltip(hide, L["A profession at 300 shows no skill up colors, chances or counts: recipe names are white in the recipe list, the recipe panel and the Crafting Queue."])
     O.Check(page, L["Mark Recipes New or Changed in Forever"], function() return db.foreverIcon end, function(v)
         db.foreverIcon = v
         UI:UpdateList()
@@ -51,6 +58,12 @@ local function BuildMainWindow(page)
         UI:LayoutFooter()
     end)
     UI:Tooltip(orders, L["The Crates and Writs cell along the bottom of the main window. Off: the window still opens from its quick button or /pf crates."])
+    local route = O.Check(page, L["Show Skill Up Route in the Footer"], function() return db.footerGuide end, function(v)
+        db.footerGuide = v
+        UI:LayoutFooter()
+        UI:RefreshFooter()
+    end)
+    UI:Tooltip(route, L["The Skill Up Route cell along the bottom of the main window, with your next leveling step. Off: the window still opens from its quick button or /pf route."])
     O.Check(page, L["Hide Minimap Button"], function() return db.minimap.hide end, function(v)
         db.minimap.hide = v
         FP.Minimap:Update()
@@ -60,13 +73,28 @@ end
 local function ResetMainWindow()
     local db = FP.db
     local replaced = db.replaceDefault
-    O.ResetKeys("replaceDefault", "showSkillChance", "foreverIcon", "footerCamp", "footerOrders")
+    O.ResetKeys("replaceDefault", "showSkillChance", "hideSkillUpsAtMax", "foreverIcon", "footerCamp", "footerOrders", "footerGuide")
     db.minimap.hide = FP.defaults.minimap.hide
     FP.Minimap:Update()
     UI:LayoutFooter()
     UI:UpdateList()
     UI:UpdateDetail()
     if replaced ~= db.replaceDefault then FP:Print(L["Changing this needs a UI reload to take full effect."]) end
+end
+
+local function BuildSkillBars(page)
+    local db = FP.db
+    O.Section(page, L["Skill Bars"])
+    local bars = O.Check(page, L["Animated Skill Bars"], function() return db.animatedSkillBars end, function(v)
+        db.animatedSkillBars = v
+        UI:RefreshSkillBars()
+    end)
+    UI:Tooltip(bars, L["The skill bar at the top of the main window and the bars on the Overview's profession cards are filled with the game's animated profession art."])
+end
+
+local function ResetSkillBars()
+    O.ResetKeys("animatedSkillBars")
+    UI:RefreshSkillBars()
 end
 
 local function BuildShopping(page)
@@ -86,6 +114,27 @@ end
 local function ResetShopping()
     O.ResetKeys("shoppingScope", "confirmVendorBuy")
     FP:Changed("shop")
+end
+
+-- Costs: what every cost in the addon counts.
+local function CostsChanged()
+    FP.Recipes:ResetEvalCache()
+    FP:Changed("prices")
+end
+
+local function BuildCosts(page)
+    local db = FP.db
+    O.Section(page, L["Costs"])
+    local owned = O.Check(page, L["Materials You Hold Cost Nothing"], function() return db.ownedFree end, function(v)
+        db.ownedFree = v
+        CostsChanged()
+    end)
+    UI:Tooltip(owned, L["Off: every cost counts all the materials at their price, held or not, since what you hold could be sold instead. On: only what is missing is counted; what is in your bags and bank is free, and what your other characters hold when alts count toward planning. Used by Cost to Craft, Profit, the profit sort, Crates and Writs and the Skill Up Route."])
+end
+
+local function ResetCosts()
+    O.ResetKeys("ownedFree", "guideGoal")
+    CostsChanged()
 end
 
 local function BuildAlts(page)
@@ -129,6 +178,7 @@ local ZONE_CHECKS = {
     { "zoneTrainers", "Recipes Taught by Trainers", "Lists the recipes a trainer in the zone teaches, once your skill is high enough to learn them." },
     { "zoneQuests", "Recipes from Quests", "Lists the recipes a quest given in the zone rewards, when you can take the quest and have not done it." },
     { "zoneHeld", "Recipes You Already Have", "Lists the recipes whose item is in your bags, your bank or your mailbox, waiting to be learned." },
+    { "zoneCreatureTips", "Drops on Creature Tooltips", "A creature's tooltip names the recipes you have not learned that it drops, as the Drops setting below lists them." },
 }
 
 local function BuildZone(page)
@@ -319,6 +369,8 @@ Page({ key = "main", parent = "general", label = "Main Window", build = BuildMai
     desc = "Replace Blizzard's professions window, the skill up chance in the recipe list and the minimap button." })
 Page({ key = "shopping", parent = "general", label = "Shopping List", build = BuildShopping, reset = ResetShopping,
     desc = "One shopping list for all your characters of a faction, or one each, and whether Buy List asks first." })
+Page({ key = "costs", parent = "general", label = "Costs", build = BuildCosts, reset = ResetCosts,
+    desc = "Whether the materials you already hold count toward what a craft costs." })
 Page({ key = "alts", parent = "general", label = "Alt Inventory", build = BuildAlts, reset = ResetAlts,
     desc = "Whether your other characters' bags and banks count toward what you need, and which characters." })
 Page({ key = "notifications", parent = "general", label = "Notifications", build = BuildNotifications,
@@ -327,6 +379,8 @@ Page({ key = "notifications", parent = "general", label = "Notifications", build
 Page({ key = "zone", parent = "general", label = "Recipe Scout", build = BuildZone, reset = ResetZone,
     desc = "The window that lists the recipes you can learn in the zone you enter, and which kinds it lists." })
 O:AddAppearancePages()
+Page({ key = "skillbars", parent = "appearance", label = "Skill Bars", build = BuildSkillBars, reset = ResetSkillBars,
+    desc = "The game's animated fill in the skill bars of the main window." })
 Page({ key = "quickbuttons", label = "Quick Buttons", cat = true })
 Page({ key = "quick", parent = "quickbuttons", label = "Buttons", build = O.BuildQuick, reset = O.ResetQuick,
     desc = "The movable bar of buttons for the queue, shopping list, transfer planner, cooldowns and professions." })
@@ -354,13 +408,12 @@ Page({ key = "fishing", label = "One-Click Fishing", build = O.BuildFishing, res
 Page({ key = "integrations", label = "Integrations", cat = true })
 Page({ key = "int_auctionator", parent = "integrations", label = "Auctionator", build = O.BuildIntAuctionator,
     reset = O.ResetIntAuctionator })
+Page({ key = "int_blackwater", parent = "integrations", label = "Blackwater Forever", build = O.BuildIntBlackwater })
 Page({ key = "int_waypoints", parent = "integrations", label = "Polestar & TomTom", build = O.BuildIntWaypoints,
     reset = O.ResetIntWaypoints })
 Page({ key = "int_questie", parent = "integrations", label = "Questie", build = O.BuildIntQuestie, reset = O.ResetIntQuestie })
 Page({ key = "int_syndicator", parent = "integrations", label = "Syndicator", build = O.BuildIntSyndicator,
     reset = O.ResetIntSyndicator })
-Page({ key = "int_skillup", parent = "integrations", label = "SkillUp Forever", build = O.BuildIntSkillUp,
-    reset = O.ResetIntSkillUp })
 Page({ key = "int_ellesmere", parent = "integrations", label = "EllesmereUI", build = O.BuildIntEllesmere })
 Page({ key = "about", label = "About", build = O.BuildAbout })
 

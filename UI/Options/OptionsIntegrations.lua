@@ -18,14 +18,14 @@ end
 local ADDONS = {
     { key = "int_auctionator", name = "Auctionator", loaded = function() return Loaded("Auctionator") end,
         adds = "Prices for recipe profit, crafting costs, the shopping list and disenchant values. Your shopping list as an Auctionator list, kept in sync. A Search button in the recipe panel for its reagents." },
+    { key = "int_blackwater", name = "Blackwater Forever", loaded = function() return Loaded("BlackwaterForever") end,
+        adds = "Keeps the neutral auction house's prices out of Auctionator's, so its prices are always your faction's, and shows both on Auctionator's tooltip lines. ProfessionsForever takes the neutral price from it." },
     { key = "int_waypoints", name = "Polestar & TomTom", loaded = function() return _G.Polestar ~= nil or _G.TomTom ~= nil end,
         adds = "Waypoints and the arrow to vendors, trainers and bankers." },
     { key = "int_questie", name = "Questie", loaded = function() return Loaded("Questie", "QuestieDB") end,
         adds = "More vendor, trainer and banker locations for waypoints." },
     { key = "int_syndicator", name = "Syndicator", loaded = function() return Loaded("Syndicator") end,
         adds = "Your bank and your other characters' bags, bank and mail, as Syndicator records them." },
-    { key = "int_skillup", name = "SkillUp Forever", loaded = function() return FP.SkillUpPanel:Available() end,
-        adds = "The Skill Up Route window, footer cell and quick button." },
     { key = "int_ellesmere", name = "EllesmereUI", loaded = function() return _G.EllesmereUI ~= nil end,
         adds = "The EllesmereUI skin, and docking beside its bank window." },
 }
@@ -136,6 +136,19 @@ function O.ResetIntAuctionator()
     UI:UpdateSearchButton()
 end
 
+-- Nothing to switch: with it loaded, the neutral prices are read from it (Core/NeutralPrices.lua).
+function O.BuildIntBlackwater(page)
+    local a = ByKey("int_blackwater")
+    Header(page, a)
+    local note = UI:Text(page, 0)
+    note:SetPoint("TOPLEFT", page, "TOPLEFT", 8, page.y)
+    note:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    note:SetJustifyH("LEFT")
+    note:SetTextColor(0.8, 0.8, 0.8)
+    note:SetText(L["With Blackwater Forever, the Neutral Auction Price is the one it keeps, and the Home and Neutral Auction Price lines are left off item tooltips while Auctionator's own lines show both. There is nothing to set here."])
+    page.y = page.y - math.ceil(note:GetStringHeight()) - 8
+end
+
 function O.BuildIntWaypoints(page)
     local db, a = FP.db, ByKey("int_waypoints")
     Header(page, a)
@@ -182,22 +195,6 @@ end
 
 function O.ResetIntSyndicator() O.ResetKeys("useSyndicator") end
 
-function O.BuildIntSkillUp(page)
-    local db, a = FP.db, ByKey("int_skillup")
-    Header(page, a)
-    AddonCheck(page, L["Skill Up Route in the Footer"], a.loaded(),
-        function() return db.footerSkillUp end, function(v) db.footerSkillUp = v UI:LayoutFooter() end,
-        L["The footer cell with SkillUp Forever's next leveling step. The route window still opens with /pf route."])
-    AddonCheck(page, L["Skill Up Route Quick Button"], a.loaded(),
-        function() return db.quickSkillUp end, function(v) db.quickSkillUp = v FP.Launcher:Update() end,
-        L["A button on the quick buttons that opens SkillUp Forever's leveling route."])
-end
-
-function O.ResetIntSkillUp()
-    O.ResetKeys("footerSkillUp", "quickSkillUp")
-    FP.Launcher:Update()
-    UI:LayoutFooter()
-end
 
 -- Nothing to switch: the skin is picked on the Appearance page, and docking beside its bank window just happens.
 function O.BuildIntEllesmere(page)

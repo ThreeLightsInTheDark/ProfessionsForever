@@ -67,7 +67,8 @@ end
 -- Settings
 ---------------------------------------------------------------------------
 -- Recipe-list filter presets; used for first run and by the filter reset button.
-FP.filterDefaults = { showUnlearned = false, unlearnedOnly = false, hasMatsOnly = false, skillUpsOnly = false, hideTrivial = false, favoritesOnly = false, hideCategories = false }
+-- matsFilter: any | ready | main | some; knownFilter: learned | all | unlearned; skillFilter: any | can | high.
+FP.filterDefaults = { matsFilter = "any", knownFilter = "learned", skillFilter = "any", favoritesOnly = false }
 -- Disenchanting Mode's Filters menu (UI/DisenchantMode.lua): other characters' gear, bank items, each quality, equipment
 -- set pieces, and only items worth more disenchanted. Its reset button puts these back.
 FP.deFilterDefaults = { deShowOthers = true, deShowBank = true, deShowUncommon = true, deShowRare = true, deShowEpic = true,
@@ -85,15 +86,21 @@ local defaults = {
     transfers = {}, -- [crafter name-realm] = what each alt should send it, see Outgoing.lua
     professionData = {}, -- [skill line] = a profession's category tree, see AltProfessions.lua
     sortKey = "name", sortDesc = false,
+    hideCategories = false, -- the recipe list without its category headers
     lastRecipe = {}, -- [skill line ID] = the recipe last clicked in that profession
     collapsedCategories = {}, -- [categoryID] = true for recipe-list categories the user collapsed
     trackShopping = false, -- show the shopping list tracker on screen
     replaceDefault = true, shoppingScope = "account", -- one shopping list shared by all your characters (or "char")
     confirmVendorBuy = true, -- the Buy List button on a vendor asks first
+    queueStopRefused = false, -- the client build on which stopping a batch part way was refused (Core/QueueRunner.lua): not tried again on it
+    guideGoal = "cheapest", -- the Skill Up Route's goal: "cheapest" (the least spent at your prices), "profit" (the most left after selling what you make) or "crafts" (the fewest crafts)
+    ownedFree = false, -- costs count only the materials still missing: what you hold is free, not priced at what it would sell for
     trainerRecipes = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers seen teaching it
-    trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde } for trainers you've opened
+    trainerLearn = {}, -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it: the trainer's own price, with { ..., what you were charged, your standing } after it when you had a reputation discount
+    trainerNot = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers the data names for it whose full list lacked it
+    trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen) } for trainers you've opened
     bankers = {}, -- same shape, for bankers whose window you've opened
-    vendors = {}, -- same shape plus items = ",itemID,itemID," (their stock, recipe items included), for merchants you've opened
+    vendors = {}, -- same shape plus items = ",itemID,itemID," (their stock, recipe items included), full / partial (seen unfiltered / only filtered) and absent (WaypointVendors.lua), for merchants you've opened
     minimap = { hide = false, angle = 215 },
     quickButtons = false, -- show the movable bar of buttons that open the queue, shopping list, transfer planner and cooldowns
     quickButtonsLocked = false,
@@ -101,6 +108,7 @@ local defaults = {
     quickOverview = true, -- a quick button opening the main window on its Overview
     quickSettings = false, -- a quick button opening the options
     quickCamp = true, -- the Camp quick button
+    quickScout = false, -- the Recipe Scout quick button (its key works either way)
     quickOrders = true, -- the Crates and Writs quick button
     quickDisenchant = true, -- the Disenchanting Mode quick button (where it applies: an enchanter, or one to send to)
     quickHeader = true, -- the addon name above the quick buttons
@@ -123,8 +131,11 @@ local defaults = {
     zoneQuests = true, -- quest rewards,
     zoneShowIgnored = false, -- list the recipes ignored in the zone (chardb.zoneIgnored[uiMap][recipe])
     zoneDropScope = "zone", -- the recipes creatures drop and objects hold in the zone: "all", "zone" (not the ones that also drop in other zones) or "none"
+    zoneCreatureTips = true, -- a creature's tooltip names the unlearned recipes it drops, as zoneDropScope lists them
     zoneHeld = true, -- and recipes whose item the character already holds
     showIgnoredCooldowns = false, -- list the cooldowns turned off in the Cooldowns window
+    hideSkillUpsAtMax = false, -- a profession at 300 shows no skill up colors, chances or counts
+    animatedSkillBars = false, -- the skill bar at the top of the window and on the Overview's cards has the game's animated profession fill
     showSkillChance = true, -- the skill up chance beside each learned recipe in the list
     foreverIcon = true, -- the infinity on a recipe new or changed in Forever, in the list and the detail panel
     fishEquipPole = true, -- One-Click Fishing equips the best fishing pole in the bags first (Core/Fishing.lua)
@@ -149,11 +160,13 @@ local defaults = {
     priceCraftedAlts = false, -- ... counting recipes your other characters know too
     useQuestie = true, -- Questie's NPC database for vendor, trainer and banker waypoints
     useSyndicator = true, -- Syndicator's bank and other characters' inventory (read at login)
-    footerSkillUp = true, -- SkillUp Forever's Skill Up Route cell in the footer
+    -- New names in 0.11.0: until then these two switches were for SkillUp Forever's route (footerSkillUp,
+    -- quickSkillUp), which many had turned off; the addon's own route starts shown for everyone.
+    footerGuide = true, -- the Skill Up Route cell in the footer
     ahSearchButton = true, -- the recipe panel's Search button while the auction house is open, with Auctionator
     footerOrders = true, -- the Crates and Writs cell in the footer
     footerCamp = true, -- the Camp cell in the footer
-    quickSkillUp = true, -- SkillUp Forever's Skill Up Route button on the quick buttons
+    quickGuide = true, -- the Skill Up Route button on the quick buttons
     deSort = "name", -- Disenchanting Mode's list order: name | level | quality | value
     deSortDesc = false, -- Disenchanting Mode's list order reversed
     deDeposit = 24, -- listing hours whose deposit Sell It at Auction must beat the others by: 0 (not counted) | 2 | 8 | 24
@@ -187,9 +200,11 @@ local defaults = {
     altTipTotal = "multi", -- Available on Enabled Characters: never | multi (2 or more characters) | always
     altTipToBuy = true, -- Still to Buy under the alts
     altTipIgnored = true, -- characters left out of planning, grayed
-    tipAuctionPrice = "auto", -- "Auction Price: 25c each": auto (unless Auctionator shows one) | always | never
+    tipAuctionPrice = "auto", -- the "Auction Price" line: auto (unless Auctionator shows one) | always | never
     tipHints = "line", -- click hints: line (one line) | full (a line per action) | none
     tipVendor = true, -- "Sold by" and the right-click waypoint hint
+    tipNeutralPrice = true, -- "Neutral Auction Price" on the same tooltips, for items seen at the neutral auction house
+    tipVendorPrice = true, -- "Vendor Price" on shopping list rows and on the item tooltips of listed or queued items
     tipLearnedSource = false, -- where a learned recipe came from, in the recipe list and the detail panel
     tipRecipePlace = "row", -- the recipe list's tooltip: row (right of the row) | beside (outside the window, level with the row) | corner (outside, level with the list's top row)
     tipRecipeSide = "left", -- the side of the window it is docked on, unless "row": left | right
@@ -205,6 +220,7 @@ local defaults = {
     deObserved = {}, -- what your disenchants gave, see Core/DisenchantRecord.lua
     deTooltipAuctionator = true, -- leave it out while Auctionator shows its own disenchant prices
     shopping = {}, -- the shared list from before it was per faction, moved into shoppingFaction at login (Core/Shopping.lua)
+    neutralPrices = {}, -- home and neutral auction prices kept apart (Core/NeutralPrices.lua)
     shoppingFaction = {}, -- the shared shopping list, one per faction: [faction] = { [itemID] = needed }
 }
 FP.defaults = defaults
@@ -215,7 +231,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { trainerRecipes = true, trainers = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { trainerRecipes = true, trainerLearn = true, trainerNot = true, trainers = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do

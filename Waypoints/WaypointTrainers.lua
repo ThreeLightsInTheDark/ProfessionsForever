@@ -147,20 +147,25 @@ local function TrainerCandidates(db, zoneDB, profession)
     return cands
 end
 
-function W:NearestTrainer(profession)
+-- Waypoint to the nearest trainer of the profession for the rank worth a visit now, or, with `cap`, for the rank
+-- with that cap (the leveling route's rank steps: 150 for Journeyman), whatever the character's rank is.
+function W:NearestTrainer(profession, cap)
     if not self:CheckNav() then return end
     for _, p in ipairs(FP:GetProfessions()) do
         if p.name == profession then
             local book = W.SkillBook(p.skillLine, p.rank, p.maxRank)
+            if cap then book = cap == EXPERT_CAP and EXPERT_BOOKS[p.skillLine] or nil end
             if book then return GoToSkillBook(book, profession) end
-            if W.ArtisanQuest(p.skillLine, p.rank, p.maxRank) then return GoToArtisan(p.skillLine, profession) end
+            local quest = W.ArtisanQuest(p.skillLine, p.rank, p.maxRank)
+            if cap then quest = cap == MAX_CAP and ARTISAN_NPCS[p.skillLine] ~= nil end
+            if quest then return GoToArtisan(p.skillLine, profession) end
         end
     end
     local db, zoneDB = Questie()
     W.Search("sub", db, function()
         local cands = TrainerCandidates(db, zoneDB, profession)
         -- Trainers known to teach the rank you need; failing that, the ones nothing is known about.
-        local wanted = WantedCap(profession)
+        local wanted = cap or WantedCap(profession)
         local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted) == true end)
         if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted) == nil end) end
 
@@ -185,11 +190,24 @@ local function AddId(list, npcId)
     return list .. "," .. npcId, true
 end
 
--- Adds the trainers in a "1,2,3" list that are of your faction and not in `seen` yet.
-local function AddUsable(out, seen, ids)
+local function HasId(list, npcId)
+    return ("," .. (list or "") .. ","):find("," .. npcId .. ",", 1, true) ~= nil
+end
+
+-- Takes npcId out of a "1,2,3" list; nil when nothing is left.
+local function DropId(list, npcId)
+    local out
+    for v in (list or ""):gmatch("%d+") do
+        if tonumber(v) ~= npcId then out = out and (out .. "," .. v) or v end
+    end
+    return out
+end
+
+-- Adds the trainers in a "1,2,3" list that are of your faction and not in `seen` yet, but for those in `skip`.
+local function AddUsable(out, seen, ids, skip)
     for v in (ids or ""):gmatch("%d+") do
         local id = tonumber(v)
-        local t = not seen[id] and W.KnownEntry("trainers", id)
+        local t = not seen[id] and not HasId(skip, id) and W.KnownEntry("trainers", id)
         if t and W.Usable(t, "trainers", id) then
             seen[id] = true
             out[#out + 1] = t
@@ -198,13 +216,36 @@ local function AddUsable(out, seen, ids)
 end
 
 -- Every recorded or shipped trainer of your faction that teaches the recipe, nearest first: the built-in sources,
--- your own recordings and other players' shipped ones, all by the recipe's ID.
+-- your own recordings and other players' shipped ones, all by the recipe's ID. A trainer whose full list you saw
+-- without the recipe is left out.
 function W:TrainersFor(recipeID)
-    local out, seen = {}, {}
-    AddUsable(out, seen, W.SourceIds(recipeID, "T"))
+    local out, seen, skip = {}, {}, FP.db.trainerNot[recipeID]
+    AddUsable(out, seen, W.SourceIds(recipeID, "T"), skip)
     AddUsable(out, seen, FP.db.trainerRecipes[recipeID])
-    AddUsable(out, seen, FP.NpcData.trainerRecipes[recipeID])
+    AddUsable(out, seen, FP.NpcData.trainerRecipes[recipeID], skip)
     return W.SortNearest(out)
+end
+
+-- Whether any trainer, of either faction, teaches the recipe: one the data names that you have not seen without it.
+function W.HasTrainer(recipeID)
+    if FP.db.trainerRecipes[recipeID] then return true end
+    local skip = FP.db.trainerNot[recipeID]
+    for _, ids in ipairs({ W.SourceIds(recipeID, "T") or "", FP.NpcData.trainerRecipes[recipeID] or "" }) do
+        for v in ids:gmatch("%d+") do
+            if not HasId(skip, tonumber(v)) then return true end
+        end
+    end
+    return false
+end
+
+-- What a trainer asks for the recipe: the skill, the cost in copper, and whether that was seen in Forever (else it
+-- is 1.12's and may be off). What your own trainer windows showed comes first, then other players' recordings,
+-- then the built-in data. Nil when nothing is known.
+function W.TrainerLearn(recipeID)
+    local seen = FP.db.trainerLearn[recipeID] or FP.NpcData.trainerLearn[recipeID]
+    if seen then return seen[1], seen[2], true end
+    local learn = FP.RecipeTrainerLearn[recipeID]
+    if learn then return learn[1], learn[2], learn[3] or false end
 end
 
 -- 1.12's NPCs have ids below this; Forever's own start far above it.
@@ -282,6 +323,65 @@ local function RecordRanks(entry, step)
     end
 end
 
+-- [npc id] = { recipe IDs } the shipped data names that trainer for, built on the first trainer visit.
+local credited
+
+local function Credited(npcId)
+    if not credited then
+        credited = {}
+        local function Add(recipeID, ids)
+            for v in ids:gmatch("%d+") do
+                local id = tonumber(v)
+                credited[id] = credited[id] or {}
+                credited[id][recipeID] = true
+            end
+        end
+        for recipeID in pairs(FP.RecipeSources) do Add(recipeID, W.SourceIds(recipeID, "T") or "") end
+        for recipeID, ids in pairs(FP.NpcData.trainerRecipes) do Add(recipeID, ids) end
+    end
+    return credited[npcId] or {}
+end
+
+-- A trainer's list with nothing filtered out shows every recipe it teaches, known ones included. A recipe the data
+-- or an earlier visit names this trainer for that is not in such a list is not taught here: the 1.12 data has
+-- trainers for recipes Forever only teaches from a recipe item. `from` is [recipe ID] = its service in the list.
+-- Returns how many recipes were newly noted.
+local function RecordNotTaught(npcId, from)
+    local db, missing, noted = FP.db, {}, 0
+    for recipeID in pairs(Credited(npcId)) do
+        if not from[recipeID] then missing[recipeID] = true end
+    end
+    for recipeID, ids in pairs(db.trainerRecipes) do
+        if not from[recipeID] and HasId(ids, npcId) then missing[recipeID] = true end
+    end
+    for recipeID in pairs(missing) do
+        local ids, added = AddId(db.trainerNot[recipeID], npcId)
+        db.trainerNot[recipeID], db.trainerRecipes[recipeID] = ids, DropId(db.trainerRecipes[recipeID], npcId)
+        if added then noted = noted + 1 end
+    end
+    return noted
+end
+
+-- A trainer charges 10% less from Honored with its faction. In Forever Friendly pays the full price and Honored gets
+-- 10% (as the WhatsTraining addon found on build 1.60.1.70205); Revered and Exalted are taken to get the same, as in
+-- 1.12. UnitReaction gives the standing with the open trainer's own faction: 6 is Honored.
+local HONORED, DISCOUNT = 6, 10
+
+-- The trainer's own price behind a discounted one: the price that, less the discount, gives `cost` (rounded either
+-- way, as it isn't known which the server does). Prices are multiples of 5 copper, so such a one is taken first.
+local function BasePrice(cost)
+    local about = math.floor(cost * 100 / (100 - DISCOUNT))
+    local fits
+    for base = about - 1, about + 2 do
+        local less = base * (100 - DISCOUNT) / 100
+        if math.floor(less) == cost or math.floor(less + 0.5) == cost then
+            if base % 5 == 0 then return base end
+            fits = fits or base
+        end
+    end
+    return fits or cost
+end
+
 local function ScanTrainer()
     if not IsTradeskillTrainer() then return end -- class, riding and weapon trainers are none of our business
     -- The trainer itself is remembered whether or not the client lets us read its recipe list.
@@ -298,23 +398,48 @@ local function ScanTrainer()
         local name, serviceType = GetTrainerServiceInfo(i)
         if name and serviceType ~= "header" and i ~= step then
             local link = GetTrainerServiceItemLink(i)
-            services[#services + 1] = { name = name, item = link and C_Item.GetItemInfoInstant(link) }
             -- A profession trainer's recipes name their skill, which doubles as the trainer's profession.
-            local skill = GetTrainerServiceSkillReq(i)
+            local skill, rank = GetTrainerServiceSkillReq(i)
+            services[#services + 1] = { name = name, item = link and C_Item.GetItemInfoInstant(link), rank = rank,
+                cost = GetTrainerServiceCost(i) }
             if type(skill) == "string" and skill ~= "" then skills[skill] = (skills[skill] or 0) + 1 end
         end
     end
     local learned = 0
-    for _, id in ipairs(W.TaughtRecipes(services)) do
+    local reaction = UnitReaction("npc", "player") or 0
+    local taught, from = W.TaughtRecipes(services)
+    for _, id in ipairs(taught) do
         local ids, added = AddId(FP.db.trainerRecipes[id], npcId)
         if added then learned = learned + 1 end
         FP.db.trainerRecipes[id] = ids
+        -- What this trainer asks for the recipe: the skill, and the trainer's own price. A character with the
+        -- reputation discount is charged less: the discount is taken back out, and what it was charged and its
+        -- standing are kept beside it, to check the rate against.
+        local service = from[id]
+        if service.rank and service.cost then
+            FP.db.trainerLearn[id] = reaction >= HONORED and { service.rank, BasePrice(service.cost), service.cost, reaction }
+                or { service.rank, service.cost }
+        end
+        FP.db.trainerNot[id] = DropId(FP.db.trainerNot[id], npcId) -- seen now, whatever an earlier visit noted
     end
+    -- An empty list is one the client has not filled yet, not a trainer that teaches nothing.
+    local complete = taught[1] and GetTrainerServiceTypeFilter("available") and GetTrainerServiceTypeFilter("unavailable")
+        and GetTrainerServiceTypeFilter("used")
+    local noted = complete and RecordNotTaught(npcId, from) or 0
+    --@debug@
+    -- For collecting data: says whether this visit counted as the trainer's whole list, and which filter hid part.
+    FP:Print(("Trainer scan: %d recipes, %s (Available %s, Unavailable %s, Already Known %s)"):format(#taught,
+        complete and "whole list" or "NOT the whole list", tostring(GetTrainerServiceTypeFilter("available")),
+        tostring(GetTrainerServiceTypeFilter("unavailable")), tostring(GetTrainerServiceTypeFilter("used"))))
+    --@end-debug@
+    if complete then entry.full = true end -- its whole list has been seen: tools/coverage_report.lua counts on it
     local top, topN = nil, 0
     for skill, n in pairs(skills) do if n > topN then top, topN = skill, n end end
     entry.skill = top or entry.skill -- a list with every recipe learned and hidden names no skill
     RecordRanks(entry, step)
+    FP.GuidePanel:Invalidate() -- the leveling route goes by the skill a trainer asks
     if learned > 0 then FP:Print(L["Learned %d recipes from %s."]:format(learned, npc)) end
+    if noted > 0 then FP:Print(L["Noted %d recipes that %s does not teach."]:format(noted, npc)) end
 end
 
 -- TRAINER_UPDATE can fire in bursts; scan once after it settles.

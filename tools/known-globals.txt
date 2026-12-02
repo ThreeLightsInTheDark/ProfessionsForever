@@ -1,6 +1,6 @@
 # Globals the addon's code reads or writes, for tools/check.py: WoW API, Lua, the optional addons, and the addon's own
-# saved variables, slash commands and compartment callbacks. Add a name here when the code starts using a new global.
 # One per line, sorted; lines starting with # are comments.
+# saved variables, slash commands and compartment callbacks. Add a name here when the code starts using a new global.
 _G
 ATTACHMENTS_MAX_RECEIVE
 ATTACHMENTS_MAX_SEND
@@ -8,6 +8,7 @@ Auctionator
 AuctionHouseFrame
 AuctionHouseFrameDisplayMode
 bit
+BlackwaterForever
 BuyMerchantItem
 C_AddOns
 C_Calendar
@@ -68,10 +69,12 @@ geterrorhandler
 GetInboxHeaderInfo
 GetInboxItem
 GetInboxNumItems
+GetInstanceInfo
 GetInventoryItemID
 GetLootSlotInfo
 GetLootSlotLink
 GetLootSourceInfo
+GetMerchantFilter
 GetMerchantItemID
 GetMerchantItemMaxStack
 GetMerchantNumItems
@@ -88,7 +91,9 @@ GetRealZoneText
 GetSendMailItem
 GetSendMailMoney
 GetServerTime
+GetSubZoneText
 GetTime
+GetTrainerServiceCost
 GetTrainerServiceInfo
 GetTrainerServiceItemLink
 GetTrainerServiceSkillLine
@@ -109,6 +114,7 @@ IsAltKeyDown
 IsControlKeyDown
 IsInGroup
 IsInGuild
+IsInInstance
 IsInRaid
 IsInventoryItemLocked
 IsModifiedClick
@@ -128,6 +134,7 @@ ITEM_QUALITY_COLORS
 ITEM_SOULBOUND
 ItemLocation
 ItemRefTooltip
+LE_LOOT_FILTER_ALL
 LE_PARTY_CATEGORY_HOME
 LE_PARTY_CATEGORY_INSTANCE
 LibStub
@@ -179,7 +186,6 @@ SetOverrideBindingClick
 Settings
 ShoppingTooltip1
 ShoppingTooltip2
-SkillUpForever
 SLASH_GUILD1
 SLASH_PARTY1
 SLASH_PROFESSIONSFOREVER1
@@ -205,6 +211,7 @@ Syndicator
 table
 TakeInboxItem
 tContains
+tDeleteItem
 time
 tinsert
 ToggleProfessionsBook
@@ -221,15 +228,14 @@ UnitCastingInfo
 UnitClass
 UnitExists
 UnitFactionGroup
-UnitLevel
 UnitGUID
+UnitIsDeadOrGhost
+UnitLevel
 UnitName
+UnitReaction
 unpack
 UpdateUIPanelPositions
 wipe
 WorldFrame
 xpcall
-GetSubZoneText
-tDeleteItem
-GetInstanceInfo
-IsInInstance
+GetPlayerFacing

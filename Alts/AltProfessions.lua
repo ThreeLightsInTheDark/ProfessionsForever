@@ -3,7 +3,7 @@ local _, FP = ...
 -- What another character needs to browse a profession read-only, beyond the recipes each character knows (Known, in
 -- Core/KnownRecipes.lua) and every recipe of each profession (FP.RecipeLines in the game data).
 --
--- FP.db.characters[key].professions[skillLine] = { name, icon, rank, maxRank, modifier, bonus }
+-- FP.db.characters[key].professions[skillLine] = { name, icon, rank, maxRank, modifier, bonus, specs }
 --   Every profession the character has, recorded at login and on each skill change. modifier (skill from gear and
 --   buffs) is only read while that profession is open; bonus is the character's skill-up chance bonus from talents.
 -- FP.db.professionData[skillLine] = { recipeCategory = "recipeID,categoryID;...", categories = { [id] = { name, parent, order } } }
@@ -21,6 +21,13 @@ function AltProfs:RecordRanks()
     for _, p in ipairs(FP:GetProfessions()) do
         local e = old[p.skillLine] or {}
         e.name, e.icon, e.rank, e.maxRank, e.bonus = p.name, p.icon, p.rank, p.maxRank, bonus
+        -- Its specializations (Gnomish Engineer, Armorsmith...), for the leveling route of this character seen
+        -- from another: "spellID,spellID", nil with none.
+        local specs = {}
+        for _, id in ipairs(FP.Specializations[p.skillLine] or {}) do
+            if IsPlayerSpell(id) then specs[#specs + 1] = id end
+        end
+        e.specs = specs[1] and table.concat(specs, ",") or nil
         out[p.skillLine] = e
     end
     rec.professions = out
@@ -70,6 +77,14 @@ function AltProfs:View(key, skillLine)
     return true
 end
 
+-- The current character's own saved profession, read-only, while dead: the game casts no spell then, the
+-- profession's included, so the live one can't be opened. viewing.dead marks it.
+function AltProfs:ViewWhileDead(skillLine)
+    if not self:View(FP.Alts:GetCharacterKey(), skillLine) then return false end
+    self.viewing.dead = true
+    return true
+end
+
 -- Back to the current character's own professions.
 function AltProfs:Stop()
     if not self.viewing then return end
@@ -77,6 +92,20 @@ function AltProfs:Stop()
     self.viewing = nil
     FP.Recipes:Reload()
 end
+
+-- Dying, releasing and coming back to life change what the cards, tabs and keys do (UI:SetProfessionOpener). Alive
+-- again, a profession shown from its saved recipes is opened for real; where the game won't open it without a click,
+-- the saved recipes stay and the profession's tab opens it.
+local function LifeChanged()
+    FP.UI:QueueRefresh()
+    local viewing = AltProfs.viewing
+    if not (viewing and viewing.dead) or UnitIsDeadOrGhost("player") or InCombatLockdown() then return end
+    local ok, opened = pcall(C_TradeSkillUI.OpenTradeSkill, viewing.skillLine) -- as FP:OpenProfession calls it
+    if ok and opened then AltProfs:Stop() end
+end
+FP:RegisterEvent("PLAYER_DEAD", LifeChanged)
+FP:RegisterEvent("PLAYER_ALIVE", LifeChanged)
+FP:RegisterEvent("PLAYER_UNGHOST", LifeChanged)
 
 -- The viewed character was removed under Options: back to your own Overview.
 FP.Alts:OnRemove(function(key)

@@ -153,19 +153,24 @@ function UpdateDetailHeader(d, e)
     d.forever.icon:SetTexture(forever)
     d.forever:SetShown(forever ~= nil)
     FitName(d)
-    local dc = DIFF_COLORS[e.difficulty] or WHITE_RGB
+    local skill = select(2, FP.RankInfo()) or 0
+    local hidden = FP.Recipes:SkillUpsHidden(skill) -- at 300 with the option on: no skill up color, label or chance
+    local dc = not hidden and DIFF_COLORS[e.difficulty] or WHITE_RGB
     d.name:SetTextColor(dc[1], dc[2], dc[3])
     local status = e.learned and L["Learned"] or L["Not Learned"]
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then status = status .. "  -  " .. required end
-    status = status .. (DIFF_LABELS[e.difficulty] and ("  -  " .. L[DIFF_LABELS[e.difficulty]]) or "")
+    status = status .. (not hidden and DIFF_LABELS[e.difficulty] and ("  -  " .. L[DIFF_LABELS[e.difficulty]]) or "")
     -- The skill up chance in the recipe's difficulty color, as in the list; nothing once it is gray.
-    local chance = e.learned and FP.Recipes:SkillUpChance(e.id, select(2, FP.RankInfo()) or 0)
+    local chance = e.learned and not hidden and FP.Recipes:SkillUpChance(e.id, skill)
     if chance and chance > 0 then
         status = status .. "  -  " .. RGBToColorCode(dc[1], dc[2], dc[3])
             .. L["Skill Up Chance: %d%%"]:format(math.floor(chance * 100 + 0.5)) .. "|r"
     end
     d.sub:SetText(status)
+    -- The skill up strip, with what the quantity typed should give for a recipe that can be crafted.
+    local strip = UI.SetSkillStrip(d.skillStrip, e.id, skill, e.learned and UI:GetCount() or nil, select(4, FP.RankInfo()))
+    d.source:SetPoint("TOPLEFT", strip and d.skillStrip or d.sub, "BOTTOMLEFT", 0, strip and -3 or -2)
     local sourceKnown = false
     if not UI.ShowsSource(e) then
         d.source:SetText("")
@@ -201,6 +206,9 @@ end
 local function CraftBlockReason(e, crafts)
     if FP:IsReadOnly() then
         local viewing = FP.AltProfs.viewing
+        if viewing and viewing.dead then
+            return UnitIsDeadOrGhost("player") and L["You can't craft while dead."] or L["Click the profession's tab to craft."]
+        end
         return viewing and L["Log in on %s to craft this."]:format(viewing.owner) or L["You can't craft from another player's profession."]
     end
     if not e.learned then return L["You haven't learned this recipe."] end

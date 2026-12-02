@@ -64,7 +64,7 @@ local function RowTooltip(row)
         tip:AddLine(e.extra == "toy" and L["A toy: it is never used up."] or L["It is never used up."], 0.6, 0.6, 0.6, true)
         return
     end
-    local need = FP.RecipeMinSkill[e.recipe]
+    local need = FP.Guide:RequiredSkill(e.recipe)
     tip:AddLine(need and L["Crafted with %s (skill %d)"]:format(e.prof, need) or L["Crafted with %s"]:format(e.prof), GRAY[1], GRAY[2], GRAY[3])
     if e.bags > 0 then tip:AddLine(L["In your bags: %d"]:format(e.bags), 1, 1, 1) end
     if e.bank > 0 then tip:AddLine(L["In your bank: %d"]:format(e.bank), 1, 1, 1) end
@@ -162,7 +162,7 @@ function Panel:Update()
                     row.status:SetText(h and L["%s has %d"]:format(FP.Alts:Label(FP.db.characters[h.key]), h.count)
                         or L["%s can craft"]:format(FP.Alts:Label(FP.db.characters[e.crafters[1]])))
                 else
-                    local need = FP.RecipeMinSkill[e.recipe]
+                    local need = FP.Guide:RequiredSkill(e.recipe)
                     row.name:SetTextColor(0.55, 0.55, 0.55)
                     row.status:SetText(need and L["Skill %d"]:format(need) or "")
                 end

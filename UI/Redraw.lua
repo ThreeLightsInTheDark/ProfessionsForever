@@ -11,8 +11,8 @@ local UI = FP.UI
 --   orders: Merchant's Favor, a writ delivered or what a crate pays (Core/Orders.lua); standing: reputation with
 --   the camp's faction, a writ accepted, or the Performance Bonus talent, which only its window shows.
 local SHOWN_IN = {
-    inventory = { "main", "queue", "shop", "transfer", "launcher", "camp", "orders", "tooltips", "auctionator" },
-    items = { "main", "queue", "shop", "transfer", "camp", "orders", "tooltips", "auctionator" },
+    inventory = { "main", "queue", "shop", "transfer", "launcher", "camp", "orders", "guide", "tooltips", "auctionator" },
+    items = { "main", "queue", "shop", "transfer", "camp", "orders", "guide", "tooltips", "auctionator" },
     camp = { "camp", "footer", "launcher" },
     orders = { "orders", "footer" },
     standing = { "orders" },
@@ -21,7 +21,7 @@ local SHOWN_IN = {
     plan = { "main", "queue", "shop", "transfer", "characters", "launcher", "orders", "tooltips", "auctionator" },
     cooldowns = { "cooldowns", "footer", "launcher" },
     sends = { "footer", "transfer", "launcher", "shop", "disenchant", "auctionator" }, -- Disenchanting Mode marks gear asked for
-    prices = { "main", "queue", "shop", "disenchant", "orders" },
+    prices = { "main", "queue", "shop", "disenchant", "orders", "route" }, -- the leveling route is chosen by price
 }
 
 -- Two sets taking turns, so a change made while redrawing is kept for the next frame.
@@ -42,6 +42,7 @@ local function Flush()
     if d.cooldowns then FP.CooldownPanel:Update() end
     if d.camp then FP.CampPanel:Update() end
     if d.orders then FP.OrdersPanel:Update() end
+    if d.route then FP.GuidePanel:Invalidate() elseif d.guide then FP.GuidePanel:Update() end
     if d.characters then FP.Options:RefreshCharacters() end
     if d.launcher then FP.Launcher:QueueUpdate() end
     if d.auctionator then FP.Shop:SyncAuctionator() end -- Auctionator's copy of the shopping list, window open or not

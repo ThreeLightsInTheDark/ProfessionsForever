@@ -95,7 +95,8 @@ local function AltWhoKnows(r)
     end
 end
 
--- What the recipe makes (or the spell, for enchants), then its profession, reagents and who knows it.
+-- What the recipe makes (or the spell, for enchants), then its profession, reagents, who knows it and where it comes
+-- from (trainers, vendors, quests, drops), as the recipe list's tooltip has it.
 local function RowTooltip(row)
     local r = row.result
     if not r then return false end
@@ -103,7 +104,7 @@ local function RowTooltip(row)
     local made = FP.RecipeOutputs[r.id]
     if made then tip:SetItemByID(made) else tip:SetSpellByID(r.id) end
     tip:AddLine(" ")
-    local skill = FP.RecipeMinSkill[r.id]
+    local skill = FP.Guide:RequiredSkill(r.id)
     tip:AddDoubleLine(r.prof, skill and L["Requires skill %d"]:format(skill) or "", 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     tip:AddLine(L["Reagents:"], 1, 1, 1)
     for _, re in ipairs(FP.Uses:ReagentsOf(r.id)) do
@@ -115,6 +116,8 @@ local function RowTooltip(row)
     local who = KnownBy(r.id)
     for _, k in ipairs(who) do tip:AddLine(k.label, FP.Alts:ClassColor(k.class)) end
     if #who == 0 then tip:AddLine(L["None of your characters"], 0.6, 0.6, 0.6) end
+    tip:AddLine(" ")
+    UI.AddSourceLines(r.id, r.learned, tip)
     local alt = not r.mine and AltWhoKnows(r)
     if r.mine then
         tip:AddLine(L["Click: open this recipe"], 0.5, 0.8, 1)
@@ -127,6 +130,10 @@ end
 local function RowClick(row)
     local r = row.result
     if not r then return end
+    if IsControlKeyDown() then -- as in the recipe list: a look at the gear it makes, else the way to where it is learned
+        if FP.UI.PreviewRecipe(r.id) then return end
+        if not r.learned and FP.Waypoint:Available(r.id) then return FP.Waypoint:ForRecipe(r.id) end
+    end
     if r.mine then return FP.UI:OpenRecipe(r.id, r.skillLine) end
     local alt = AltWhoKnows(r)
     if alt then

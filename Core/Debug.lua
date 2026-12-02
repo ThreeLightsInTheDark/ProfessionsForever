@@ -399,6 +399,27 @@ commands["debug trainer"] = function()
 end
 
 ---------------------------------------------------------------------------
+-- /pf debug ah: with an auction house open, what the client says about its auctioneer and place, to find what tells
+-- the neutral auction house (Gadgetzan) from a faction's. Run it at both.
+---------------------------------------------------------------------------
+commands["debug ah"] = function()
+    if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return FP:Print("Open an auction house first.") end
+    local group, groupName = UnitFactionGroup("npc")
+    FP:Print(("npc %s %s | faction group=%s (%s) | player=%s"):format(tostring(FP.Waypoint.NpcID()), tostring(UnitName("npc")),
+        tostring(group), tostring(groupName), tostring(UnitFactionGroup("player"))))
+    FP:Print(("  map=%s | zone=%s | subzone=%s"):format(tostring(C_Map.GetBestMapForUnit("player")), tostring(GetRealZoneText()),
+        tostring(GetSubZoneText())))
+    FP:Print("  prices are recorded as: " .. (FP.Prices:AtNeutral() and "NEUTRAL" or "HOME"))
+    local kept, neutral = 0, 0
+    for _ in pairs(FP.db.neutralPrices.neutral or {}) do neutral = neutral + 1 end
+    for _, home in pairs(FP.db.neutralPrices.home or {}) do
+        for _ in pairs(home) do kept = kept + 1 end
+    end
+    FP:Print(("  neutral prices held: %d | home prices kept: %d | Auctionator price writes seen since login: %d"):format(
+        neutral, kept, FP.Prices.priceWrites or 0))
+end
+
+---------------------------------------------------------------------------
 -- /pf debug camp: every camp item in Data/Camp.lua, by profession, with how many you hold (bags and bank), who knows
 -- its recipe and the shared cooldown left. The other faction's banner is marked.
 ---------------------------------------------------------------------------
@@ -437,7 +458,7 @@ commands["debug footer"] = function()
         for _, c in ipairs(footer.extra) do c:Hide() end
         wipe(footer.extra)
     else
-        local shown = 4 + (FP.db.footerCamp and 1 or 0) + (FP.db.footerOrders and 1 or 0) + ((footer.skillup and FP.db.footerSkillUp) and 1 or 0) + (footer.disenchant:IsShown() and 1 or 0)
+        local shown = 4 + (FP.db.footerCamp and 1 or 0) + (FP.db.footerOrders and 1 or 0) + (FP.db.footerGuide and 1 or 0) + (footer.disenchant:IsShown() and 1 or 0)
         for i = 1, math.max(1, 6 - shown) do
             local c = UI.MakeFooterCell(f, "cooldowns", "Test Cell " .. i, function() end)
             c.line:SetText("A long line to see where the text gets cut off")
@@ -574,3 +595,77 @@ commands["debug fish"] = function()
     end
     FP:Print(fishTracing and "Fishing tracing on. Press the Fishing Key and copy the lines." or "Fishing tracing off.")
 end
+
+---------------------------------------------------------------------------
+-- /pf debug route: the leveling route Core/Guide.lua works out for each of this character's professions, from its
+-- skill now and the recipes it knows.
+---------------------------------------------------------------------------
+commands["debug route"] = function()
+    local ranks = { "Apprentice", "Journeyman", "Expert", "Artisan" }
+    for _, p in ipairs(FP.Guide:Subjects()) do
+        if not p.key and not p.unlearned then
+            local route = FP.Guide:For(p, FP.db.guideGoal)
+            FP:Print(("%s %d / %d: about %d crafts to %d%s"):format(p.name, p.rank or 0, p.maxRank or 0, math.ceil(route.crafts), route.to,
+                route.priced and (", " .. FP.Prices:Format(route.cost)) or ""))
+            for _, s in ipairs(route.steps) do
+                if s.kind == "rank" then
+                    FP:Print(("  %d: train %s (level %d)"):format(s.skill, ranks[s.rank], s.level))
+                elseif s.kind == "gap" then
+                    FP:Print(("  %d - %d: no recipe gives a skill up"):format(s.from, s.to))
+                else
+                    FP:Print(("  %d - %d: %d x %s%s%s"):format(s.from, s.to, math.ceil(s.crafts - 1e-6),
+                        C_Spell.GetSpellName(s.recipeID) or s.recipeID, s.kind == "part" and " (parts)" or "",
+                        s.learn and (" (learn at %d%s, %s)"):format(s.learnSkill, s.guess and "?" or "", s.how) or ""))
+                end
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Crafting queue trace: always on in a development install. The last 300 lines of what the queue runner did are
+-- kept in FP.db.queueTrace (the saved variables), to read after a run that went wrong: every batch asked of the
+-- game with what the bags held, each craft that succeeded or was interrupted, skill changes, and the runner's states.
+---------------------------------------------------------------------------
+local TRACE_MAX = 300
+
+local function QueueTrace(text)
+    local log = FP.db.queueTrace or {}
+    FP.db.queueTrace = log
+    log[#log + 1] = date("%H:%M:%S ") .. text
+    while #log > TRACE_MAX do table.remove(log, 1) end
+end
+
+local function EntryText(q)
+    if not q then return "no entry" end
+    local parts = {}
+    for _, r in ipairs(q.reagents or {}) do parts[#parts + 1] = ("%d:%dx, %d in bags"):format(r.itemID, r.qty, (FP.Inv:Owned(r.itemID))) end
+    return ("%s (%d) qty %d until %s [%s]"):format(q.name or "?", q.id or 0, q.qty or 0, tostring(q.untilSkill), table.concat(parts, "; "))
+end
+
+local function QueueText()
+    local parts = {}
+    for _, q in ipairs(FP.Queue:Data()) do parts[#parts + 1] = ("%s x%d"):format(q.name or "?", q.qty or 0) end
+    return table.concat(parts, ", ")
+end
+
+hooksecurefunc(C_TradeSkillUI, "CraftRecipe", function(recipeID, n) QueueTrace(("CraftRecipe(%s, %s)"):format(tostring(recipeID), tostring(n))) end)
+hooksecurefunc(FP.Queue, "StartCraft", function(_, q) QueueTrace("StartCraft " .. EntryText(q) .. " | queue: " .. QueueText()) end)
+hooksecurefunc(FP.Queue, "Ready", function(_, q, changed) QueueTrace(("Ready %s changed=%s"):format(EntryText(q), tostring(changed))) end)
+hooksecurefunc(FP.Queue, "FinishBatch", function() QueueTrace("FinishBatch | queue: " .. QueueText()) end)
+hooksecurefunc(FP.Queue, "Stop", function(_, msg) QueueTrace("Stop: " .. tostring(msg)) end)
+hooksecurefunc(FP.Queue, "SetStatus", function(_, text) QueueTrace("status: " .. tostring(text)) end)
+
+local queueTraceFrame = CreateFrame("Frame")
+for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET" }) do
+    queueTraceFrame:RegisterUnitEvent(e, "player")
+end
+queueTraceFrame:RegisterEvent("CHAT_MSG_SKILL")
+queueTraceFrame:SetScript("OnEvent", function(_, event, a, _, spellID)
+    if event == "CHAT_MSG_SKILL" then return QueueTrace("skill: " .. tostring(a)) end
+    local run = FP.Queue.run -- the runner's own handler has already seen the event, so a batch may just have ended
+    if not run and not FP.Queue.tail then return end
+    QueueTrace(("%s spell %s | run: batch=%s made=%s stopping=%s | repeats left %s"):format(event, tostring(spellID),
+        tostring(run and run.batch), tostring(run and run.made), tostring(run and run.stopping),
+        tostring(C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts())))
+end)

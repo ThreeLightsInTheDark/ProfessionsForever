@@ -56,76 +56,109 @@ function Queue:Arm()
     end)
 end
 
-function Queue:NextEntry()
-    for _, q in ipairs(self:Data()) do
-        if not self.skip[q] then
-            if not q.skillLine then
-                self.skip[q] = true
-            elseif not self:IsLearned(q) then
-                self.skip[q] = true
-                self.unlearned = self.unlearned + 1
-                FP:Print(L["Skipping %s: not learned."]:format(q.name))
-            elseif q.enchant then
-                -- An enchant goes onto an item the player picks, so it is planned and shopped for here and applied
-                -- with the Enchant button; OnEvent counts each one off.
-                self.skip[q] = true
-                self.enchants = self.enchants + q.qty
-            elseif FP.Cooldowns:IsOnCooldown(q.id) then
-                self.skip[q] = true
-                self.cooling = self.cooling + 1
-            elseif self:IsOpen(q) and #FP.Tools:Missing(q.id) > 0 then
-                -- Only the open profession's requirements can be read, so this waits for the profession to be opened.
-                self.skip[q] = true
-                self.noTools = self.noTools + 1
-                FP:Print(L["Skipping %s: missing %s."]:format(q.name, table.concat(FP.Tools:Missing(q.id), ", ")))
-            elseif CraftsFromBags(q) > 0 then
-                return q
-            else
-                self.skip[q] = true
-                self.skipped = self.skipped + 1
-                FP:Print(L["Skipping %s: not enough materials in your bags."]:format(q.name))
-            end
+---------------------------------------------------------------------------
+-- Entries from the leveling route (Queue:SetGuide) are crafted for their skill ups: q.untilSkill is the skill the
+-- route's step ends at. Such an entry is done when the skill is reached, however many crafts are left, and not
+-- before: lucky skill ups waste no materials, and unlucky ones don't end the step early.
+---------------------------------------------------------------------------
+local function Profession(skillLine)
+    for _, p in ipairs(FP:GetProfessions()) do
+        if p.skillLine == skillLine then return p end
+    end
+end
+
+-- Stopping a batch part way. The client has a call that ends the repeats of the batch under way,
+-- C_TradeSkillUI.StopRecipeRepeat: the craft being cast still finishes. It is not in the client's documented API
+-- and may be refused from an addon, above all outside a click, so it is tried, and what happens decides:
+--   it takes (the client then reports no repeats left): a route entry is crafted in one batch like any other and
+--     stopped when its skill is reached, at most one craft late;
+--   it is refused (an error, repeats still left, or the client's blocked-action event naming it): never tried again
+--     on this client build (FP.db.queueStopRefused), and route entries go back to batches no longer than the
+--     points left, which can't overshoot.
+local CLIENT_BUILD = select(2, GetBuildInfo())
+local STOP_NAME = "StopRecipeRepeat"
+
+local function StopCall()
+    if FP.db.queueStopRefused == CLIENT_BUILD then return end
+    return C_TradeSkillUI[STOP_NAME]
+end
+
+local function StopRefused()
+    if FP.db.queueStopRefused == CLIENT_BUILD then return end
+    FP.db.queueStopRefused = CLIENT_BUILD
+    FP:Print(L["The game would not stop a batch part way, so Skill Up Route steps are crafted in short batches from now on."])
+    local run = Queue.run
+    if run then run.stopping = nil end -- its batch runs on to its end
+end
+
+-- Ends the batch under way, whose entry has reached its skill. The craft being cast is still counted when it
+-- succeeds (OnEvent), and the batch is over then; with none being cast it is over now.
+local function StopBatch(run)
+    local stop = StopCall()
+    if not stop then return end
+    local ok = pcall(stop)
+    if not ok or (C_TradeSkillUI.GetRemainingRecasts() or 0) > 0 then return StopRefused() end
+    run.stopping = true
+    C_Timer.After(0.3, function()
+        if Queue.run == run and run.stopping and not UnitCastingInfo("player") then Queue:FinishBatch() end
+    end)
+end
+
+for _, e in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    FP:RegisterEvent(e, function(_, _, call)
+        if type(call) == "string" and call:find(STOP_NAME, 1, true) then StopRefused() end
+    end)
+end
+
+-- The crafts a route entry is expected to still need: one for each point of skill to its end, over the chance of
+-- a skill up there.
+local function ExpectedCrafts(q, p)
+    local crafts, bonus = 0, FP.Recipes:OwnSkillUpBonus()
+    for skill = p.rank or 0, q.untilSkill - 1 do
+        local chance = FP.Recipes:SkillUpChance(q.id, skill, bonus) or 0
+        if chance <= 0 then break end
+        crafts = crafts + 1 / chance
+    end
+    return math.max(1, math.ceil(crafts))
+end
+
+-- Takes the route's entries whose skill is reached off the current character's queue; one whose batch is still
+-- under way goes when the batch ends. Returns true when any went.
+function Queue:DropReached()
+    local data, dropped = self:Data(), false
+    local busy = self.run and self.run.batch and self.run.entry
+    for i = #data, 1, -1 do
+        local q = data[i]
+        local p = q ~= busy and q.untilSkill and Profession(q.skillLine)
+        if p and (p.rank or 0) >= q.untilSkill then
+            FP:Print(L["%s: skill %d reached, %d crafts left off the queue."]:format(q.name, q.untilSkill, q.qty))
+            table.remove(data, i)
+            dropped = true
         end
     end
+    return dropped
 end
 
--- `fromClick`: called inside a Craft Queue click. Opening a profession and crafting both need one.
-function Queue:Step(fromClick)
-    if not self.run then return end
-    if InCombatLockdown() then return self:Stop(L["Cannot do that in combat."]) end
-    local q = self:NextEntry()
-    if not q then
-        local msg = L["Queue finished."]
-        if self.skipped > 0 then msg = msg .. " " .. L["%d recipes skipped (missing materials)."]:format(self.skipped) end
-        if self.cooling > 0 then msg = msg .. " " .. L["%d recipes skipped (on cooldown)."]:format(self.cooling) end
-        if self.noTools > 0 then msg = msg .. " " .. L["%d recipes skipped (missing tools)."]:format(self.noTools) end
-        if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (not learned)."]:format(self.unlearned) end
-        if self.enchants > 0 then msg = msg .. " " .. L["%d enchant(s) left to apply with the Enchant button."]:format(self.enchants) end
-        return self:Stop(msg)
-    end
-    if not fromClick then return self:Ready(q) end
-    if not self:IsOpen(q) then
-        self.run = { entry = q, waiting = true }
-        self:SetStatus(L["Opening profession for %s..."]:format(q.name))
-        FP:OpenProfession(q.skillLine)
-        return self:Arm()
-    end
-    self:StartCraft(q)
+-- Whether a route's entry that is out of crafts should get one more: its skill is not reached, and another craft
+-- can still give a skill up (the recipe is not gray, the rank not at its cap).
+local function WantsMore(q)
+    local p = q.untilSkill and Profession(q.skillLine)
+    if not p then return false end
+    local rank = p.rank or 0
+    return rank < q.untilSkill and rank < (p.maxRank or 0) and (FP.Recipes:SkillUpChance(q.id, rank, FP.Recipes:OwnSkillUpBonus()) or 0) > 0
 end
 
--- `changed`: the profession window was just switched, so the player must click again.
-function Queue:Ready(q, changed)
-    self.token = (self.token or 0) + 1 -- disarm the watchdog: nothing is expected to cast now
-    self.run = { entry = q, ready = true }
-    local open = self:IsOpen(q)
-    local fmt = open and L["Click the game world to craft %s."] or L["Click Craft Queue to open the profession for %s."]
-    local msg = fmt:format(q.name)
-    self:SetStatus(msg)
-    -- Opening a profession needs a click on the button; crafting in the open one takes a world click.
-    if not (self.frame and self.frame:IsShown()) then FP:Print(msg)
-    elseif changed then self:ShowNotice()
-    else self:ShowNotice(msg) end
-end
+-- A skill up may have finished one of the route's entries. After the event's other handlers, so the professions
+-- are read fresh.
+FP:RegisterEvent("SKILL_LINES_CHANGED", function()
+    C_Timer.After(0, function()
+        local run = Queue.run
+        local q = run and run.batch and not run.stopping and run.entry
+        local p = q and q.untilSkill and Profession(q.skillLine)
+        if p and (p.rank or 0) >= q.untilSkill then StopBatch(run) end
+        if Queue:DropReached() then FP:Changed("queue") end
+    end)
+end)
 
 local function Bags(itemID) return (FP.Inv:Owned(itemID)) end
 
@@ -134,7 +167,9 @@ local function Bags(itemID) return (FP.Inv:Owned(itemID)) end
 -- limit would let an early step use up a material a later one also needs (Copper Bars go into the bolts and into the
 -- modulator), leaving the final crafts short. So the rest of the queue is sized as a whole: the largest share of its
 -- final crafts (entries whose output nothing later uses) that the bags can supply through every step, and `q` makes
--- only what that share needs. Also returns the first later entry that needs one of its materials.
+-- what that share needs. On top of that come the crafts of `q` queued beyond what the later entries use (ten triggers
+-- queued with two bombs: eight are wanted for themselves), as far as the bags cover them once everything those later
+-- entries take in full is set aside. Also returns the first later entry that needs one of its materials.
 local function UsefulCrafts(q)
     if not q.output then return end
     local data, list, start = Queue:Data(), {}, nil
@@ -177,10 +212,11 @@ local function UsefulCrafts(q)
         if IsFinal(e) then most = math.max(most, e.qty) end
     end
     if most == 0 then return end
-    -- Each entry's crafts with the final ones scaled to k / most, worked backwards from the last entry; nil when the
-    -- bags can't supply that (a step would need more crafts than queued, or a raw material more than the bags hold).
+    -- Each entry's crafts with the final ones scaled to k / most, worked backwards from the last entry, and the
+    -- materials they take from the bags. Third: whether the bags can supply that (no step needs more crafts than
+    -- queued, no raw material more than the bags hold).
     local function Crafts(k)
-        local demand, crafts = {}, {}
+        local demand, crafts, fits = {}, {}, true
         for i = #list, 1, -1 do
             local e = list[i]
             local n
@@ -192,43 +228,137 @@ local function UsefulCrafts(q)
                 local out = e.output
                 local short = (demand[out.itemID] or 0) - Bags(out.itemID)
                 n = short > 0 and math.ceil(short / out.qty) or 0
-                if n > e.qty then return end
+                if n > e.qty then fits = false end
                 demand[out.itemID] = nil -- covered by the bags and these crafts
             end
             crafts[e] = n
             for _, r in ipairs(e.reagents) do demand[r.itemID] = (demand[r.itemID] or 0) + r.qty * n end
         end
         for itemID, need in pairs(demand) do
-            if need > 0 and not maker[itemID] and need > Bags(itemID) then return end
+            if need > 0 and not maker[itemID] and need > Bags(itemID) then fits = false end
         end
-        return crafts
+        return crafts, demand, fits
     end
     local lo, hi = 0, most -- Crafts(0) always fits: nothing at all
     while lo < hi do
         local mid = math.floor((lo + hi + 1) / 2)
-        if Crafts(mid) then lo = mid else hi = mid - 1 end
+        if select(3, Crafts(mid)) then lo = mid else hi = mid - 1 end
     end
-    return Crafts(lo)[q] or 0, shared
+    local useful = Crafts(lo)[q] or 0
+    -- Its own crafts: the ones queued beyond what the later entries use at their full counts, from what the bags
+    -- hold beyond what those full counts take.
+    local full, taken = Crafts(most)
+    local own = q.qty - (full[q] or 0)
+    for _, r in ipairs(q.reagents) do
+        own = math.min(own, math.floor((Bags(r.itemID) - (taken[r.itemID] or 0)) / r.qty))
+    end
+    return useful + math.max(own, 0), shared
+end
+
+function Queue:NextEntry()
+    self:DropReached()
+    for _, q in ipairs(self:Data()) do
+        if not self.skip[q] then
+            if not q.skillLine then
+                self.skip[q] = true
+            elseif not self:IsLearned(q) then
+                self.skip[q] = true
+                self.unlearned = self.unlearned + 1
+                FP:Print(L["Skipping %s: not learned."]:format(q.name))
+            elseif q.enchant then
+                -- An enchant goes onto an item the player picks, so it is planned and shopped for here and applied
+                -- with the Enchant button; OnEvent counts each one off.
+                self.skip[q] = true
+                self.enchants = self.enchants + q.qty
+            elseif FP.Cooldowns:IsOnCooldown(q.id) then
+                self.skip[q] = true
+                self.cooling = self.cooling + 1
+            elseif self:IsOpen(q) and #FP.Tools:Missing(q.id) > 0 then
+                -- Only the open profession's requirements can be read, so this waits for the profession to be opened.
+                self.skip[q] = true
+                self.noTools = self.noTools + 1
+                FP:Print(L["Skipping %s: missing %s."]:format(q.name, table.concat(FP.Tools:Missing(q.id), ", ")))
+            elseif CraftsFromBags(q) > 0 then
+                local useful, rival = UsefulCrafts(q)
+                if not useful or useful > 0 then return q end
+                -- The entries after it can't use more yet: its materials are kept for them. Decided here, before
+                -- the player is asked to click for it.
+                self.skip[q] = true
+                FP:Print(L["Holding back %s: %s needs the same materials, and your bags can't cover more of both. See the Shopping List for what's missing, or lower a count in the queue."]:format(q.name, rival.name))
+            else
+                self.skip[q] = true
+                self.skipped = self.skipped + 1
+                FP:Print(L["Skipping %s: not enough materials in your bags."]:format(q.name))
+            end
+        end
+    end
+end
+
+-- `fromClick`: called inside a Craft Queue click. Opening a profession and crafting both need one.
+function Queue:Step(fromClick)
+    if not self.run then return end
+    if InCombatLockdown() then return self:Stop(L["Cannot do that in combat."]) end
+    local q = self:NextEntry()
+    if not q then
+        local msg = L["Queue finished."]
+        if self.skipped > 0 then msg = msg .. " " .. L["%d recipes skipped (missing materials)."]:format(self.skipped) end
+        if self.cooling > 0 then msg = msg .. " " .. L["%d recipes skipped (on cooldown)."]:format(self.cooling) end
+        if self.noTools > 0 then msg = msg .. " " .. L["%d recipes skipped (missing tools)."]:format(self.noTools) end
+        if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (not learned)."]:format(self.unlearned) end
+        if self.enchants > 0 then msg = msg .. " " .. L["%d enchant(s) left to apply with the Enchant button."]:format(self.enchants) end
+        return self:Stop(msg)
+    end
+    if not fromClick then return self:Ready(q) end
+    if not self:IsOpen(q) then
+        self.run = { entry = q, waiting = true }
+        self:SetStatus(L["Opening profession for %s..."]:format(q.name))
+        FP:OpenProfession(q.skillLine)
+        return self:Arm()
+    end
+    self:StartCraft(q)
+end
+
+-- `changed`: the profession window was just switched, so the player must click again.
+function Queue:Ready(q, changed)
+    self.token = (self.token or 0) + 1 -- disarm the watchdog: nothing is expected to cast now
+    self.run = { entry = q, ready = true }
+    local open = self:IsOpen(q)
+    local fmt = open and L["Click the game world to craft %s."] or L["Click Craft Queue to open the profession for %s."]
+    local msg = fmt:format(q.name)
+    -- One of the route's entries stops between its short batches: say where the skill is and why it waits. Only
+    -- where batches can't be stopped part way: otherwise it is crafted in one batch like any other entry.
+    local p = open and q.untilSkill and not StopCall() and Profession(q.skillLine)
+    if p then msg = L["%s: skill %d of %d. Click the game world for the next batch."]:format(q.name, p.rank or 0, q.untilSkill) end
+    self:SetStatus(msg)
+    -- Opening a profession needs a click on the button; crafting in the open one takes a world click.
+    if not (self.frame and self.frame:IsShown()) then FP:Print(msg)
+    elseif changed then self:ShowNotice()
+    else self:ShowNotice(msg) end
 end
 
 function Queue:StartCraft(q)
     local n = CraftsFromBags(q)
     if FP.Cooldowns:IsTracked(q.id) then n = math.min(n, 1) end -- a cooldown allows one craft
-    if n < 1 then return self:Step(true) end
-    local useful, rival = UsefulCrafts(q)
-    if useful then
-        if useful < 1 then
-            -- The entries after it can't use more yet: keep its materials for them.
-            self.skip[q] = true
-            FP:Print(L["Holding back %s: %s needs the same materials, and your bags can't cover more of both. See the Shopping List for what's missing, or lower a count in the queue."]:format(q.name, rival.name))
-            return self:Step(true)
+    local p = q.untilSkill and Profession(q.skillLine)
+    if p then
+        -- Without a way to stop it, a batch is no longer than the points still to gain: even with a skill up on
+        -- every craft, none is wasted.
+        local stoppable = StopCall() ~= nil
+        if not stoppable then n = math.min(n, math.max(1, q.untilSkill - (p.rank or 0))) end
+        if not self.routeTold[q] then
+            self.routeTold[q] = true
+            FP:Print(L[stoppable and "%s is a Skill Up Route step: the queue stops it when skill %d is reached."
+                or "%s is a Skill Up Route step: it is crafted until skill %d in short batches, so no craft is wasted. The queue waits for a click between batches."]:format(q.name, q.untilSkill))
         end
-        n = math.min(n, useful)
     end
+    if n < 1 then return self:Step(true) end
+    local useful = UsefulCrafts(q) -- above zero: NextEntry holds the entry back otherwise
+    if useful then n = math.min(n, useful) end
     local ok, err = pcall(C_TradeSkillUI.CraftRecipe, q.id, n)
     if not ok then return self:Stop(tostring(err)) end
     self.run = { entry = q, batch = n, made = 0 }
-    self:SetStatus(L["Crafting %dx %s"]:format(n, q.name))
+    self:SetStatus(p and L["Crafting %dx %s (skill %d of %d)"]:format(n, q.name, p.rank or 0, q.untilSkill)
+        or L["Crafting %dx %s"]:format(n, q.name))
     self:Arm()
 end
 
@@ -263,6 +393,9 @@ local function CreditOne(entry)
             q.qty = q.qty - 1
             -- What it made is in the bags now, so one less prerequisite craft is owed (entry.auto, Core/Queue.lua).
             if q.auto then q.auto = q.auto > 1 and q.auto - 1 or nil end
+            -- The route's step is not at its skill yet: one more craft, or with batches that can be stopped, as
+            -- many as it should still take.
+            if q.qty <= 0 and WantsMore(q) then q.qty = StopCall() and ExpectedCrafts(q, Profession(q.skillLine)) or 1 end
             if q.qty <= 0 then table.remove(data, i) end
             return
         end
@@ -335,6 +468,7 @@ function Queue:StartRun()
     end
     if run or #self:Data() == 0 then return end
     self.skip, self.skipped, self.cooling, self.noTools, self.unlearned, self.enchants, self.run = {}, 0, 0, 0, 0, 0, {}
+    self.routeTold = {} -- the route's entries whose short batches were explained in chat this run
     self:Step(true)
 end
 
@@ -375,7 +509,7 @@ local function OnEvent(event, _, _, spellID)
         if event == "UNIT_SPELLCAST_SUCCEEDED" and spellID == run.entry.id then
             run.made = run.made + 1
             CreditOne(run.entry)
-            if run.made >= run.batch then Queue:FinishBatch() else Queue:Arm() FP:Changed("queue") end
+            if run.made >= run.batch or run.stopping then Queue:FinishBatch() else Queue:Arm() FP:Changed("queue") end
         elseif event ~= "UNIT_SPELLCAST_SUCCEEDED" and spellID == run.entry.id then
             if OwnStop() then return end -- our own stop click: its handler deals with it
             KeepTail(run) -- a craft already under way may still complete

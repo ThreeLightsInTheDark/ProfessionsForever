@@ -144,6 +144,12 @@ function UI:CreateDetailHeader(d, c)
     d.sub:SetPoint("RIGHT", d.statBags, "LEFT", -8, 0)
     d.sub:SetWordWrap(false)
 
+    -- The recipe's skill up colors by skill (UI/SkillStrip.lua); UpdateDetailHeader shows it and moves the lines
+    -- below it down. Like them it ends left of the tiles, a little closer.
+    d.skillStrip = self:CreateSkillStrip(c)
+    d.skillStrip:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -3)
+    d.skillStrip:SetPoint("RIGHT", d.statBags, "LEFT", -9, 0)
+
     -- Where the recipe is learned from (a learned one too with the Tooltips option on); hover for the details.
     d.source = self:Text(c, -1)
     d.source:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
@@ -175,7 +181,8 @@ function UI:CreateDetailHeader(d, c)
     d.cooldown:SetJustifyH("LEFT")
     d.cooldown:SetWordWrap(false)
 
-    -- What the craft makes or does ("Craft a ...", the enchant's effect), as in Blizzard's window.
+    -- What the craft makes or does ("Craft a ...", the enchant's effect), as in Blizzard's window. The reagent cards
+    -- start under it and set how many lines it may take (LayoutReagentCards).
     d.desc = self:Text(c, 0)
     d.desc:SetPoint("TOPLEFT", d.cooldown, "BOTTOMLEFT", 0, -6)
     d.desc:SetPoint("RIGHT", c, "RIGHT", -12, 0)

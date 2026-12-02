@@ -67,7 +67,7 @@ end
 
 -- The recipe IDs one trainer teaches, from its services as { { name = , item = }, ... } (either may be missing). A
 -- name or item that recipes of several professions share (a Gold Bar is smelted and transmuted) counts for the
--- profession most of the trainer's list belongs to.
+-- profession most of the trainer's list belongs to. The second result is [recipe ID] = the service it came from.
 function W.TaughtRecipes(services)
     if not byName then IndexRecipes() end
     local found, lines = {}, {}
@@ -79,15 +79,15 @@ function W.TaughtRecipes(services)
     local top, topN = nil, 0
     for line, n in pairs(lines) do if n > topN then top, topN = line, n end end
     local out, seen = {}, {}
-    for _, ids in ipairs(found) do
+    for i, ids in ipairs(found) do
         for _, id in ipairs(ids or {}) do
             if not seen[id] and (#ids == 1 or not top or lineOf[id] == top) then
-                seen[id] = true
+                seen[id] = services[i]
                 out[#out + 1] = id
             end
         end
     end
-    return out
+    return out, seen
 end
 
 -- Returns the entry, the npc id and whether it is new; nil when no NPC is open or it has no known position.

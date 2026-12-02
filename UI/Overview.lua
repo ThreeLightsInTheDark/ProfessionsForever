@@ -14,6 +14,7 @@ for i, skillLine in ipairs(FP.SECONDARY_SKILLS) do SECONDARY_ORDER[skillLine] = 
 
 -- The game's own (localized) names of Forever's four ranks, which cap at 75, 150, 225 and 300.
 local TIER_GLOBALS = { "APPRENTICE", "JOURNEYMAN", "EXPERT", "ARTISAN" }
+local MAX_SKILL = 300
 
 -- A character's name, or `text` about it, in its class color.
 local function ClassName(rec, text) return FP.Alts:Colored(rec.class, text or rec.name or "?") end
@@ -152,6 +153,7 @@ local function MakeCard(o, tall)
     card.bar.bg:SetColorTexture(0, 0, 0, 0.55)
     card.bar.text = UI:Text(card.bar, -1, "CENTER")
     card.bar.text:SetPoint("CENTER")
+    card.art = UI.BuildArtBar(card.bar, card.bar.text)
 
     card:HookScript("OnEnter", function(s)
         hoverCard = s
@@ -324,16 +326,18 @@ local function FillCard(card, p, accent, nav)
     card.bar:SetMinMaxValues(0, math.max(max, 1))
     card.bar:SetValue(rank)
     local capped = max > 0 and rank >= max
+    local trainable = capped and max < MAX_SKILL -- at 300 there is no rank left to train
     if capped then
         card.bar:SetStatusBarColor(0.2, 0.75, 0.2)
     else
         card.bar:SetStatusBarColor(accent[1] * 0.8, accent[2] * 0.8, accent[3] * 0.8)
     end
     card.bar.text:SetText(max > 0 and ("%d / %d"):format(rank, max) or tostring(rank))
+    UI.SetArtBar(card.art, FP.db.animatedSkillBars and p.skillLine or nil, rank, max)
     card.maxed:SetTextColor(0.2, 0.9, 0.2)
     local W = FP.Waypoint
     card.maxed:SetText(p.alt and "" or W.SkillBook(p.skillLine, rank, max) and L["Buy a Skill Book"] or W.ArtisanQuest(p.skillLine, rank, max) and L["Do the Artisan Quest"]
-        or capped and L["Visit a Trainer"] or "")
+        or trainable and L["Visit a Trainer"] or "")
     card.bar:Show()
 end
 

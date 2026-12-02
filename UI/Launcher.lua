@@ -38,7 +38,12 @@ local ITEMS = {
     { key = "transfer", label = "Transfer Planner", icon = ICONS.transfer, color = { 1, 1, 1 } },
     { key = "cooldowns", label = "Cooldowns", icon = ICONS.cooldowns, color = { 0.2, 0.9, 0.2 } },
     { key = "skillup", label = "Skill Up Route", icon = ICONS.skillup, color = { 1, 1, 1 },
-        shown = function() return FP.SkillUpPanel:Available() and FP.db.quickSkillUp end },
+        shown = function() return FP.db.quickGuide end },
+    -- Not a footer window: Recipe Scout for the zone you are in, as /pf scout opens it.
+    { key = "scout", label = "Recipe Scout", icon = "Interface\\Icons\\INV_Misc_Spyglass_02", color = { 1, 1, 1 },
+        toggle = function() FP.ZoneRecipes:Toggle() end, tip = "Opens Recipe Scout for the zone you are in.",
+        shown = function() return FP.db.quickScout end,
+        selected = function() return UI:ZoneRecipesShown() end },
     { key = "camp", label = "Camp", icon = ICONS.camp, color = { 0.9, 0.2, 0.2 }, -- shows a cooldown, not a count
         shown = function() return FP.db.quickCamp end },
     { key = "orders", label = "Crates and Writs", icon = ICONS.orders, color = { 0.2, 0.9, 0.2 }, -- what is ready to hand in
@@ -50,12 +55,10 @@ local ITEMS = {
         selected = function() return UI.deMode and UI.frame and UI.frame:IsShown() end },
 }
 
--- A plain (not secure) button's click: its own toggle, or its footer window's; no Skill Up Route window without
--- SkillUp Forever.
+-- A plain (not secure) button's click: its own toggle, or its footer window's.
 local function Toggle(item)
     if item.toggle then return item.toggle() end
-    local w = UI.FooterWindows()[item.key]
-    if w then w:Toggle() end
+    UI.FooterWindows()[item.key]:Toggle()
 end
 
 -- What a button shows: the number waiting in its window (blank at 0); Camp shows the camp features' cooldown while
@@ -65,7 +68,7 @@ local function Count(key)
         local left = FP.Camp:Remaining(FP.Camp.OBJECTS)
         return left > 0 and FP.Cooldowns.Format(left) or ""
     end
-    if key == "disenchant" or key == "skillup" or key == "profession" or key == "overview" or key == "settings" then
+    if key == "disenchant" or key == "skillup" or key == "scout" or key == "profession" or key == "overview" or key == "settings" then
         return ""
     end
     local n
@@ -106,6 +109,7 @@ local function ProfessionClick(b, btn)
         if b.wasShowing then UI.frame:Hide() else UI:Show("recipes") end
         return
     end
+    if UnitIsDeadOrGhost("player") then return UI.OnProfessionOpenerClick(b, btn) end -- its saved recipes
     UI.TabSound()
 end
 

@@ -159,21 +159,42 @@ function UI:CreateReagentCards(d, c)
 end
 
 local REAGENT_TOP, REAGENT_GAP, CARD_MIN = 140, 4, 30
+local HEADER_GAP, HEADER_MIN = 12, 62 -- between the header's last line and the cards; the least the icon and tiles need
+local DESC_LINES, DESC_MIN = 6, 2 -- the description's lines: as many as the cards leave room for
+
+-- Where the cards start, below the top of the panel: under the header's last line (the description), whatever the
+-- recipe's header holds. A long description is cut to fewer lines when the cards, at their smallest, would not fit
+-- above what is `below` them.
+local function ReagentTop(d, lines, below, contentH)
+    local need = lines * CARD_MIN + (lines - 1) * REAGENT_GAP
+    local top
+    for n = DESC_LINES, DESC_MIN, -1 do
+        d.desc:SetMaxLines(n)
+        local panelTop, bottom = d.content:GetTop(), d.desc:GetBottom()
+        if not (panelTop and bottom) then return REAGENT_TOP end -- not placed yet
+        top = math.max(HEADER_MIN, math.ceil(panelTop - bottom) + HEADER_GAP)
+        if contentH - top - below >= need then break end
+    end
+    return top
+end
 
 -- Cards shrink so the last line stays clear of the cost line, or of the enchant target above it.
 local function LayoutReagentCards(d, count, targeted)
     local lines = math.max(1, math.ceil(count / 2))
     local contentH, h = d.content:GetHeight(), CARD_H
+    local below = targeted and 206 or 134
+    local top = REAGENT_TOP
     if contentH > 100 then
-        local free = contentH - REAGENT_TOP - (targeted and 206 or 134)
+        top = ReagentTop(d, lines, below, contentH)
+        local free = contentH - top - below
         h = math.max(CARD_MIN, math.min(CARD_H, math.floor((free - (lines - 1) * REAGENT_GAP) / lines)))
     end
-    local key = h .. ":" .. #d.rows
+    local key = h .. ":" .. #d.rows .. ":" .. top
     if d.cardLayout == key then return end
     d.cardLayout = key
     local c = d.content
     for i, row in ipairs(d.rows) do
-        local y = -REAGENT_TOP - math.floor((i - 1) / 2) * (h + REAGENT_GAP)
+        local y = -top - math.floor((i - 1) / 2) * (h + REAGENT_GAP)
         row:SetHeight(h)
         row.icon:SetSize(h - 10, h - 10)
         row:ClearAllPoints()

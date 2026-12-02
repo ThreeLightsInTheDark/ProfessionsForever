@@ -191,14 +191,14 @@ function TIPS.shop(tip)
         local _, cost, unpriced = FP.Shop:Summary(data)
         tip:AddLine(" ")
         if cost > 0 then tip:AddDoubleLine(L["Estimated Cost"], P:Format(cost), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
-        if unpriced > 0 then tip:AddLine(L["%d without an auction price"]:format(unpriced), 0.6, 0.6, 0.6) end
+        if unpriced > 0 then tip:AddLine(L["%d without a price"]:format(unpriced), 0.6, 0.6, 0.6) end
         local scan = P:ScanText()
         if scan then tip:AddLine(scan) end
     end
 end
 
 function TIPS.skillup(tip)
-    local list = FP.SkillUpPanel:NextSteps()
+    local list = FP.GuidePanel:NextSteps()
     if #list == 0 then
         tip:AddLine(L["No route steps"], GRAY[1], GRAY[2], GRAY[3])
         return
@@ -206,8 +206,7 @@ function TIPS.skillup(tip)
     for _, p in ipairs(list) do
         local s = p.steps[1]
         Section(tip, p.name)
-        tip:AddLine(s and s.text or L["No route steps"], 1, 1, 1, true)
-        if s and s.detail then tip:AddLine(s.detail, GRAY[1], GRAY[2], GRAY[3], true) end
+        tip:AddDoubleLine(s.text, s.detail, 1, 1, 1, GRAY[1], GRAY[2], GRAY[3])
     end
 end
 
@@ -307,9 +306,7 @@ function UI:CreateFooter(f)
     footer.cooldowns = MakeCell(f, "cooldowns", L["Cooldowns"], function() FP.CooldownPanel:Toggle() end)
     footer.transfer = MakeCell(f, "transfer", L["Transfer Planner"], function() FP.Transfer:Toggle() end)
     footer.shop = MakeCell(f, "shop", L["Shopping List"], function() FP.Shop:Toggle() end)
-    if FP.SkillUpPanel:Available() then
-        footer.skillup = MakeCell(f, "skillup", L["Skill Up Route"], function() FP.SkillUpPanel:Toggle() end)
-    end
+    footer.skillup = MakeCell(f, "skillup", L["Skill Up Route"], function() FP.GuidePanel:Toggle() end)
     footer.camp = MakeCell(f, "camp", L["Camp"], function() FP.CampPanel:Toggle() end)
     footer.orders = MakeCell(f, "orders", L["Crates and Writs"], function() FP.OrdersPanel:Toggle() end)
     footer.disenchant = MakeCell(f, "disenchant", L["Disenchanting Mode"],
@@ -324,7 +321,7 @@ end
 local windows
 function UI.FooterWindows()
     windows = windows or { cooldowns = FP.CooldownPanel, transfer = FP.Transfer, shop = FP.Shop, queue = FP.Queue,
-        skillup = FP.SkillUpPanel:Available() and FP.SkillUpPanel or nil, camp = FP.CampPanel, orders = FP.OrdersPanel }
+        skillup = FP.GuidePanel, camp = FP.CampPanel, orders = FP.OrdersPanel }
     return windows
 end
 
@@ -393,10 +390,8 @@ function UI:LayoutFooter()
     if FP.db.footerCamp then cells[#cells + 1] = footer.camp end
     footer.orders:SetShown(FP.db.footerOrders)
     if FP.db.footerOrders then cells[#cells + 1] = footer.orders end
-    if footer.skillup then
-        footer.skillup:SetShown(FP.db.footerSkillUp)
-        if FP.db.footerSkillUp then table.insert(cells, 5, footer.skillup) end -- after Cooldowns
-    end
+    footer.skillup:SetShown(FP.db.footerGuide)
+    if FP.db.footerGuide then table.insert(cells, 5, footer.skillup) end -- after Cooldowns
     if footer.disenchant:IsShown() then cells[#cells + 1] = footer.disenchant end
     for _, c in ipairs(footer.extra or {}) do cells[#cells + 1] = c end
     local n = #cells
@@ -455,7 +450,7 @@ function UI:RefreshFooter()
     local sub = ""
     if items > 0 and FP.Prices:Available() then
         sub = cost > 0 and (L["Estimated Cost"] .. ": " .. FP.Prices:Format(cost)) or ""
-        if unpriced > 0 then sub = sub .. (sub ~= "" and "  -  " or "") .. L["%d without an auction price"]:format(unpriced) end
+        if unpriced > 0 then sub = sub .. (sub ~= "" and "  -  " or "") .. L["%d without a price"]:format(unpriced) end
     end
     footer.shop.sub:SetText(sub)
 
@@ -478,10 +473,10 @@ function UI:RefreshFooter()
     footer.cooldowns.sub:SetText(soon and L["Next: %s in %s (%s)"]:format(soon.name, FP.Cooldowns.Format(soon.remaining),
         FP.Alts:Label(soonOwner)) or "")
 
-    if footer.skillup then
-        local profession, step, detail = FP.SkillUpPanel:Summary()
+    if FP.db.footerGuide then
+        local profession, step, detail = FP.GuidePanel:Summary()
         footer.skillup.line:SetText(step or L["No route steps"])
-        footer.skillup.sub:SetText(profession and (detail and (profession .. " - " .. detail) or profession) or "")
+        footer.skillup.sub:SetText(profession and (profession .. ": " .. detail) or "")
     end
 
     -- Camp: the two shared cooldowns, camp features then campfires.

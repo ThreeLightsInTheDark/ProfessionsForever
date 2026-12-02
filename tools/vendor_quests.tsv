@@ -1,0 +1,5 @@
+# Vendors that sell a recipe in WoW: Forever only to a character who has done a quest for them. Reviewed by hand: no
+# source records it. tools/gen_npcs.py writes the list as FP.RecipeVendorQuest; the vendor stays on the recipe, named
+# with the quest ("Zorbin Fandazzle (Feralas, After Zapped Giants)"), and the leveling route does not count on it.
+# recipe spell ID <tab> vendor NPC ID <tab> quest ID <tab> quest name <tab> note (recipe, vendor, how it is known)
+23507	14637	7003	Zapped Giants	Snake Burst Firework, Zorbin Fandazzle: the owner, 2026-11

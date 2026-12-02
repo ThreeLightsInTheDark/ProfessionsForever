@@ -87,8 +87,9 @@ function Orders:Get(itemID, need)
     local alts = FP.Planner:Applies() and math.min(need - have, FP.Alts:GetEnabledAltTotal(itemID)) or 0
     local missing = need - have - alts
     local unit, source = FP.Prices:ReagentUnit(itemID)
+    -- With Materials You Hold Cost Nothing only what is missing is priced.
     local g = { itemID = itemID, need = need, have = have, alts = alts, missing = missing, via = "stock",
-        cost = unit and unit * need, source = source }
+        cost = unit and unit * (FP.db.ownedFree and missing or need), source = source }
     if missing == 0 then return g end
     -- How what is missing is best come by: crafted when that costs no more than buying it.
     g.via = "buy"

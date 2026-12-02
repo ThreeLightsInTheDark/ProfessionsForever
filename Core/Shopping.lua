@@ -188,7 +188,7 @@ function Shop:Aggregate()
         local it = plan.byItem[r.itemID]
         local owned, toBuy, alts = 0, 0, 0
         if it then owned, toBuy, alts = it.have, it.shortage, plan.applies and it.transfer or 0 end
-        local unit = FP.Prices:Unit(r.itemID)
+        local unit = FP.Prices:BuyUnit(r.itemID)
         out[#out + 1] = { itemID = r.itemID, name = FP.ItemName(r.itemID), needed = r.need, owned = owned,
             queue = parts[r.itemID].queue, mine = parts[r.itemID].mine, cover = self.cover[r.itemID],
             alts = alts, plan = it, toBuy = toBuy, unit = unit, cost = unit and unit * toBuy or nil }
@@ -209,7 +209,7 @@ function Shop:QueueMissing(itemID)
     return 0
 end
 
--- Items still to buy, their estimated total cost, and how many have no auction price. data: an Aggregate result.
+-- Items still to buy, their estimated total cost, and how many have no price. data: an Aggregate result.
 function Shop:Summary(data)
     local items, cost, unpriced = 0, 0, 0
     for _, e in ipairs(data or self:Aggregate()) do

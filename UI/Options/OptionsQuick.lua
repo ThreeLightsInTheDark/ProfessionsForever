@@ -59,6 +59,14 @@ function O.BuildQuick(page)
         db.quickSettings = v
         FP.Launcher:Update()
     end)
+    O.Check(page, L["Show Skill Up Route Button"], function() return db.quickGuide end, function(v)
+        db.quickGuide = v
+        FP.Launcher:Update()
+    end)
+    O.Check(page, L["Show Recipe Scout Button"], function() return db.quickScout end, function(v)
+        db.quickScout = v
+        FP.Launcher:Update()
+    end)
     O.Check(page, L["Show Camp Button"], function() return db.quickCamp end, function(v)
         db.quickCamp = v
         FP.Launcher:Update()
@@ -117,7 +125,7 @@ function O.BuildQuickKeys(page)
 end
 
 function O.ResetQuick()
-    O.ResetKeys("quickButtons", "quickButtonsLocked", "quickProfessions", "quickOverview", "quickSettings", "quickCamp", "quickOrders", "quickDisenchant", "quickHeader", "launcherPos", "quickLayout",
+    O.ResetKeys("quickButtons", "quickButtonsLocked", "quickProfessions", "quickOverview", "quickSettings", "quickGuide", "quickScout", "quickCamp", "quickOrders", "quickDisenchant", "quickHeader", "launcherPos", "quickLayout",
         "quickColumns", "quickShowKeys", "quickRows", "quickGrowX", "quickGrowY")
     FP.Launcher:Update()
 end

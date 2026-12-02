@@ -30,13 +30,19 @@ local function FillCostTip(tip, info)
         or L["Cost unavailable: no known prices."], 1, 1, 1)
     for _, reagent in ipairs(info.reagents) do
         local cost = FP.Prices:ReagentCost(reagent.itemID)
-        local right = cost and (FP.Prices:Format(cost.unit * reagent.need) .. " |cff888888" .. L[cost.source] .. "|r") or L["no price"]
+        -- With Materials You Hold Cost Nothing, only what is missing is priced.
+        local charged = FP.Prices:Charged(reagent)
+        local right = charged == 0 and L["You Hold It"]
+            or cost and (FP.Prices:Format(cost.unit * charged) .. " |cff888888" .. L[cost.source] .. "|r") or L["no price"]
         local r, g, b = 1, 1, 1
-        if not cost then r, g, b = 0.9, 0.3, 0.3 end
+        if charged == 0 then r, g, b = 0.6, 0.6, 0.6 elseif not cost then r, g, b = 0.9, 0.3, 0.3 end
         tip:AddDoubleLine(("%s x%d"):format(ItemName(reagent.itemID), reagent.need), right, 0.8, 0.8, 0.8, r, g, b)
-        if cost and cost.parts then AddCraftedParts(tip, cost, reagent.need, 1) end
+        if cost and cost.parts and charged > 0 then AddCraftedParts(tip, cost, charged, 1) end
     end
     tip:AddLine(" ")
+    if FP.db.ownedFree then
+        tip:AddLine(L["Materials you hold are counted as free (Options, General, Costs)."], 0.6, 0.6, 0.6, true)
+    end
     tip:AddLine(L["The cheapest of the vendor price, the auction price and the cost of crafting it."], 0.6, 0.6, 0.6, true)
     local scan = FP.Prices:ScanText()
     if scan then tip:AddLine(scan) end

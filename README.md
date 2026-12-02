@@ -41,7 +41,8 @@
 ### Recipe browser
 - **Search** by recipe name or by reagent name.
 - **Sort** by name, skill up difficulty, skill up chance, craftable amount, profit or sale price (with Auctionator; what the craft's items sell for, whatever the reagents cost). The arrow next to Sort reverses the order.
-- **Filters** drop-down: show unlearned, unlearned only, has materials, orange and yellow only, hide gray recipes, favorites only, and hiding the category headers.
+- **Filters** drop-down, one choice in each group: **Materials** (any, ready to craft, have main materials, have some materials), **Recipes** (learned, learned and unlearned, unlearned only) and **Skill Up** (any, can skill up, orange and yellow only), plus favorites only. Ready to Craft lists what you can make now. Have Main Materials also lists recipes that are only short of reagents a vendor sells, such as spices, thread or flux. Both count your bags and bank, and your other characters' materials when those are turned on.
+- **Category** drop-down: one category or all of them, and whether the list shows its category headers.
 - **Expand** and **collapse** every category with the `+` and `-` buttons.
 - **Row spacing** drop-down: compact, normal, roomy or spacious rows.
 - Recipes are colored by skill up difficulty, with a status stripe for materials: bags, bank, partial or none. Learned recipes show their skill up chance (such as 75%). A glowing infinity marks recipes that are new in Forever (gold) or changed in Forever (blue).
@@ -108,12 +109,12 @@
 - Every disenchant your characters do is recorded, by item level. Under each expected chance, Disenchanting Mode and the tooltip show how often you've really seen that result, your average amount, and what your disenchants were really worth, grayed until 100 disenchants of that kind are recorded.
 
 ### Recipe Search
-- Find any recipe in the game, in any profession, learned or not, by name or by reagent. Hover a recipe for what it makes, its reagents and which of your characters know it; click one of your recipes to open it.
+- Find any recipe in the game, in any profession, learned or not, by name or by reagent. Hover a recipe for what it makes, its reagents, which of your characters know it and where it comes from (trainer, vendor, quest or drop); Ctrl-click one you have not learned for a waypoint there; click one of your recipes to open it.
 
 ### Quick buttons and Skill Up Route
-- A movable bar of icons opens the Overview, settings, crafting queue, shopping list, transfer planner, cooldowns, Skill Up Route, Camp, Crates and Writs and Disenchanting Mode without the main window, each with a count of what is waiting. It can also have a button for each profession with a crafting window, which opens it like its tab. Lay it out in fixed columns or rows, growing from any corner (Options, Quick Buttons, Buttons).
+- A movable bar of icons opens the Overview, settings, crafting queue, shopping list, transfer planner, cooldowns, Skill Up Route, Recipe Scout (hidden until switched on), Camp, Crates and Writs and Disenchanting Mode without the main window, each with a count of what is waiting. It can also have a button for each profession with a crafting window, which opens it like its tab. Lay it out in fixed columns or rows, growing from any corner (Options, Quick Buttons, Buttons).
 - Every quick button can have a key, even with the bar hidden: under Options, Quick Buttons, Key Bindings, or the game's Key Bindings, AddOns, ProfessionsForever. Profession 1 to 5 are your professions with a crafting window, in tab order. Or type `/pf bind` (or click Mouseover Keybinding on that page), hover a quick button and press a key; right-click a button to unbind it, Escape to finish. Each button shows its key in its top left corner.
-- With SkillUp Forever installed, the Skill Up Route window shows its leveling route for each profession; click a step to go to its trainer, vendor or recipe.
+- The Skill Up Route window shows a leveling route worked out for your character: for one of your professions, one you have not learned yet, or another of your characters'. It uses the recipes you know, the ones trainers teach and the ones a vendor always sells, counts the skill ups from parts made on the way, and picks the cheapest route at your Auctionator prices, the one that leaves the most after selling what you make, or the one with the fewest crafts. The rank you are leveling comes first, with each step's cost and everything the rank takes in total. Queue Next Step and Queue to Skill N hand steps to the Crafting Queue, so the Shopping List and Transfer Planner cover a whole rank in one trip; the queue stops a step at the skill it ends at. Click a step to open its recipe, Shift-click to queue it, Ctrl-click for a waypoint to where it is learned.
 
 ### Side windows
 - The crafting queue, transfer planner and shopping list share a row of buttons to open and close each other.
@@ -140,11 +141,12 @@
 - The crates and writs come from `Data/Orders.lua`, generated from the game's data and forever-db by `tools/gen_orders.py`. 29 writs have no customer on record; yours is remembered when you hand one in.
 
 ### Recipe Scout
-- Entering a zone opens the **Recipe Scout** window, once per zone each session, listing the recipes you have not learned that you can get there: sold by a vendor (marked Limited Supply when the vendor's stock runs out), taught by a trainer once your skill is high enough, rewarded by a quest you can take, or dropped by a creature or held by a chest or other object. Inside a dungeon or raid it lists what its creatures and chests drop. `/pf scout` opens it again.
-- Each recipe shows the skill it needs and where it comes from. Click one to open it, right-click for a waypoint to its vendor, trainer, quest giver or drop. Shift-click ignores a recipe in that zone for this character; **Show Ignored** lists them again.
+- Entering a zone opens the **Recipe Scout** window, once per zone each session, listing the recipes you have not learned that you can get there: sold by a vendor (marked Limited Supply when the vendor's stock runs out), taught by a trainer once your skill is high enough, rewarded by a quest you can take, or dropped by a creature or held by a chest or other object. Inside a dungeon or raid it lists what its creatures and chests drop. Within a profession, recipes are grouped under whoever offers them, nearest first; each of those shows how far it is, in yards, with an arrow that points the way and turns green when you are heading toward it. `/pf scout` opens it again.
+- Each recipe shows the skill it needs. Click one to open it; right-click it, or the line of whoever offers it, for a waypoint to that vendor, trainer, quest giver or drop. Shift-click ignores a recipe in that zone for this character; **Show Ignored** lists them again.
 - A recipe you already bought and have not learned says whether it is in your bags, bank or mailbox, and does not open the window on its own. Recipes of a specialization you do not have (Goblin Engineer, Weaponsmith and the like) and creatures friendly to your side are left out. Darkmoon Faire merchants are listed only while the faire is in that zone, Winter Veil vendors only during the Feast of Winter Veil, and Fariel Starsong's firework recipe quests only during the Lunar Festival.
 - The **Drops** dropdown lists all drops, only the recipes that drop nowhere but in this zone, or none. The window reopens where you dragged it, and its pin keeps it open and lists each zone you enter.
 - Opening a vendor records which recipes it sells in a limited supply, and the window follows that over the built-in data.
+- A creature's tooltip names the recipes you have not learned that it drops, as the **Drops** setting lists them (not inside dungeons, where the game hides which creature it is).
 - Options, General, Recipe Scout turns off opening on its own and chooses what it lists: vendors, limited supply, trainers, quests, drops, and recipes you already have.
 
 ### One-Click Fishing
@@ -205,11 +207,11 @@ The addon declares only **optional** dependencies, so it loads fine without any 
 | Addon | What it adds |
 | --- | --- |
 | **Auctionator** | Prices, crafting costs and profit, cost totals, an Auctionator shopping list kept in sync, disenchant values; prices update as soon as a scan or search finishes. "Auction Scan: 2h Ago" in the shopping list, Crates and Writs, Disenchanting Mode and the cost and profit tooltips, red once older than Prices Are Old After (24 hours by default), and "(3 Days Old)" on a single price last seen too long ago. While the auction house is open, a **Search** button in the recipe panel searches the Shopping tab for what the recipe makes and its reagents |
+| **Blackwater Forever** | With Auctionator: keeps the neutral auction house's prices out of Auctionator's, so costs and profits always use your faction's price, and shows both on Auctionator's tooltip lines. The Neutral Auction Price comes from it |
 | **Syndicator** | Live bank counts, and the inventory of your other characters for the alt features |
 | **Questie** | Vendor, trainer and banker locations. Current Questie releases keep their database in the separate **QuestieDB** addon, which is read directly, so QuestieDB alone is enough; older Questie releases that bundle the database work too |
 | **TomTom** or **Polestar** | Waypoints and the navigation arrow; with Polestar, multi-step routes are printed to chat |
 | **TradeSkillMaster** | At the auction house, Shift-clicking an item in the addon's windows searches it in TSM's open auction tab, when no chat box is open |
-| **SkillUp Forever** | The Skill Up Route window, footer cell and quick button |
 | **EllesmereUI** | An EllesmereUI skin for the windows; side windows dock beside its bank window |
 
 Features that need a missing addon are hidden rather than shown disabled. Each has its own page under **Integrations** in the options.
@@ -232,7 +234,7 @@ Features that need a missing addon are hidden rather than shown disabled. Each h
 | `/pf track shop` | Turn the shopping list's Track on Screen on or off |
 | `/pf bind` | Mouseover Keybinding: hover a quick button and press a key to bind it; Escape to finish |
 | `/pf swapback` | Put your normal gear back on after One-Click Fishing |
-| `/pf route` | Toggle the Skill Up Route window (needs SkillUp Forever) |
+| `/pf route` | Toggle the Skill Up Route window |
 | `/pf whatsnew` | Show what's new in this version |
 | `/pf options` | Open the settings |
 | `/pf reset` | Reset window position and size |
@@ -245,13 +247,13 @@ Diagnostics for bug reports: `/pf debug tools`, `/pf debug cooldowns`.
 
 Open them with `/pf options` or the Options button in the title bar. Each category page links to its pages.
 
-- **General:** **Main Window** (replace the default professions window, skill up chance in the recipe list and queue, the mark on recipes new or changed in Forever, minimap button), **Shopping List** (shared by your characters of the same faction, or per character, and confirming Buy List buys), **Alt Inventory** (Never, Show only, Include in planning, and which characters may supply materials) and **Notifications** (the version at login, the newer-version note, ready cooldowns at login, opening the Transfer Planner at your bank or a mailbox) and **Recipe Scout** (open when you enter a zone, pin the window, and which kinds of recipes it lists)
+- **General:** **Main Window** (replace the default professions window, skill up chance in the recipe list and queue, hiding skill up colors and chances for a profession at 300, the mark on recipes new or changed in Forever, minimap button), **Shopping List** (shared by your characters of the same faction, or per character, and confirming Buy List buys), **Alt Inventory** (Never, Show only, Include in planning, and which characters may supply materials) and **Notifications** (the version at login, the newer-version note, ready cooldowns at login, opening the Transfer Planner at your bank or a mailbox) and **Recipe Scout** (open when you enter a zone, pin the window, and which kinds of recipes it lists)
 - **Appearance:** **Theme** (skin, font, accent color) and **Size and Window** (scale, font size, background opacity, locking and resetting the window's position and size)
 - **Quick Buttons:** **Buttons** (show, lock, which buttons, fixed columns or fixed rows and how many, the corner they grow from, keys shown on the buttons) and **Key Bindings** (a key for each quick button and profession, and Mouseover Keybinding)
 - **Disenchanting:** record your results, show seen rates, main enchanter, Auction Deposit
 - **Tooltips:** a page for each part of what the addon adds to tooltips (**General**, **Queues & Shopping**, **Alts and Transfers**, **Prices and Hints**, **Recipes**, **Disenchant Results**), with a live preview beside them
 - **One-Click Fishing:** the Fishing key, getting ready (best pole, best lure, a key to skip or add the lure, a gear set for this character), swapping back (Swap Back key, when you mount, when you stop fishing, after combat) and Louder Fishing Sounds
-- **Integrations:** an overview of the supported addons; under it, a page for each: Auctionator, Polestar & TomTom, Questie, Syndicator, SkillUp Forever and EllesmereUI
+- **Integrations:** an overview of the supported addons; under it, a page for each: Auctionator, Blackwater Forever, Polestar & TomTom, Questie, Syndicator and EllesmereUI
 - **About:** version, What's New, links and credits
 - Each page and category has its own reset, and Reset all options resets everything (click twice to confirm)
 
@@ -266,7 +268,7 @@ Open them with `/pf options` or the Options button in the title bar. Each catego
 
 Edit the files in this folder and run `./deploy.sh` to replace the installed copy. The AddOns path is read from the first argument, the `WOW_ADDONS_DIR` variable, or a `.addons-path` file next to the script. In VS Code, the default build task (Ctrl+Shift+B) runs it. Use `/reload` in game afterwards.
 
-Before deploying, `tools/check.py` (the "Check addon code" task) checks the code without the game: syntax, globals that don't resolve or are set by accident (against `tools/known-globals.txt`), unused locals, and the `.toc` against the files on disk. Edit only `README.md` and the CurseForge page's `CURSEFORGE.md`: `tools/gen_readmes.py` (the "Build readmes" task) builds the packaged `README.txt` and `CURSEFORGE.html` from them. After tagging a release, `tools/package.py` (the "Package release" task) builds `dist/ProfessionsForever-<tag>.zip` from the tag the way CurseForge packages it, to attach to the GitHub release. The "Update all data" task regenerates every generated `Data/` file from the newest Forever build; the generators share their wago.tools download helpers in `tools/wago.py`.
+Before deploying, `tools/check.py` (the "Check addon code" task) checks the code without the game: syntax, globals that don't resolve or are set by accident (against `tools/known-globals.txt`), unused locals, and the `.toc` against the files on disk. Edit `README.md`, not `README.txt`: `tools/gen_readmes.py` (the "Build readmes" task) builds the packaged `README.txt` from it. Before the release commit, `tools/release_notes.py` writes `RELEASE-NOTES.md`, just that version's changelog section, which `.pkgmeta` gives CurseForge as the file's notes (the whole `CHANGELOG.md` still ships in the addon). After tagging a release, `tools/package.py` (the "Package release" task) builds `dist/ProfessionsForever-<tag>.zip` from the tag the way CurseForge packages it, to attach to the GitHub release. The "Update all data" task regenerates every generated `Data/` file from the newest Forever build; the generators share their wago.tools download helpers in `tools/wago.py`.
 
 | File | Purpose |
 | --- | --- |
@@ -326,7 +328,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Panels/Queue.lua`, `Panels/QueueDrag.lua` | Crafting queue window; drag to reorder |
 | `Panels/Shopping/` | Shopping list window, export, on-screen tracker, item search, merchant Buy List button |
 | `Panels/TransferPanel.lua`, `Panels/TransferRows.lua`, `Panels/TransferForm.lua` | Transfer planner window; its row lists; the Manual Transfers form |
-| `Panels/Cooldowns.lua`, `Panels/SkillUp.lua`, `Panels/ReagentSearch.lua` | Cooldowns window; SkillUp Forever route; Recipe Search (by name or reagent) |
+| `Panels/Cooldowns.lua`, `Panels/Guide.lua`, `Panels/ReagentSearch.lua` | Cooldowns window; Skill Up Route window (the route itself is `Core/Guide.lua`); Recipe Search (by name or reagent) |
 | `Panels/Camp.lua` | Camp window |
 | **Data/**, **Locales/** | |
 | `Data/ClassicNpcs.lua` | Shipped trainers, bankers and vendors from classic-db, ForeverTDB and forever-db, generated by `tools/gen_npcs.py` |

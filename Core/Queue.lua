@@ -34,7 +34,8 @@ end
 -- The skill ups `key`'s queue (the current character's without it) should give, crafted top to bottom as the runner
 -- does, with skill rising as it goes: each craft adds its chance, the expected gain, up to the rank's cap.
 -- Returns [entry] = { skill (when its turn comes), gain, chance, difficulty } for the learned entries with
--- thresholds in the data, and per profession, in the order first queued, { name, from, to }.
+-- thresholds in the data, and per profession, in the order first queued, { name, from, to }. A profession whose
+-- skill ups are hidden (R:SkillUpsHidden) has neither.
 function Queue:SkillPlan(key)
     local R = FP.Recipes
     local profs = {}
@@ -51,15 +52,11 @@ function Queue:SkillPlan(key)
     local rows, totals, skill = {}, {}, {}
     for _, q in ipairs(self:Data(key)) do
         local p = profs[q.skillLine]
-        local start = p and (skill[q.skillLine] or p.rank)
+        local start = p and not R:SkillUpsHidden(p.rank) and (skill[q.skillLine] or p.rank)
         local chance = start and self:IsLearned(q, key) and R:SkillUpChance(q.id, start, p.bonus)
         if chance then
             if not skill[q.skillLine] then totals[#totals + 1] = { skillLine = q.skillLine, name = p.name, from = p.rank } end
-            local s, cap = start, p.cap > 0 and p.cap or math.huge
-            for _ = 1, q.qty do
-                if s >= cap then break end
-                s = math.min(cap, s + R:SkillUpChance(q.id, s, p.bonus))
-            end
+            local s = R:SkillAfter(q.id, start, q.qty, p.cap, p.bonus)
             skill[q.skillLine] = s
             rows[q] = { skill = start, gain = s - start, chance = chance, difficulty = R:DifficultyAt(q.id, start) }
         end
@@ -140,6 +137,28 @@ function Queue:AddInfo(info, qty, key, from, auto)
     end
     if from then entry.from, entry.fromQty = from, (entry.fromQty or 0) + added end
     if auto then entry.auto = (entry.auto or 0) + added end
+    return added
+end
+
+-- Queues a step of the leveling route (Core/Guide.lua) on `key`'s queue (the current character's without it): the
+-- recipe's entry is raised to `qty` crafts, never lowered, so queuing the same steps twice adds nothing. `untilSkill`
+-- is the skill the step ends at: the runner stops the entry there and keeps it going until then
+-- (Core/QueueRunner.lua); nil for a part, which is made in full. Returns the crafts added.
+function Queue:SetGuide(info, qty, untilSkill, key)
+    local entry
+    for _, q in ipairs(self:Data(key)) do
+        if q.id == info.id then entry = q break end
+    end
+    local added = 0
+    if entry then
+        added = math.max(0, math.min(999, qty) - entry.qty)
+        entry.qty = entry.qty + added
+    else
+        added = self:AddInfo(info, qty, key, key and FP.Alts:Current().name or nil)
+        local data = self:Data(key)
+        entry = data[#data]
+    end
+    entry.untilSkill = untilSkill
     return added
 end
 

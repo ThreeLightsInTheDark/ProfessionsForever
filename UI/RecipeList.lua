@@ -26,16 +26,16 @@ local filterOpts = {}
 function UI:RefreshFilter()
     local db, o = FP.db, filterOpts
     local R = FP.Recipes
-    if self.categoryName and self.categoryName ~= R.FAVORITES then
+    if self.categoryName then
         local found = false
         for _, c in ipairs(R:CategoryNames()) do
             if c.name == self.categoryName then found = true break end
         end
         if not found then self.categoryName = nil end
     end
-    o.search, o.showUnlearned, o.unlearnedOnly, o.matsOnly = self.search, db.showUnlearned, db.unlearnedOnly, db.hasMatsOnly
+    o.search, o.known, o.mats, o.skillUp = self.search, db.knownFilter, db.matsFilter, db.skillFilter
     o.categoryName = self.categoryName
-    o.skillUps, o.hideTrivial, o.sortKey, o.sortDesc = db.skillUpsOnly, db.hideTrivial, db.sortKey, db.sortDesc
+    o.sortKey, o.sortDesc = db.sortKey, db.sortDesc
     o.favoritesOnly = db.favoritesOnly
     o.skill = select(2, RankInfo()) or 0
     self.filtered = FP.Recipes:GetFiltered(o)
@@ -120,11 +120,13 @@ function UI.FillRecipeTooltip(e, tip, pv)
     tip:AddLine(e.learned and L["Learned"] or L["Not Learned"], 0.6, 0.6, 0.6)
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then tip:AddLine(required) end
-    local difficulty = DIFF_LABELS[e.difficulty]
+    local skill = select(2, RankInfo()) or 0
+    local hidden = not pv and FP.Recipes:SkillUpsHidden(skill)
+    local difficulty = not hidden and DIFF_LABELS[e.difficulty]
     if difficulty then tip:AddLine(L[difficulty], 1, 0.82, 0) end
     local chance
     if pv then chance = pv.chance
-    else chance = e.learned and FP.Recipes:SkillUpChance(e.id, select(2, RankInfo()) or 0) end
+    else chance = e.learned and not hidden and FP.Recipes:SkillUpChance(e.id, skill) end
     if chance and chance > 0 and chance < 1 then
         tip:AddLine(L["Skill Up Chance: %d%%"]:format(math.floor(chance * 100 + 0.5)), 0.8, 0.8, 0.8)
     end
@@ -158,7 +160,7 @@ end
 
 -- The skill up chance of a learned recipe, in its difficulty color; nothing once it is gray or when the option is off.
 local function ChanceText(e, skill)
-    if not (FP.db.showSkillChance and e.learned) then return "" end
+    if not (FP.db.showSkillChance and e.learned) or FP.Recipes:SkillUpsHidden(skill) then return "" end
     local chance = FP.Recipes:SkillUpChance(e.id, skill)
     if not chance or chance <= 0 then return "" end
     return Hex(DIFF_COLORS[e.difficulty] or WHITE_RGB) .. math.floor(chance * 100 + 0.5) .. "%|r "
@@ -348,7 +350,7 @@ function UI:UpdateList()
             row.recipeID = e.id
             row.icon:SetTexture(e.icon)
             row.bar:SetColorTexture(c[1], c[2], c[3], 1)
-            local dc = e.learned and (DIFF_COLORS[e.difficulty] or WHITE_RGB) or GRAY_RGB
+            local dc = e.learned and (not FP.Recipes:SkillUpsHidden(skill) and DIFF_COLORS[e.difficulty] or WHITE_RGB) or GRAY_RGB
             row.name:SetTextColor(dc[1], dc[2], dc[3])
             row.name:SetText(e.learned and e.name or (e.name .. " *"))
             row.mats:SetText(ChanceText(e, skill) .. FP.Cooldowns:RowText(e.id) .. (#ev.reagents > 0 and CraftableText(ev, bags, bank, alts) or ""))

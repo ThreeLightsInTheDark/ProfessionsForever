@@ -111,12 +111,19 @@ function UI:PickupProfession(p)
     if slot then C_SpellBook.PickupSpellBookItem(slot, Enum.SpellBookSpellBank.Player) end
 end
 
+-- While dead the game casts nothing, so a profession with a crafting window that isn't already open shows its saved
+-- recipes instead (AltProfs:ViewWhileDead).
+local function OpensSaved(skillLine)
+    return UnitIsDeadOrGhost("player") and not Loaded(skillLine) and UI:HasCraftingWindow({ skillLine = skillLine })
+end
+
 -- A left click casts the profession's spell, unless it isn't learned or is already open. Another character's
--- profession (p.alt, its key) casts nothing; the click opens its saved recipes.
+-- profession (p.alt, its key) casts nothing; the click opens its saved recipes, as your own does while you are dead.
 function UI:SetProfessionOpener(button, p)
     button.skillLine, button.profName, button.learnable, button.altKey = p.skillLine, p.name, p.learnable, p.alt
     if InCombatLockdown() then return end
-    local id = not p.alt and not p.learnable and not Loaded(p.skillLine) and self:ProfessionSpellID(p)
+    local id = not p.alt and not p.learnable and not Loaded(p.skillLine) and not OpensSaved(p.skillLine)
+        and self:ProfessionSpellID(p)
     local info = id and C_Spell.GetSpellInfo(id)
     button.castable = info ~= nil
     button:SetAttribute("macrotext", "")
@@ -137,6 +144,10 @@ function UI.OnProfessionOpenerClick(button, btn)
         return
     end
     UI.TabSound()
+    if OpensSaved(button.skillLine) then
+        if not FP.AltProfs:ViewWhileDead(button.skillLine) then FP:Print(FP.L["Could not open %s."]:format(button.profName)) end
+        return
+    end
     -- A cast opens the window's recipe page itself, through TRADE_SKILL_SHOW.
     if Loaded(button.skillLine) or (not button.castable and FP:OpenProfession(button.skillLine)) then
         if UI.page ~= "recipes" then UI:SetPage("recipes") end

@@ -9,10 +9,18 @@ local SORTS = {
     { "profit", "Profit", "Profit" }, { "sale", "Sale Price", "Sale Price" },
     { "chance", "Skill Up Chance", "Chance" }, { "difficulty", "Skill Up Difficulty", "Skill Up" },
 }
+-- The Filters menu (UI/Common/ListHeader.lua): a heading, then its choices, one of each group at a time.
 local FILTERS = {
-    { "showUnlearned", "Show Unlearned" }, { "unlearnedOnly", "Unlearned Only" }, { "hasMatsOnly", "Has Materials" },
-    { "skillUpsOnly", "Orange and Yellow Only" }, { "hideTrivial", "Hide Gray Recipes" }, { "favoritesOnly", "Favorites Only" },
-    { "hideCategories", "Do Not Show Category Headers" },
+    { header = "Materials" },
+    { "matsFilter", "Any", value = "any" }, { "matsFilter", "Ready to Craft", value = "ready" },
+    { "matsFilter", "Have Main Materials", value = "main" }, { "matsFilter", "Have Some Materials", value = "some" },
+    { header = "Recipes" },
+    { "knownFilter", "Learned", value = "learned" }, { "knownFilter", "Learned and Unlearned", value = "all" },
+    { "knownFilter", "Unlearned Only", value = "unlearned" },
+    { header = "Skill Up" },
+    { "skillFilter", "Any", value = "any" }, { "skillFilter", "Can Skill Up", value = "can" },
+    { "skillFilter", "Orange and Yellow Only", value = "high" },
+    { "favoritesOnly", "Favorites Only" },
 }
 
 -- The saved sort, except that the price sorts count as name without Auctionator.
@@ -87,15 +95,16 @@ function UI:CreateRecipePanel(f)
         sortShown = function(key) return not FP.Recipes.PRICE_SORTS[key] or FP.Prices:Available() end,
         descKey = "sortDesc",
         onSort = Relist,
-        categoryLabel = function()
-            if UI.categoryName == FP.Recipes.FAVORITES then return L["Favorites"] end
-            return UI.categoryName or L["All Categories"]
-        end,
+        categoryLabel = function() return UI.categoryName or L["All Categories"] end,
         categoryItems = function()
             local function Pick(name) UI.categoryName = name UI:Relist() end
+            -- The headers' switch comes first: a long category list scrolls, and the switch would be out of sight below it.
             local items = {
+                { text = L["Show Category Headers"], checked = not FP.db.hideCategories, onSelect = function()
+                    FP.db.hideCategories = not FP.db.hideCategories
+                    UI:Relist()
+                end },
                 { text = L["All Categories"], checked = UI.categoryName == nil, onSelect = function() Pick(nil) end },
-                { text = L["Favorites"], checked = UI.categoryName == FP.Recipes.FAVORITES, onSelect = function() Pick(FP.Recipes.FAVORITES) end },
             }
             for _, c in ipairs(FP.Recipes:CategoryNames()) do
                 items[#items + 1] = { text = c.name, indent = c.depth, checked = UI.categoryName == c.name,
