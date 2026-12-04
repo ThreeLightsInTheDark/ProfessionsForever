@@ -178,7 +178,7 @@ local ZONE_CHECKS = {
     { "zoneTrainers", "Recipes Taught by Trainers", "Lists the recipes a trainer in the zone teaches, once your skill is high enough to learn them." },
     { "zoneQuests", "Recipes from Quests", "Lists the recipes a quest given in the zone rewards, when you can take the quest and have not done it." },
     { "zoneHeld", "Recipes You Already Have", "Lists the recipes whose item is in your bags, your bank or your mailbox, waiting to be learned." },
-    { "zoneCreatureTips", "Drops on Creature Tooltips", "A creature's tooltip names the recipes you have not learned that it drops, as the Drops setting below lists them." },
+    { "zoneCreatureTips", "Drops on Creature Tooltips", "A creature's tooltip names the recipes you have not learned that it drops, as the Drops setting below lists them. Each with its chance." },
 }
 
 local function BuildZone(page)
@@ -195,7 +195,7 @@ local function BuildZone(page)
     end
     local scope = O.DropList(page, L["Drops"], function() return FP.ZoneRecipes:DropScopeLabel() end,
         function() return FP.ZoneRecipes:DropScopeItems() end)
-    UI:Tooltip(scope, L["Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon."])
+    UI:Tooltip(scope, L["Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon. The chances shown are 1.12's and may differ in Forever; a ? means none is known."])
 end
 
 local function ResetZone()

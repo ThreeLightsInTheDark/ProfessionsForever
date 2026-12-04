@@ -67,6 +67,26 @@ end
 -- slots in one go passes the same `used` table each time, since a slot only fills a moment after an item is put there.
 function Inv:FreeSlot(used) return FreeSlot(used or {}) end
 
+-- Whether `qty` of itemID fit in the carried bags as the game sees it when a craft starts: a free slot in a bag that
+-- takes the item, or that much room on its stacks. Slots the craft's own reagents would free don't count.
+function Inv:HasRoom(itemID, qty)
+    local family = C_Item.GetItemFamily(itemID) or 0
+    for _, bag in ipairs(self:CarriedBags()) do
+        local free, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
+        if free and free > 0 and (bagFamily == 0 or bit.band(bagFamily, family) ~= 0) then return true end
+    end
+    local max, room = C_Item.GetItemMaxStackSizeByID(itemID) or 1, 0
+    if max > 1 then
+        for _, bag in ipairs(self:CarriedBags()) do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info and info.itemID == itemID then room = room + max - info.stackCount end
+            end
+        end
+    end
+    return room >= qty
+end
+
 -- The carried stack of itemID picked up on the cursor: the game locks a stack's slot while it is held. Its
 -- GetContainerItemInfo (stackCount, isBound, ...), or nil when it isn't from the bags.
 function Inv:CursorStack(itemID)

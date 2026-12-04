@@ -6,13 +6,15 @@ local UI = FP.UI
 --   queue: the queue's entries; shop: the shopping list; plan: what alts can supply, or the planning mode;
 --   cooldowns: the tracked cooldowns; sends: what this character should mail other characters (Alts/Outgoing.lua),
 --   or the mailbox opening or closing; inventory: the bags or the bank, or the bank opening or closing;
---   items: an item's name or icon arrived from the server; prices: Auctionator's prices changed (Core/Prices.lua);
+--   gear: the gear in a mailbox, for Disenchanting Mode; items: an item's name or icon arrived from the server; prices: Auctionator's prices changed (Core/Prices.lua);
 --   camp: a camp item's shared cooldown started or ended (Core/Camp.lua);
 --   orders: Merchant's Favor, a writ delivered or what a crate pays (Core/Orders.lua); standing: reputation with
---   the camp's faction, a writ accepted, or the Performance Bonus talent, which only its window shows.
+--   the camp's faction, a writ accepted, or the Performance Bonus talent, which only its window shows;
+--   discovery: an item turned out not to be found by any player yet, or to be found now (FP.ItemHidden).
 local SHOWN_IN = {
     inventory = { "main", "queue", "shop", "transfer", "launcher", "camp", "orders", "guide", "tooltips", "auctionator" },
     items = { "main", "queue", "shop", "transfer", "camp", "orders", "guide", "tooltips", "auctionator" },
+    gear = { "disenchant", "footer" },
     camp = { "camp", "footer", "launcher" },
     orders = { "orders", "footer" },
     standing = { "orders" },
@@ -22,6 +24,7 @@ local SHOWN_IN = {
     cooldowns = { "cooldowns", "footer", "launcher" },
     sends = { "footer", "transfer", "launcher", "shop", "disenchant", "auctionator" }, -- Disenchanting Mode marks gear asked for
     prices = { "main", "queue", "shop", "disenchant", "orders", "route" }, -- the leveling route is chosen by price
+    discovery = { "main", "queue", "shop", "route" }, -- the route leaves out recipes for items nobody has found
 }
 
 -- Two sets taking turns, so a change made while redrawing is kept for the next frame.

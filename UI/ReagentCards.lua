@@ -61,6 +61,9 @@ end
 -- and the accent border on hover. The reagent cards and Disenchanting Mode's cards are built on it.
 function UI:CreateCard(parent, h)
     local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    -- A card, not a push button: under the game's art it is the inset box at any height. Left to its size, a card is
+    -- taken for a red button while it has none yet, or once a short panel squeezes it to a button's height.
+    row.libBoxed = true
     self:Skin(row, "button")
     row:SetHeight(h)
     row.stripe = row:CreateTexture(nil, "ARTWORK")

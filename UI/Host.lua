@@ -17,7 +17,7 @@ FP.LibHost = {
     options = function() return FP.db end,
     print = function(msg) FP:Print(msg) end,
     optionsTitle = "ProfessionsForever",
-    optionsWidth = 640,
+    optionsWidth = 654,
     resetAll = function() FP:ResetOptions() end,
     -- The main window (UI/UI.lua), for the options' scale slider, lock and window reset.
     applyWindow = function() FP.UI:SetScale(FP.UI.Opt("scale")) end,

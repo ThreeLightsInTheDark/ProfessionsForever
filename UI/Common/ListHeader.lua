@@ -53,6 +53,26 @@ local function SearchBox(parent, opts)
         if pick then Pick(pick) else s:ClearFocus() end
     end)
     UI:AddClearButton(eb, L["Clear Search"])
+    -- Under the game's art (the Forever skin) the box has the game's magnifying glass at its left, as its own
+    -- search boxes have (SearchBoxTemplate), and the text starts right of it.
+    local glass = eb:CreateTexture(nil, "OVERLAY")
+    glass:SetAtlas("common-search-magnifyingglass")
+    glass:SetSize(10, 10)
+    glass:SetPoint("LEFT", 1, -1)
+    glass:SetVertexColor(0.6, 0.6, 0.6)
+    local shifted = false
+    local function FitArt()
+        local art = UI:UsesGameArt()
+        glass:SetShown(art)
+        if art ~= shifted then
+            shifted = art
+            local left, right, top, bottom = eb:GetTextInsets()
+            eb:SetTextInsets(left + (art and 12 or -12), right, top, bottom)
+            eb.libPlaceholder()
+        end
+    end
+    UI:OnSkinChanged(FitArt)
+    FitArt()
     return eb
 end
 

@@ -506,10 +506,10 @@ function UI:RefreshFooter()
     if not self.CombatBlocked(f) and self:SyncDisenchantCell() then self:LayoutFooter() end
     if footer.disenchant:IsShown() then
         local to = footer.deRecipient
-        local bags, bank = 0, 0
+        local bags, bank, mail = 0, 0, 0
         for _, it in ipairs(FP.Disenchant:Scan()) do
             if not (to and it.bound) then
-                if it.inBank then bank = bank + 1 else bags = bags + 1 end
+                if it.inBank then bank = bank + 1 elseif it.inMail then mail = mail + 1 else bags = bags + 1 end
             end
         end
         if to then
@@ -519,6 +519,9 @@ function UI:RefreshFooter()
         else
             footer.disenchant.line:SetText(bags == 0 and L["Nothing to disenchant"] or L["%d to disenchant"]:format(bags))
         end
-        footer.disenchant.sub:SetText(bank > 0 and L["%d more in the bank"]:format(bank) or "")
+        local more = {}
+        if bank > 0 then more[#more + 1] = L["%d more in the bank"]:format(bank) end
+        if mail > 0 then more[#more + 1] = L["%d more in the mailbox"]:format(mail) end
+        footer.disenchant.sub:SetText(table.concat(more, ", "))
     end
 end

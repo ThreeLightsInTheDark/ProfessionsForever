@@ -67,6 +67,8 @@ function Shop:Update()
     if not listShown then return end
     self:LayoutColumns(f, FP.Planner:Applies())
     if f.track then f.track:SetChecked(FP.db.trackShopping) end
+    f.ownOnly:SetShown(FP.db.shoppingScope == "account")
+    f.ownOnly:SetChecked(self:OwnOnly())
     local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
     FauxScrollFrame_Update(f.scroll, #data, shown, ROW_H)
     f.scroll.barSetRange(math.max(0, #data - shown) * ROW_H)
@@ -157,6 +159,15 @@ function Shop:FillRowTooltip(row, tip)
     for _, key in ipairs(Tips:Order()) do
         if blocks[key] then blocks[key]() end
     end
+    -- Who added it by hand, on the shared list.
+    if not pv then
+        local by, keys = self:AddedBy(id), {}
+        for key in pairs(by) do keys[#keys + 1] = key end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            tip:AddDoubleLine(L["Added by %s"]:format(FP.Alts:CharacterName(key)), by[key], 0.8, 0.8, 0.8, 1, 1, 1)
+        end
+    end
     local vendor
     if db.tipVendor then
         if pv then vendor = pv.vendor
@@ -193,8 +204,12 @@ end
 local function BuildTracking(f)
     local UI = FP.UI
     local track = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    FP.UI:EUIWidget(track, "check")
     track:SetSize(24, 24)
-    track:SetPoint("RIGHT", f, "TOPRIGHT", -198, -UI.TITLE_H / 2)
+    -- Level with the title, whose height in the title bar the skin sets (the game's art has a lower bar).
+    local function Place() track:SetPoint("RIGHT", f, "TOPRIGHT", -198, UI:UsesGameArt() and -11 or -UI.TITLE_H / 2) end
+    Place()
+    UI:OnSkinChanged(Place)
     track:SetChecked(FP.db.trackShopping)
     track:SetScript("OnClick", function(s)
         FP.db.trackShopping = s:GetChecked() and true or false
@@ -364,6 +379,13 @@ local function BuildButtons(f)
     UI:Tooltip(f.reset, function(tip)
         tip:AddLine(L["Reset to Queue"], 1, 1, 1)
         tip:AddLine(L["Undoes your changes to the items the queues need, including ones you removed. Anything you added yourself stays on the list."], 0.8, 0.8, 0.8, true)
+    end, "ANCHOR_TOP")
+    -- Only with the shared list: a character's own list is this character's already.
+    f.ownOnly = UI:Check(f, L["This Character Only"], function(on) Shop:SetOwnOnly(on) end)
+    f.ownOnly:SetPoint("LEFT", f.reset, "RIGHT", 8, 0)
+    UI:Tooltip(f.ownOnly, function(tip)
+        tip:AddLine(L["This Character Only"], 1, 1, 1)
+        tip:AddLine(L["Lists only what this character's crafting queue needs and what it added by hand, leaving out your other characters' needs. The tracker, the vendor's Buy List button, Export and the Auctionator list follow. Kept per character."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_TOP")
     UI:AddWindowButtons(f, 80) -- between the item search and Reset to Queue
 end

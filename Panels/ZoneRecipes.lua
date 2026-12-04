@@ -4,14 +4,26 @@ local UI = FP.UI
 
 -- The popup for the recipes offered in the zone just entered (Core/ZoneRecipes.lua): a header per profession, under
 -- it a row per source, the nearest first (who sells or teaches, the quest that rewards, what drops), with how far
--- that is and an arrow that points the way, and under each source a row per recipe it offers. A click on a recipe
+-- that is and an arrow that points the way, and under each source a row per recipe it offers, a dropped one with
+-- its chance on a line of its own below the name. A click on a recipe
 -- opens it, a right-click on a recipe or its source sets a waypoint. It reopens where it was dragged to. Pinned, it stays open (Escape does not close it) and
 -- follows you from zone to zone.
 
 local W, PAD, TOP, BOTTOM = 380, 14, 40, 46
+
+-- Where the list starts below the window's top: under the game's art (the Forever skin) the frame's title bar is
+-- lower than the library's title strip, so the list starts higher.
+local function ListTop() return UI:UsesGameArt() and 30 or TOP end
+-- The room the rows leave at their right for the scroll bar: the game's bar (the Forever skin) is wider, and shows
+-- even when the list fits, so its room is kept then too; the window is wider by that much, so the rows are not.
+local function ListGutter() return UI:UsesGameArt() and 18 or UI.BAR_GUTTER end
+local function Width() return UI:UsesGameArt() and W + ListGutter() or W end
 local HEAD_H, SOURCE_H, ROW_H, MAX_LIST = 24, 24, 18, 306 -- the list scrolls past that height
 local ICON, INDENT = 20, 26 -- a profession's name stands after its icon
 local SOURCE_INDENT, RECIPE_INDENT = 4, 16
+local CHANCE_H, CHANCE_INDENT = 14, 26 -- a dropped recipe's "Drop Chance" line, under its name and a step further in
+
+local function Dropped(e) return e.kind == "D" or e.kind == "O" end
 local skillW -- the width of the widest "Requires skill N", measured with the first row
 
 local NAME = "ProfessionsForeverZoneRecipes"
@@ -67,7 +79,7 @@ end
 
 local function Create()
     local f = CreateFrame("Frame", NAME, UIParent, "BackdropTemplate")
-    f:SetWidth(W)
+    f:SetWidth(Width())
     f:SetFrameStrata("HIGH")
     f:SetMovable(true)
     f:SetClampedToScreen(true)
@@ -89,6 +101,7 @@ local function Create()
         FP.ZoneRecipes:PinChanged()
     end)
     f.pin:SetPoint("TOPRIGHT", -PAD + 4, -8)
+    UI:WindowChrome(f, f.title, nil, { f.pin }) -- under the game's art the pin takes the frame's corner
     f.pin.icon = f.pin:CreateTexture(nil, "ARTWORK")
     f.pin.icon:SetAllPoints()
     UI:Tooltip(f.pin, function(tip)
@@ -108,8 +121,14 @@ local function Create()
     local scroll = CreateFrame("ScrollFrame", "ProfessionsForeverZoneRecipesScroll", f, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", PAD, -TOP)
     scroll:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
+    -- Under the game's art the list sits in a box, so rows scrolled out of it end at an edge, with the scroll bar
+    -- inside the box's right side.
+    local box = UI:TabBox(f)
+    box:SetPoint("TOPLEFT", scroll, "TOPLEFT", -5, 4)
+    box:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 5, -4)
+    f.libBarInset = PAD - 5 + 6 -- clear of the box's right edge
     f.list = CreateFrame("Frame", nil, scroll)
-    f.list:SetSize(W - 2 * PAD - UI.BAR_GUTTER, 1)
+    f.list:SetSize(Width() - 2 * PAD - ListGutter(), 1)
     scroll:SetScrollChild(f.list)
     UI:AttachScrollbar(scroll, scroll.ScrollBar or _G["ProfessionsForeverZoneRecipesScrollScrollBar"], f,
         { top = TOP, bottom = BOTTOM }, f.list)
@@ -122,9 +141,10 @@ local function Create()
     f.drops = UI:Dropdown(f, 124, 24, function() return FP.ZoneRecipes:DropScopeLabel() end,
         function() return FP.ZoneRecipes:DropScopeItems() end)
     f.drops:SetPoint("BOTTOMLEFT", PAD, 12)
-    UI:Tooltip(f.drops, L["Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon."], "ANCHOR_TOP")
+    UI:Tooltip(f.drops, L["Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon. The chances shown are 1.12's and may differ in Forever; a ? means none is known."], "ANCHOR_TOP")
     -- The recipes ignored in the zone, listed again so they can be turned back on (as on the Cooldowns window).
     f.showIgnored = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    UI:EUIWidget(f.showIgnored, "check")
     f.showIgnored:SetSize(24, 24)
     f.showIgnored:SetScript("OnClick", function(s)
         FP.db.zoneShowIgnored = s:GetChecked() and true or false
@@ -176,7 +196,10 @@ local function RowTooltip(tip, row)
     local shown = e.kind ~= "T" and e.item or FP.RecipeOutputs[e.recipe]
     if shown then tip:SetItemByID(shown) else tip:SetSpellByID(e.recipe) end
     tip:AddLine(" ")
-    UI.AddSourceLines(e.recipe, true, tip) -- as a learned one: its Ctrl-click waypoint hint is the recipe list's
+    UI.AddSourceLines(e.recipe, true, tip) -- as a learned one: its right-click waypoint hint is the recipe list's
+    if Dropped(e) then -- the row's second line again
+        tip:AddLine(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]), 0.7, 0.7, 0.7)
+    end
     if e.held then tip:AddLine(L[e.held], 0.1, 1, 0.1) end
     if e.ignored then tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6) end
     local hints = { { L["Click: Open"], L["Click: open this recipe"] } }
@@ -232,7 +255,11 @@ local function Row(f, i)
         end
     end
     row.skill:SetWidth(skillW)
-    row.skill:SetPoint("RIGHT", -RECIPE_INDENT, 0)
+    -- On the row's first line: a dropped recipe's row is taller, by the line its chance stands on.
+    row.skill:SetPoint("RIGHT", row, "TOPRIGHT", -RECIPE_INDENT, -ROW_H / 2)
+    row.chance = UI:Text(row, -1, "LEFT")
+    row.chance:SetTextColor(0.7, 0.7, 0.7)
+    row.chance:SetPoint("LEFT", row, "TOPLEFT", CHANCE_INDENT, -ROW_H - CHANCE_H / 2 + 2)
     row.dist = UI:Text(row, -1, "RIGHT")
     row.dist:SetPoint("RIGHT", -4 - ARROW_COL, 0)
     row.dist:SetTextColor(0.7, 0.7, 0.7)
@@ -271,9 +298,11 @@ function UI:ShowZoneRecipes(zone, found)
     local height, profession, group = 0, nil, nil
     for _, e in ipairs(found) do
         height = height + (e.profession ~= profession and HEAD_H or 0) + ((e.profession ~= profession or e.group ~= group) and SOURCE_H or 0) + ROW_H
+            + (Dropped(e) and CHANCE_H or 0)
         profession, group = e.profession, e.group
     end
-    f.list:SetWidth(W - 2 * PAD - (height > MAX_LIST and UI.BAR_GUTTER or 0))
+    f:SetWidth(Width()) -- the skin may have changed since the window was made
+    f.list:SetWidth(Width() - 2 * PAD - ((height > MAX_LIST or UI:UsesGameArt()) and ListGutter() or 0))
     local n, y = 0, 0
     profession, group = nil, nil
     local function Place(h)
@@ -298,6 +327,7 @@ function UI:ShowZoneRecipes(zone, found)
             head.dist:Hide()
             head.arrow:Hide()
             head.skill:Hide()
+            head.chance:Hide()
             head.name:ClearAllPoints()
             head.name:SetPoint("LEFT", INDENT, 0)
             head.name:SetTextColor(1, 0.82, 0)
@@ -313,18 +343,26 @@ function UI:ShowZoneRecipes(zone, found)
             source:EnableMouse(true)
             source.icon:Hide()
             source.skill:Hide()
+            source.chance:Hide()
             source.dist:Show()
             source.name:ClearAllPoints()
             source.name:SetPoint("LEFT", SOURCE_INDENT, 0)
             source.name:SetTextColor(0.7, 0.7, 0.7)
             source.name:SetText(SourceText(e))
         end
-        local row = Place(ROW_H)
+        -- What drops or is found in something says how likely that is on a second line: "Drop Chance: ~0.5%", or
+        -- "Drop Chance: Unknown" where no source says.
+        local dropped = Dropped(e)
+        local row = Place(ROW_H + (dropped and CHANCE_H or 0))
         row.icon:Hide()
         row.dist:Hide()
         row.arrow:Hide()
         row.name:ClearAllPoints()
-        row.name:SetPoint("LEFT", RECIPE_INDENT, 0)
+        row.name:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
+        row.chance:SetShown(dropped)
+        if dropped then
+            row.chance:SetText(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]))
+        end
         if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
         row.entry, row.isSource = e, false
         row:EnableMouse(true)
@@ -349,7 +387,11 @@ function UI:ShowZoneRecipes(zone, found)
     -- A list that fits must be strictly shorter than the window's room for it, or rounding leaves a sliver to
     -- scroll and the bar stays.
     f.list:SetHeight(y > MAX_LIST and y or 1)
-    f:SetHeight(TOP + math.max(math.min(y, MAX_LIST), SOURCE_H) + BOTTOM)
+    local top = ListTop()
+    f.scroll:SetPoint("TOPLEFT", PAD, -top)
+    f.scroll.barSetTop(top)
+    f.empty:SetPoint("TOPLEFT", PAD, -top - 8)
+    f:SetHeight(top + math.max(math.min(y, MAX_LIST), SOURCE_H) + BOTTOM)
     if not sameZone then f.scroll.barScrollTo(0) end
     f:Show()
     Aim(f, true)

@@ -20,14 +20,18 @@ end
 -- An item's name, or "item:<id>" until the game has loaded it (GET_ITEM_INFO_RECEIVED then triggers a refresh).
 -- GET_ITEM_INFO_RECEIVED can come before GetItemNameByID has the name, and asking again for an item the client thinks
 -- it already has sends no second event, so a window could keep "item:<id>" until reopened. So the item's own load
--- callback redraws as well, once per item while it is waited for.
+-- callback redraws as well, once per item while it is waited for. The callback also runs for an item the server
+-- doesn't have (seen 2026-12-04: what recipes left over from another game version make), so it only redraws when the
+-- name has come; such an item stays waited for and is not asked for again.
 local waiting = {}
 function FP.ItemName(itemID)
+    if FP.ItemHidden(itemID) then return L["Not Discovered Yet"] end
     local name = C_Item.GetItemNameByID(itemID) or C_Item.GetItemInfo(itemID)
     if name then return name end
     if not waiting[itemID] then
         waiting[itemID] = true
         Item:CreateFromItemID(itemID):ContinueOnItemLoad(function()
+            if not C_Item.GetItemNameByID(itemID) then return end
             waiting[itemID] = nil
             FP:Changed("items")
         end)
@@ -45,6 +49,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         if not h.unit or h.unit == ... then xpcall(h.fn, geterrorhandler(), FP, ...) end
     end
 end)
+
+--@debug@
+FP.debugHandlers = handlers -- for /pf debug mem (Core/Debug.lua), which measures what each handler allocates
+--@end-debug@
 
 -- Any file may add a handler for an event; they are called as fn(FP, ...) in the order they registered, which is
 -- the .toc's load order, so a later file can rely on what an earlier one's handler set. `unit` (optional) limits a
@@ -71,7 +79,7 @@ end
 FP.filterDefaults = { matsFilter = "any", knownFilter = "learned", skillFilter = "any", favoritesOnly = false }
 -- Disenchanting Mode's Filters menu (UI/DisenchantMode.lua): other characters' gear, bank items, each quality, equipment
 -- set pieces, and only items worth more disenchanted. Its reset button puts these back.
-FP.deFilterDefaults = { deShowOthers = true, deShowBank = true, deShowUncommon = true, deShowRare = true, deShowEpic = true,
+FP.deFilterDefaults = { deShowOthers = true, deShowBank = true, deShowMail = true, deShowUncommon = true, deShowRare = true, deShowEpic = true,
     deHideSets = false, deWorthOnly = false }
 
 local defaults = {
@@ -98,7 +106,8 @@ local defaults = {
     trainerRecipes = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers seen teaching it
     trainerLearn = {}, -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it: the trainer's own price, with { ..., what you were charged, your standing } after it when you had a reputation discount
     trainerNot = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers the data names for it whose full list lacked it
-    trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen) } for trainers you've opened
+    hiddenItems = {}, -- [item ID] = true for items the server has no item for: not found by any player yet (FP.ItemHidden)
+    trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen), topRank, topKnown (Waypoints/WaypointTrainers.lua) } for trainers you've opened
     bankers = {}, -- same shape, for bankers whose window you've opened
     vendors = {}, -- same shape plus items = ",itemID,itemID," (their stock, recipe items included), full / partial (seen unfiltered / only filtered) and absent (WaypointVendors.lua), for merchants you've opened
     minimap = { hide = false, angle = 215 },
@@ -222,6 +231,7 @@ local defaults = {
     shopping = {}, -- the shared list from before it was per faction, moved into shoppingFaction at login (Core/Shopping.lua)
     neutralPrices = {}, -- home and neutral auction prices kept apart (Core/NeutralPrices.lua)
     shoppingFaction = {}, -- the shared shopping list, one per faction: [faction] = { [itemID] = needed }
+    shoppingOwners = {}, -- who added what to it by hand: [faction] = { [itemID] = { [character key] = quantity } }
 }
 FP.defaults = defaults
 
@@ -231,7 +241,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { trainerRecipes = true, trainerLearn = true, trainerNot = true, trainers = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { trainerRecipes = true, trainerLearn = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -315,6 +325,7 @@ end)
 FP:RegisterEvent("PLAYER_LOGIN", function(self)
     self.Outgoing:MoveOldTransfers()
     self.Waypoint:MoveOldRecordings()
+    self.Waypoint:DropRankLists()
     self.Shop:MoveOldQueueShare()
     self.Shop:MoveToAccountList() -- after it: that one works on the list as it was
     self.Alts:Init()
@@ -403,7 +414,74 @@ end)
 FP:RegisterEvent("PLAYERBANKSLOTS_CHANGED", function(self)
     if self.Inv.bankOpen then self.Inv:ScanBank() self:Changed("inventory") end
 end)
-FP:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(self) self:Changed("items") end)
+-- An item's name or icon arrived from the server: the windows showing items redraw. Once per item, and not for an
+-- item the server doesn't have: a redraw asks again for every item still missing and the server answers again, so
+-- redrawing on each answer (here or in FP.ItemName's callback) kept the main window redrawing every second for as
+-- long as it was open (60 MB a minute, measured 2026-12-04).
+local arrived = {}
+FP:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(self, itemID, success)
+    self:ItemAnswered(itemID, success)
+    if success == false or arrived[itemID] then return end
+    arrived[itemID] = true
+    self:Changed("items")
+end)
+
+---------------------------------------------------------------------------
+-- Items nobody has found yet. Forever hides an item until a player has found it: the server answers that there is
+-- no such item, and the game's own profession window shows "Retrieving item information" for it for good (the
+-- owner, 2026-12-04; 256 of the recipes' items then). Such an item is remembered in FP.db.hiddenItems and shown as
+-- "Not Discovered Yet"; the recipe that makes it stays listed, without sources or a waypoint, and out of the Skill Up
+-- Route and Recipe Scout. Every login asks again, so an item found since comes back on its own.
+---------------------------------------------------------------------------
+function FP.ItemHidden(itemID)
+    return FP.db.hiddenItems[itemID] or false
+end
+
+-- Whether what the recipe makes is such an item.
+function FP.RecipeHidden(recipeID)
+    local made = FP.RecipeOutputs[recipeID]
+    return made ~= nil and FP.ItemHidden(made)
+end
+
+-- Whether only the other faction's races can learn the recipe (FP.RecipeFaction, from the game's race mask): the
+-- Faction Banner is two recipes of one name, and the game lists both to every tailor. Such a recipe is left out of
+-- the recipe lists, Recipe Search, the Skill Up Route and Recipe Scout. `flipped`: asked for a character of the
+-- other faction than the one logged in.
+local SIDES = { Alliance = "A", Horde = "H" }
+function FP.RecipeOtherFaction(recipeID, flipped)
+    local side = FP.RecipeFaction[recipeID]
+    if not side then return false end
+    return (side == SIDES[UnitFactionGroup("player")]) == (flipped or false)
+end
+
+-- The answers come in bursts: the windows and the route follow once they have settled.
+local DISCOVERY_SETTLE = 2
+local discoveryToken
+function FP:ItemAnswered(itemID, success)
+    if success == nil then return end
+    local hidden = self.db.hiddenItems
+    local now = not success or nil
+    if hidden[itemID] == now then return end
+    hidden[itemID] = now
+    local token = {}
+    discoveryToken = token
+    C_Timer.After(DISCOVERY_SETTLE, function()
+        if discoveryToken ~= token then return end
+        self:Changed("discovery")
+        self.ZoneRecipes:Refresh()
+    end)
+end
+
+-- Asks the server for what every recipe makes, where the client has not loaded it: the ones it has no item for
+-- answer no (GET_ITEM_INFO_RECEIVED), and the ones remembered as hidden answer yes once they are found.
+local PROBE_DELAY = 5
+FP:RegisterEvent("PLAYER_LOGIN", function()
+    C_Timer.After(PROBE_DELAY, function()
+        for _, itemID in pairs(FP.RecipeOutputs) do
+            if not C_Item.GetItemNameByID(itemID) then C_Item.GetItemInfo(itemID) end
+        end
+    end)
+end)
 FP:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", Refresh) -- worn tools count toward a recipe's requirements
 
 -- Crafting and combat

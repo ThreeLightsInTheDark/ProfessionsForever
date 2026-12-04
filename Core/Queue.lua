@@ -34,8 +34,10 @@ end
 -- The skill ups `key`'s queue (the current character's without it) should give, crafted top to bottom as the runner
 -- does, with skill rising as it goes: each craft adds its chance, the expected gain, up to the rank's cap.
 -- Returns [entry] = { skill (when its turn comes), gain, chance, difficulty } for the learned entries with
--- thresholds in the data, and per profession, in the order first queued, { name, from, to }. A profession whose
--- skill ups are hidden (R:SkillUpsHidden) has neither.
+-- thresholds in the data, and per profession, in the order first queued, { name, from, to, cap (the rank's),
+-- route (true when one of its entries is a Skill Up Route step) }, with .unlearned, how many entries were left out
+-- as not learned. A Skill Up Route step counts no further than the skill it stops at (q.untilSkill). A profession
+-- whose skill ups are hidden (R:SkillUpsHidden) has neither.
 function Queue:SkillPlan(key)
     local R = FP.Recipes
     local profs = {}
@@ -49,14 +51,24 @@ function Queue:SkillPlan(key)
             profs[p.skillLine] = { name = p.name, rank = p.rank or 0, cap = p.maxRank or 0, bonus = bonus }
         end
     end
-    local rows, totals, skill = {}, {}, {}
+    local rows, totals, skill, byLine = {}, { unlearned = 0 }, {}, {}
     for _, q in ipairs(self:Data(key)) do
         local p = profs[q.skillLine]
         local start = p and not R:SkillUpsHidden(p.rank) and (skill[q.skillLine] or p.rank)
-        local chance = start and self:IsLearned(q, key) and R:SkillUpChance(q.id, start, p.bonus)
+        local learned = start and self:IsLearned(q, key)
+        if start and not learned then totals.unlearned = totals.unlearned + 1 end
+        local chance = learned and R:SkillUpChance(q.id, start, p.bonus)
         if chance then
-            if not skill[q.skillLine] then totals[#totals + 1] = { skillLine = q.skillLine, name = p.name, from = p.rank } end
-            local s = R:SkillAfter(q.id, start, q.qty, p.cap, p.bonus)
+            if not skill[q.skillLine] then
+                byLine[q.skillLine] = { skillLine = q.skillLine, name = p.name, from = p.rank, cap = p.cap }
+                totals[#totals + 1] = byLine[q.skillLine]
+            end
+            local limit = p.cap
+            if q.untilSkill then
+                byLine[q.skillLine].route = true
+                if limit == 0 or q.untilSkill < limit then limit = q.untilSkill end
+            end
+            local s = R:SkillAfter(q.id, start, q.qty, limit, p.bonus)
             skill[q.skillLine] = s
             rows[q] = { skill = start, gain = s - start, chance = chance, difficulty = R:DifficultyAt(q.id, start) }
         end
@@ -455,15 +467,27 @@ function Queue:TrueShortages()
     return out
 end
 
+-- What crafts counted off but not in the bags yet (Queue.incoming, Core/QueueRunner.lua) will add, split in two: what
+-- a queued entry still makes, added where that entry stands, and what no entry makes any more (the last craft of an
+-- entry, which took the entry off the queue), counted as in the bags already.
+local function Incoming(self)
+    local atEntry, inBags = {}, {}
+    for itemID, n in pairs(self.incoming or {}) do inBags[itemID] = n end
+    for _, q in ipairs(self:Data()) do
+        local id = q.output and q.output.itemID
+        if id and inBags[id] then atEntry[id], inBags[id] = inBags[id], nil end
+    end
+    return atEntry, inBags
+end
+
 -- Per queue entry, the reagents it cannot get: entries are served in queue order from what the plan supplies
 -- (bags, bank, mailbox, and alts when they count). Entries with nothing missing are absent.
 function Queue:EntryShortages()
     local byItem = self:TransferNeeds().byItem
     local supply, out = {}, {}
-    -- A craft just counted off whose output hasn't reached the bags yet (Queue.incoming, Core/QueueRunner.lua) is
-    -- added once to what its entry makes, so the entries using it don't flash up as short in between.
-    local incoming = {}
-    for itemID, n in pairs(self.incoming or {}) do incoming[itemID] = n end
+    -- A craft just counted off whose output hasn't reached the bags yet is added once (Incoming), so the entries
+    -- using it don't flash up as short in between.
+    local incoming, landed = Incoming(self)
     local function Left(itemID)
         if supply[itemID] then return supply[itemID] end
         local it = byItem[itemID]
@@ -471,9 +495,11 @@ function Queue:EntryShortages()
         -- there to use.
         if not it then
             local _, _, total, mail = FP.Inv:Owned(itemID)
-            return total + mail
+            return total + mail + (landed[itemID] or 0)
         end
-        return it.need - it.shortage
+        -- The plan supplies what is still to acquire after what the queue makes, but an entry before the one making
+        -- it can't wait for that: what this character holds is there to use either way.
+        return math.max(it.need - it.shortage, it.have)
     end
     for _, q in ipairs(self:Data()) do
         for _, r in ipairs(q.reagents) do
@@ -497,14 +523,18 @@ function Queue:EntryShortages()
 end
 
 -- Per queue entry, the reagents that have to be fetched first: entries are served in queue order from the bags (plus
--- what earlier entries make), then the bank, then the mailbox. Returns two maps, what to take from the bank and what
--- to collect from the mailbox; entries with nothing to fetch are absent from both.
+-- what earlier entries make), then the bank, then the mailbox. Returns three maps, what to take from the bank, what
+-- to collect from the mailbox, and what this character doesn't hold at all (another character may send it, or it is
+-- missing: Queue:EntryShortages says which); entries with nothing to fetch are absent from all three.
 function Queue:EntryFetch()
-    local bags, bank, mail, fromBank, fromMail = {}, {}, {}, {}, {}
+    local bags, bank, mail, fromBank, fromMail, notHeld = {}, {}, {}, {}, {}, {}
+    -- A craft counted off whose output hasn't reached the bags yet counts once (Incoming), as in
+    -- Queue:EntryShortages, so the entries using it don't flash up as needing a fetch in between.
+    local incoming, landed = Incoming(self)
     local function Counts(itemID)
         if bags[itemID] then return end
         local inBags, inBank, _, inMail = FP.Inv:Owned(itemID)
-        bags[itemID], bank[itemID], mail[itemID] = inBags, inBank, inMail
+        bags[itemID], bank[itemID], mail[itemID] = inBags + (landed[itemID] or 0), inBank, inMail
     end
     local function Take(stock, itemID, want, out, q)
         local n = math.min(stock[itemID], want)
@@ -520,14 +550,20 @@ function Queue:EntryFetch()
             Counts(r.itemID)
             local left = Take(bags, r.itemID, r.qty * q.qty)
             left = Take(bank, r.itemID, left, fromBank, q)
-            Take(mail, r.itemID, left, fromMail, q)
+            left = Take(mail, r.itemID, left, fromMail, q)
+            if left > 0 then
+                notHeld[q] = notHeld[q] or {}
+                notHeld[q][#notHeld[q] + 1] = { itemID = r.itemID, qty = left }
+            end
         end
         if q.output then
             Counts(q.output.itemID)
-            bags[q.output.itemID] = bags[q.output.itemID] + q.qty * q.output.qty
+            local id = q.output.itemID
+            bags[id] = bags[id] + q.qty * q.output.qty + (incoming[id] or 0)
+            incoming[id] = nil
         end
     end
-    return fromBank, fromMail
+    return fromBank, fromMail, notHeld
 end
 
 -- Recipes queued, total crafts, and how many reagents are still short.

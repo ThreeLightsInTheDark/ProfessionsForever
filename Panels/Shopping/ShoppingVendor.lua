@@ -69,15 +69,38 @@ local function FillTooltip(tip)
     if total > 0 then tip:AddLine(FP.Prices:Format(total), 1, 0.82, 0) end
 end
 
+-- Beside the class filter where Blizzard puts it. EllesmereUI moves the filter onto its search row, next to the
+-- search box, so the button then sits under the window, level with the tabs.
+local function Place()
+    local filter = MerchantFrame.FilterDropdown
+    local _, anchor = filter:GetPoint(1)
+    local moved = anchor ~= MerchantFrame
+    if button.moved == moved then return end
+    button.moved = moved
+    button:ClearAllPoints()
+    if moved then
+        button:SetPoint("TOPRIGHT", MerchantFrame, "BOTTOMRIGHT", 0, -4)
+        -- Painted as EllesmereUI's own buttons are, whichever skin our windows use: it is on EllesmereUI's window.
+        local S = FP.UI.eui
+        if S and S.IsEnabled() and not button.painted then
+            button.painted = true
+            S.Button(button)
+            S.StateButtonLabel(button)
+        end
+    else
+        button:SetPoint("RIGHT", filter, "LEFT", -4, 0)
+    end
+end
+
 local function Create()
     button = CreateFrame("Button", "ProfessionsForeverBuyButton", MerchantFrame, "UIPanelButtonTemplate")
     button:SetSize(BUTTON_W, BUTTON_H)
-    button:SetPoint("RIGHT", MerchantFrame.FilterDropdown, "LEFT", -4, 0)
     button:SetText(L["Buy List"])
     button:SetScript("OnClick", OnClick)
     FP.UI:Tooltip(button, FillTooltip)
     -- The buyback tab hides the list's items.
     hooksecurefunc("MerchantFrame_Update", function()
+        Place()
         if button.hasOrders then button:SetShown(MerchantFrame.selectedTab == 1) end
     end)
 end
@@ -88,6 +111,7 @@ function Shop:UpdateVendorButton()
         if not MerchantFrame.FilterDropdown then return end
         Create()
     end
+    Place()
     button.hasOrders = #self:VendorOrders() > 0
     button:SetShown(button.hasOrders and MerchantFrame.selectedTab == 1)
 end

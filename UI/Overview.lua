@@ -5,7 +5,6 @@ local UI = FP.UI
 -- The window's pages (Overview or recipes) and the Overview itself: a card per profession, for this character or
 -- another one.
 
-local WHITE = UI.WHITE
 local CARD_H, GAP = 136, 12
 local PAD = 14 -- panel padding on the sides and below the cards
 local TOP = 64 -- space above the cards (title, hint)
@@ -99,6 +98,11 @@ local function MakeCard(o, tall)
     card.text:SetText("")
 
     card.icon = card:CreateTexture(nil, "ARTWORK")
+    -- The game's own card for the profession, under the Forever skin (CardArt).
+    card.backdrop = card:CreateTexture(nil, "BACKGROUND")
+    card.backdrop:SetAllPoints()
+    card.backdrop:Hide()
+    card.tall = tall
     card.name = UI:Text(card, 3, tall and "CENTER" or "LEFT")
     card.name:SetWordWrap(false)
     card.tier = UI:Text(card, -1, tall and "CENTER" or "LEFT")
@@ -147,7 +151,7 @@ local function MakeCard(o, tall)
     card.bar:SetPoint("BOTTOMLEFT", 10, 10)
     card.bar:SetPoint("BOTTOMRIGHT", -10, 10)
     card.bar:SetHeight(14)
-    card.bar:SetStatusBarTexture(WHITE)
+    UI:SkinBar(card.bar) -- flat, or EllesmereUI's bar texture under its skin
     card.bar.bg = card.bar:CreateTexture(nil, "BACKGROUND")
     card.bar.bg:SetAllPoints()
     card.bar.bg:SetColorTexture(0, 0, 0, 0.55)
@@ -293,8 +297,29 @@ function UI:CreateOverview()
     o:Hide()
 end
 
+-- Under the Forever skin a card is the one the game's own professions window shows for the profession, with its
+-- illustration: "Profession-overview-Card-Mining" for a primary profession, "Profession-overview-card-generic-cooking"
+-- for a secondary one (Blizzard_ProfessionsBook, Camelot). Without that art, or under another skin, the skin's box.
+local function CardArt(card, skillLine)
+    local name = UI:UsesGameArt() and UI.ProfessionArtName(skillLine) or nil
+    local atlas = name and (card.tall and "Profession-overview-card-generic-" .. name:lower() or "Profession-overview-Card-" .. name)
+    local on = atlas ~= nil and C_Texture.GetAtlasInfo(atlas) ~= nil
+    if on then card.backdrop:SetAtlas(atlas) end
+    card.backdrop:SetShown(on)
+    -- The game's card has a border of its own inside its edge; the bar and its frame sit clear of it.
+    local side, bottom = on and 20 or 10, on and 18 or 10
+    card.bar:SetPoint("BOTTOMLEFT", side, bottom)
+    card.bar:SetPoint("BOTTOMRIGHT", -side, bottom)
+    card.inset = on and -16 or -8
+    if card.libBare ~= on then
+        card.libBare = on
+        UI:Reskin(card)
+    end
+end
+
 local function FillCard(card, p, accent, nav)
     UI:SetProfessionOpener(card, p)
+    CardArt(card, p.skillLine)
     card.rank, card.maxRank, card.prof = p.rank, p.maxRank, p
     card.icon:SetTexture(p.icon)
     card.icon:SetDesaturated(p.learnable == true)
@@ -345,7 +370,7 @@ end
 local function UpdateSpellButtons(card, p)
     if InCombatLockdown() then return end
     local last = UI:SyncExtraSpellButtons(card, card, not p.alt and p.skillLine or nil, 24, function(b)
-        b:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -8)
+        b:SetPoint("TOPRIGHT", card, "TOPRIGHT", card.inset or -8, card.inset or -8)
     end)
     last = UI:SyncDisenchantCardButton(card, p, last) or last
     -- Only the wide primary cards put the label beside the buttons; the tall ones keep it below the tier.
@@ -367,6 +392,13 @@ function UI:RefreshOverview()
     local f = self.frame
     local o = f and f.overview
     if not (o and o:IsShown()) then return end
+    -- Under the game's art the window's tabs stand on a box around the whole page (UI:TabBox, the tab bar), so the
+    -- Overview draws none of its own: one box, not a box in a box.
+    local art = UI:UsesGameArt()
+    if (o.libBare or false) ~= art then
+        o.libBare = art
+        UI:Reskin(o)
+    end
 
     local nav = FP.Waypoint:NavAvailable()
     local primary, secondary, choices = wipe(o.primary), wipe(o.secondary), wipe(o.trainerChoices)

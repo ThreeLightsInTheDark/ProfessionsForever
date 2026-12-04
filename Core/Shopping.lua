@@ -14,10 +14,54 @@ FP.Shop = Shop
 
 -- Your part: [itemID] = quantity (negative = lowered below the queues' part). The shared list ("Account-Wide" in the
 -- options) is one per faction, FP.db.shoppingFaction[faction]: what one faction buys can't be mailed to the other.
+--
+-- On the shared list, what a character adds by hand is kept apart under that character (Owners), so the list can show
+-- This Character Only: its own queue's needs and what it added. A quantity lowered in that view is kept under the
+-- character too, as a negative amount, never below minus its own queue's need: it lowers that character's need and
+-- nobody else's. Data() then holds only what was lowered with every character listed, and what was added before
+-- 0.11.0, which has no owner and shows for every character.
+local NONE = {}
+
 local function FactionList()
     local lists, faction = FP.db.shoppingFaction, UnitFactionGroup("player") or "Neutral"
     lists[faction] = lists[faction] or {}
     return lists[faction]
+end
+
+-- Who added what by hand to the shared list (or lowered, when negative): [itemID] = { [character key] = quantity }.
+-- Nil with a character's own list.
+local function Owners()
+    if FP.db.shoppingScope ~= "account" then return end
+    local all, faction = FP.db.shoppingOwners, UnitFactionGroup("player") or "Neutral"
+    all[faction] = all[faction] or {}
+    return all[faction]
+end
+
+-- What this character and what the others added of an item (less what each lowered).
+local function Added(itemID)
+    local me, mine, others = FP.Alts:GetCharacterKey(), 0, 0
+    for key, n in pairs((Owners() or NONE)[itemID] or NONE) do
+        if key == me then mine = n else others = others + n end
+    end
+    return mine, others
+end
+
+-- Who added an item by hand: { [character key] = quantity }, empty when nobody did.
+function Shop:AddedBy(itemID)
+    local out = {}
+    for key, n in pairs((Owners() or NONE)[itemID] or NONE) do
+        if n > 0 then out[key] = n end
+    end
+    return out
+end
+
+-- This Character Only (the shared list's check box, kept per character): the list, and all that reads it, leaves out
+-- the other characters' queue needs and what they added by hand.
+function Shop:OwnOnly() return FP.db.shoppingScope == "account" and FP.chardb.shopOwnOnly == true end
+
+function Shop:SetOwnOnly(on)
+    FP.chardb.shopOwnOnly = on or nil
+    FP:Changed("shop")
 end
 
 function Shop:Data()
@@ -76,6 +120,8 @@ local function MadeBy(queue)
     return made
 end
 
+-- Second value, with This Character Only: this character's part of those needs. Third, with the shared list: each
+-- character's own need, [character key] = { [itemID] = need }.
 function Shop:QueueNeeds()
     local out, me = {}, FP.Alts:GetCharacterKey()
     local made = MadeBy(FP.Queue:Data())
@@ -89,6 +135,13 @@ function Shop:QueueNeeds()
     end
     self.cover = {}
     if FP.db.shoppingScope ~= "account" then return out end
+    local mine, own = {}, nil
+    for itemID, need in pairs(out) do mine[itemID] = need end
+    local per = { [me] = mine }
+    if self:OwnOnly() then
+        own = {}
+        for itemID, need in pairs(out) do own[itemID] = need end
+    end
     local pooled = FP.Planner:Applies()
     for key, rec in pairs(FP.db.characters) do
         -- Only your characters of this faction: what is bought here can't be mailed to the other one.
@@ -97,7 +150,11 @@ function Shop:QueueNeeds()
             for _, r in ipairs(FP.Queue:Requirements(key)) do
                 local _, _, held, mail = FP.Planner:Holding(key, r.itemID)
                 local need = (pooled and not theirs[r.itemID]) and r.need or r.need - held - mail
-                if need > 0 then out[r.itemID] = (out[r.itemID] or 0) + need end
+                if need > 0 then
+                    out[r.itemID] = (out[r.itemID] or 0) + need
+                    per[key] = per[key] or {}
+                    per[key][r.itemID] = need
+                end
             end
         end
     end
@@ -111,7 +168,12 @@ function Shop:QueueNeeds()
             out[itemID] = need > c.made and need - c.made or nil
         end
     end
-    return out
+    -- This character's part is no more than what is left for all of them after that.
+    for itemID, need in pairs(own or NONE) do
+        local left = math.min(need, out[itemID] or 0)
+        own[itemID] = left > 0 and left or nil
+    end
+    return out, own, per
 end
 
 -- Who covers what of the shared list's queue needs (see QueueNeeds); empty with the character's own list.
@@ -120,19 +182,30 @@ function Shop:Cover()
     return self.cover
 end
 
--- Every listed item's quantity, queues' part and your part: { [itemID] = { qty, queue, mine } }.
+-- Every listed item's quantity, queues' part and your part: { [itemID] = { qty, queue, mine } }. With This Character
+-- Only, the queues' part is this character's and your part leaves out what the others added.
 function Shop:Quantities()
-    local d, queue, out = self:Data(), self:QueueNeeds(), {}
-    for itemID, mine in pairs(d) do
-        local q = queue[itemID] or 0
-        if mine < -q then -- the queues need less than when it was lowered
-            mine = -q
-            d[itemID] = mine ~= 0 and mine or nil
+    local d, out, owners = self:Data(), {}, Owners() or NONE
+    local queue, own, per = self:QueueNeeds()
+    local ids = {}
+    for itemID in pairs(d) do ids[itemID] = true end
+    for itemID in pairs(Owners() or NONE) do ids[itemID] = true end
+    for itemID in pairs(queue) do ids[itemID] = true end
+    for itemID in pairs(ids) do
+        local q, part = queue[itemID] or 0, d[itemID] or 0
+        if part < -q then -- the queues need less than when it was lowered
+            part = -q
+            d[itemID] = part ~= 0 and part or nil
         end
-        if q + mine > 0 then out[itemID] = { qty = q + mine, queue = q, mine = mine } end
-    end
-    for itemID, q in pairs(queue) do
-        if not d[itemID] then out[itemID] = { qty = q, queue = q, mine = 0 } end
+        -- A character's lowering is no more than its queue still needs.
+        for key, n in pairs(owners[itemID] or NONE) do
+            local least = -((per[key] or NONE)[itemID] or 0)
+            if n < least then owners[itemID][key] = least ~= 0 and least or nil end
+        end
+        local mine, others = Added(itemID)
+        local shown = own and (own[itemID] or 0) or q
+        local extra = part + mine + (own and 0 or others)
+        if shown + extra > 0 then out[itemID] = { qty = shown + extra, queue = shown, mine = extra } end
     end
     return out
 end
@@ -143,16 +216,74 @@ function Shop:Quantity(itemID)
     return e and e.qty or 0
 end
 
--- Sets your part so the item shows `count` against the queues' current part.
+-- Moves an item's quantity by `delta`. More: a lowering is undone first, and the rest is added under this character
+-- (on a character's own list, to its part). Less: what this character added goes first, then what has no owner. Past
+-- that, with This Character Only the rest lowers this character's own need; otherwise what the others added goes
+-- next, and the rest lowers the item below the queues' part for every character.
+local function Change(self, itemID, delta)
+    local d, owners, me, ownOnly = self:Data(), Owners(), FP.Alts:GetCharacterKey(), self:OwnOnly()
+    local part, by = d[itemID] or 0, owners and owners[itemID]
+    local function Share(key, n) by[key] = n ~= 0 and n or nil end
+    if delta > 0 then
+        local function Undo(key)
+            local n = math.min(delta, -by[key])
+            Share(key, by[key] + n)
+            delta = delta - n
+        end
+        if by and (by[me] or 0) < 0 then Undo(me) end
+        if part < 0 then
+            local n = math.min(delta, -part)
+            part, delta = part + n, delta - n
+        end
+        if by and not ownOnly then
+            for key, n in pairs(by) do
+                if n < 0 then Undo(key) end
+            end
+        end
+        if not owners then
+            part = part + delta
+        elseif delta > 0 then
+            by = by or {}
+            owners[itemID] = by
+            by[me] = (by[me] or 0) + delta
+        end
+    elseif delta < 0 then
+        local left = -delta
+        local function Take(key)
+            local n = math.min(left, by[key])
+            Share(key, by[key] - n)
+            left = left - n
+        end
+        if by and (by[me] or 0) > 0 then Take(me) end
+        if part > 0 then
+            local n = math.min(left, part)
+            part, left = part - n, left - n
+        end
+        if ownOnly then
+            if left > 0 then
+                by = by or {}
+                owners[itemID] = by
+                by[me] = (by[me] or 0) - left
+            end
+        else
+            for key, n in pairs(by or NONE) do
+                if n > 0 then Take(key) end
+            end
+            part = part - left
+        end
+    end
+    if by and not next(by) then owners[itemID] = nil end
+    d[itemID] = part ~= 0 and part or nil
+end
+
+-- Makes the item show `count`.
 local function SetShown(self, itemID, count)
-    local mine = count - (self:QueueNeeds()[itemID] or 0)
-    self:Data()[itemID] = mine ~= 0 and mine or nil
+    local e = self:Quantities()[itemID]
+    Change(self, itemID, count - (e and e.qty or 0))
 end
 
 function Shop:Add(itemID, qty)
-    local d = self:Data()
-    local mine = (d[itemID] or 0) + math.max(1, qty or 1)
-    d[itemID] = mine ~= 0 and mine or nil
+    Change(self, itemID, math.max(1, qty or 1))
     FP:Changed("shop")
 end
 
@@ -171,8 +302,14 @@ end
 -- Drops your changes to the items the queues need, so they show exactly the queues' part again. Items only you added
 -- stay as they are.
 function Shop:ResetToQueue()
-    local d = self:Data()
-    for itemID in pairs(self:QueueNeeds()) do d[itemID] = nil end
+    local d, owners, me = self:Data(), Owners() or NONE, FP.Alts:GetCharacterKey()
+    local queue, own = self:QueueNeeds()
+    for itemID in pairs(own or queue) do
+        d[itemID] = nil
+        local by = owners[itemID]
+        if by and own then by[me] = nil end
+        if by and not (own and next(by)) then owners[itemID] = nil end
+    end
     FP:Changed("shop")
 end
 
@@ -223,15 +360,21 @@ end
 
 -- Empties the list; what the queues need comes back as they add to it.
 function Shop:Clear()
-    local d = self:Data()
-    wipe(d)
-    for itemID, q in pairs(self:QueueNeeds()) do d[itemID] = -q end
+    if self:OwnOnly() then
+        -- Only what is shown: the other characters' needs and what they added stay.
+        for itemID, e in pairs(self:Quantities()) do Change(self, itemID, -e.qty) end
+    else
+        local d = self:Data()
+        wipe(d)
+        wipe(Owners() or {})
+        for itemID, q in pairs(self:QueueNeeds()) do d[itemID] = -q end
+    end
     FP:Changed("shop")
 end
 
 function Shop:RemoveDone()
     for _, e in ipairs(self:Aggregate()) do
-        if e.toBuy == 0 then SetShown(self, e.itemID, 0) end
+        if e.toBuy == 0 then Change(self, e.itemID, -e.needed) end
     end
     FP:Changed("shop")
 end

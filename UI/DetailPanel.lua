@@ -165,6 +165,13 @@ function UI:CreateDetailHeader(d, c)
         if not (recipe and UI.ShowsSource(recipe)) then return false end
         UI.AddSourceLines(recipe.id, recipe.learned)
     end)
+    -- Right-click: a waypoint to where a recipe not learned yet is learned, as on its row in the list.
+    d.sourceHit:SetScript("OnMouseUp", function(_, button)
+        local recipe = SelectedRecipe()
+        if button == "RightButton" and recipe and not recipe.learned and FP.Waypoint:Available(recipe.id) then
+            FP.Waypoint:ForRecipe(recipe.id)
+        end
+    end)
 
     -- Tools the recipe needs, colored by where they are.
     d.tools = self:Text(c, -1)
@@ -354,11 +361,24 @@ function UI:CreateDetailActions(d, c)
     end, "ANCHOR_TOP")
     d.forQueues:Hide()
 
-    d.track = self:Button(c, L["Track"], 80, 24, function()
+    -- The track check box at the panel's lower right, level with the queue buttons (UpdateDetailActions labels and
+    -- ticks it). A learned recipe: Track Recipe, ticked while its reagents are in the objective tracker. One that
+    -- isn't learned: Track Location, ticked while our waypoint leads to where it is learned; unticking clears it.
+    d.track = self:Check(c, L["Track Recipe"], function(on)
         local e = SelectedRecipe()
-        if e then UI.TrackRecipe(e) end
+        if not e then return end
+        if e.learned then
+            UI.TrackRecipe(e)
+        elseif on then
+            FP.Waypoint:ForRecipe(e.id)
+        else
+            FP.Waypoint:Clear()
+        end
+        UI:QueueRefresh() -- the tick follows what happened: a waypoint may not have been found
     end)
-    d.track:SetPoint("LEFT", d.queueAll, "RIGHT", 6, 0)
+    d.track.label:ClearAllPoints()
+    d.track.label:SetPoint("RIGHT", c, "BOTTOMRIGHT", -12, 58)
+    d.track:SetPoint("RIGHT", d.track.label, "LEFT", -2, 0)
     self:Tooltip(d.track, function(tip)
         local e = SelectedRecipe()
         if not e or e.learned then return false end

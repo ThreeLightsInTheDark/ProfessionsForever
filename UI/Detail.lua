@@ -1,7 +1,7 @@
 local _, FP = ...
 local L = FP.L
 local UI = FP.UI
-local TILE_W, TILE_GAP = UI.TILE_W, UI.TILE_GAP
+local TILE_W, TILE_H, TILE_GAP = UI.TILE_W, UI.TILE_H, UI.TILE_GAP
 local STATUS_COLORS, DIFF_COLORS, DIFF_LABELS, WHITE_RGB = UI.STATUS_COLORS, UI.DIFF_COLORS, UI.DIFF_LABELS, UI.WHITE_RGB
 local ItemName, SourceSummary = FP.ItemName, UI.SourceSummary
 local UpdateProfit, UpdateReagentCards, LayoutReagentCards = UI.UpdateProfit, UI.UpdateReagentCards, UI.LayoutReagentCards
@@ -45,20 +45,31 @@ function UI:FillAltTileTip(tip, ev)
 end
 
 -- Tiles shrink to leave room for the recipe name; the From alts tile drops out (and the others shift) when alts are off.
+-- Under the game's art (the Forever skin) each tile is an inset box whose border takes room inside it, and the panel
+-- has an ornament in its corner: the tiles are taller, further apart and further in from the corner.
 local function LayoutTiles(d)
     local useAlts = FP.Planner:Mode() ~= "never"
+    local art = UI:UsesGameArt()
+    local gap, right, top, h = art and 8 or TILE_GAP, art and 20 or 12, art and 18 or 12, art and TILE_H + 8 or TILE_H
+    local full = art and TILE_W + 14 or TILE_W -- the box's border takes room at the sides too
     local n = useAlts and 3 or 2
-    local cw, w = d.content:GetWidth(), TILE_W
-    if cw and cw > 100 then w = math.max(38, math.min(TILE_W, math.floor((cw - 24 - 56 - 90 - TILE_GAP * (n - 1)) / n))) end
-    local key = n .. ":" .. w
+    local cw, w = d.content:GetWidth(), full
+    if cw and cw > 100 then w = math.max(38, math.min(full, math.floor((cw - 12 - right - 56 - 90 - gap * (n - 1)) / n))) end
+    local key = n .. ":" .. w .. ":" .. tostring(art)
     if d.tileLayout == key then return end
     d.tileLayout = key
-    for _, t in ipairs(d.tiles) do t:SetWidth(w) end
+    for _, t in ipairs(d.tiles) do
+        t:SetSize(w, h)
+        t.num:SetPoint("TOP", 0, art and -8 or -5)
+        t.label:SetPoint("BOTTOM", 0, art and 7 or 2)
+    end
+    d.statAlts:SetPoint("TOPRIGHT", -right, -top)
+    d.statBags:SetPoint("RIGHT", d.statBank, "LEFT", -gap, 0)
     d.statBank:ClearAllPoints()
     if useAlts then
-        d.statBank:SetPoint("RIGHT", d.statAlts, "LEFT", -TILE_GAP, 0)
+        d.statBank:SetPoint("RIGHT", d.statAlts, "LEFT", -gap, 0)
     else
-        d.statBank:SetPoint("TOPRIGHT", d.content, "TOPRIGHT", -12, -12)
+        d.statBank:SetPoint("TOPRIGHT", d.content, "TOPRIGHT", -right, -top)
     end
 end
 
@@ -266,7 +277,7 @@ function UpdateDetailSummary(d, e, ev, one, count)
 end
 
 -- The action buttons' labels and spacing, shorter while the panel is narrow; d.actions is what UpdateDetailActions
--- last set: the recipe's craft verbs, whether it is learned, and whether it is tracked.
+-- last set: the recipe's craft verbs.
 local function LayoutActions(d)
     local a = d.actions
     -- The game names some crafts after what they do ("Transmute", "Prospect"); the recipe info carries that verb.
@@ -280,22 +291,15 @@ local function LayoutActions(d)
     if compactActions then d.addQueue:SetWidth(math.min(d.addQueue:GetWidth(), 120)) end
     SetButtonLabel(d.queueAll, L["Queue All"], compactActions and 80 or 90)
     SetButtonLabel(d.shop, L["Shop for Reagents"], compactActions and 80 or 120)
-    local trackText = compactActions and L["Track"] or L["Track Location"]
-    if a.learned then
-        trackText = compactActions and (a.tracked and L["Untrack"] or L["Track"]) or (a.tracked and L["Untrack Recipe"] or L["Track Recipe"])
-    end
-    SetButtonLabel(d.track, trackText, compactActions and 80 or 120)
     d.addQueue:ClearAllPoints()
     d.queueAll:ClearAllPoints()
-    d.track:ClearAllPoints()
     d.addQueue:SetPoint("BOTTOMLEFT", 12, 46)
     d.queueAll:SetPoint("LEFT", d.addQueue, "RIGHT", compactActions and 4 or 6, 0)
-    d.track:SetPoint("LEFT", d.queueAll, "RIGHT", compactActions and 4 or 6, 0)
     if d.forQueuesInfo then
         SetButtonLabel(d.forQueues, L["Queue Needed (%d)"]:format(math.min(999, d.forQueuesInfo.crafts)), compactActions and 80 or 90)
     end
     d.forQueues:ClearAllPoints()
-    d.forQueues:SetPoint("LEFT", d.track:IsShown() and d.track or d.addQueue, "RIGHT", compactActions and 4 or 6, 0)
+    d.forQueues:SetPoint("LEFT", d.queueAll:IsShown() and d.queueAll or d.addQueue, "RIGHT", compactActions and 4 or 6, 0)
 end
 
 -- What Queue Needed queues: the crafts that make what the queues still need of the recipe's item, from the
@@ -313,8 +317,13 @@ function UpdateDetailActions(d, e, ev, one, count, sourceKnown)
     local linked = FP:IsReadOnly()
     local tracked = false
     if e.learned and not linked then tracked = C_TradeSkillUI.IsRecipeTracked(e.id, false) and true or false end
-    -- Learned recipes track their reagents in the objective tracker; unlearned ones set a waypoint to where they are learned.
-    d.track:SetActive(not linked and (e.learned or (sourceKnown and FP.Waypoint:NavAvailable())))
+    -- The track check box: a learned recipe's reagents in the objective tracker, or for one that isn't learned our
+    -- waypoint to where it is learned, which needs a known source and Polestar or TomTom.
+    local canTrack = e.learned or (sourceKnown and FP.Waypoint:NavAvailable())
+    d.track.label:SetText(e.learned and L["Track Recipe"] or L["Track Location"])
+    d.track:SetChecked(e.learned and tracked or not e.learned and FP.Waypoint:ActiveRecipe() == e.id)
+    d.track:SetEnabled(canTrack and true or false)
+    d.track.label:SetAlpha(canTrack and 1 or 0.4)
 
     local enchant = FP.Recipes:IsEnchant(e.id)
     local targeted = enchant and not linked -- nothing can be enchanted from someone else's profession
@@ -365,7 +374,7 @@ function UpdateDetailActions(d, e, ev, one, count, sourceKnown)
 
     local a = d.actions or {}
     d.actions = a
-    a.verb, a.allVerb, a.learned, a.tracked = e.verb, e.allVerb, e.learned, tracked
+    a.verb, a.allVerb = e.verb, e.allVerb
     a.queueFor = queueFor and viewing.owner:match("^%S+") or nil -- first name only, to keep the button short
     LayoutActions(d)
 end

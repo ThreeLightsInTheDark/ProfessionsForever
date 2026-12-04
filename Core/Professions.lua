@@ -45,8 +45,9 @@ function FP:RestoreBlizzard()
         pf:SetFrameStrata(savedStrata or "MEDIUM")
         pf:SetAlpha(1)
         pf:EnableMouse(true)
-        -- The panel manager laid the frame out at the speck scale, so place it again at the real one.
-        if pf:IsShown() then UpdateUIPanelPositions(pf) end
+        -- An open one was laid out at the speck scale, and shown again at the real one its art is stretched across
+        -- the screen (seen 2026-12-02). So it is closed: the next time a profession opens it is laid out afresh.
+        if pf:IsShown() then C_TradeSkillUI.CloseTradeSkill() end
     end
 end
 

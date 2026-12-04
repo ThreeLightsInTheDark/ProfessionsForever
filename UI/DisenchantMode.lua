@@ -3,7 +3,7 @@ local L = FP.L
 local UI = FP.UI
 
 -- Disenchanting Mode: on the Enchanting tab, the recipe list and recipe panel give way to the disenchantable items in
--- your bags and bank (the bank as of your last visit while it is closed). Picking one shows what it may give and what that is worth, and the
+-- your bags, bank and mailbox (the bank as of your last visit while it is closed). Picking one shows what it may give and what that is worth, and the
 -- Disenchant button casts Disenchant on it. Core/Disenchant.lua finds the items and works out their values.
 -- With "Show Other Characters" on (the Filters menu), your other characters' unbound gear follows, grouped by
 -- character, to show what they could mail you; those rows can't be disenchanted from here. The search, sort, category,
@@ -29,18 +29,26 @@ local SORTS = { { "name", "Name", "Name" }, { "level", "Item Level", "Level" }, 
 -- The Filters menu, in order: db key, label (defaults in FP.deFilterDefaults). Show Other Characters is left out on
 -- another character's Enchanting, and Worth Disenchanting Only needs prices.
 local FILTERS = {
-    { "deShowOthers", "Show Other Characters" }, { "deShowBank", "Show Bank Items" },
+    { "deShowOthers", "Show Other Characters" }, { "deShowBank", "Show Bank Items" }, { "deShowMail", "Show Mailbox Items" },
     { "deShowUncommon", "Show Uncommon" }, { "deShowRare", "Show Rare" }, { "deShowEpic", "Show Epic" },
     { "deHideSets", "Hide Equipment Set Pieces" }, { "deWorthOnly", "Worth Disenchanting Only" },
 }
 local QUALITY_FILTER = { [2] = "deShowUncommon", [3] = "deShowRare", [4] = "deShowEpic" }
 local WARN_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" -- on the row of an item with a warning
 local MODE_ICON = "Interface\\Icons\\INV_Enchant_DustStrange" -- the Overview card's Disenchanting Mode icon
-local BANK_COLOR = "|cff4dccff"
+local BANK_COLOR = "|cff4dccff" -- the bank and the mailbox
+-- Where an item is (Place below), on its row and, for another character's, in the detail panel.
+local PLACE_LABELS = { bags = "Bags", bank = "Bank", mail = "Mailbox" }
+local OTHER_PLACES = { bags = "In %s's bags", bank = "In %s's bank", mail = "In %s's mailbox" }
 
 UI.deMode = false
 local items, display, selectedKey, search = {}, {}, nil, ""
--- The category picked in the header: nil for all, "bags", "bank", or another character's key.
+-- The mailbox piece being collected, so the selection follows it into the bags. The game takes it out of the mailbox
+-- a moment before it shows in the bags; meanwhile the selection stays on it (Selected) instead of moving on. Dropped
+-- once it lands, when another row is clicked, or when it never arrives (FOLLOW_WAIT after its turn to be taken).
+local following, followRow -- followRow: where its row was, for the next piece to be picked if it never arrives
+local FOLLOW_WAIT = 2
+-- The category picked in the header: nil for all, "bags", "bank", "mail", or another character's key.
 local category
 
 -- What the selection is kept by: the item itself, so it stays on the same item when the bags are sorted or it is
@@ -127,6 +135,7 @@ local function Passes(it)
     local db = FP.db
     if it.owner and not db.deShowOthers then return false end
     if it.inBank and not db.deShowBank then return false end
+    if it.inMail and not db.deShowMail then return false end
     local q = QUALITY_FILTER[it.quality]
     if q and not db[q] then return false end
     if db.deHideSets and it.sets then return false end
@@ -137,19 +146,25 @@ local function Passes(it)
     return true
 end
 
--- The group an item is listed under: "bags", "bank" or its character's key.
-local function GroupOf(it) return it.owner or (it.inBank and "bank" or "bags") end
+-- Where an item is: "bags", "bank" or "mail".
+local function Place(it) return it.inBank and "bank" or it.inMail and "mail" or "bags" end
 
+-- The group an item is listed under: "bags", "bank", "mail" or its character's key.
+local function GroupOf(it) return it.owner or Place(it) end
+
+local OWN_GROUPS = { bags = "In Your Bags", bank = "In Your Bank", mail = "In Your Mailbox" }
 local function GroupTitle(id, it)
-    if id == "bags" then return L["In Your Bags"] end
-    if id == "bank" then return L["In Your Bank"] end
+    if OWN_GROUPS[id] then return L[OWN_GROUPS[id]] end
     return L["On %s"]:format(OwnerName(it))
 end
 
--- Every group the items fall in, bags and bank first, then the other characters in the order DE:ScanOthers gives
--- them: { { id, title } }. For the category menu, so a group stays pickable while filters hide its items.
+-- Every group the items fall in, bags, bank and mailbox first, then the other characters in the order DE:ScanOthers
+-- gives them: { { id, title } }. For the category menu, so a group stays pickable while filters hide its items.
 local function Groups()
-    local out, seen = { { "bags", L["In Your Bags"] }, { "bank", L["In Your Bank"] } }, { bags = true, bank = true }
+    local out, seen = {}, {}
+    for _, id in ipairs({ "bags", "bank", "mail" }) do
+        out[#out + 1], seen[id] = { id, GroupTitle(id) }, true
+    end
     for _, it in ipairs(items) do
         local id = GroupOf(it)
         if not seen[id] then
@@ -206,6 +221,7 @@ local function Selected()
     for _, it in ipairs(items) do
         if Key(it) == selectedKey then return it end
     end
+    if following and Key(following) == selectedKey then return following end -- between the mailbox and the bags
 end
 
 -- Rescans and keeps the selection on the same item when it is still there; after a disenchant empties its slot, the
@@ -215,6 +231,7 @@ local function Rescan()
     for i, row in ipairs(display) do
         if not row.header and Key(row) == selectedKey then oldIndex = i end
     end
+    if not following then oldIndex, followRow = oldIndex or followRow, nil end
     items = FP.Disenchant:Scan()
     local to = Recipient()
     if to then
@@ -231,6 +248,14 @@ local function Rescan()
         for _, it in ipairs(FP.Disenchant:ScanOthers()) do items[#items + 1] = it end
     end
     BuildDisplay()
+    if following then
+        for _, it in ipairs(items) do
+            if it.link == following.link and not it.inMail and not it.owner and not it.inBank then
+                selectedKey, following = Key(it), nil
+                return
+            end
+        end
+    end
     if Selected() then return end
     selectedKey = nil
     for i = oldIndex or 1, #display do
@@ -287,9 +312,10 @@ local function UpdateList()
             row.icon:Show()
             row.warn:SetShown(#Warnings(entry) > 0)
             row.name:SetText(QualityHex(entry.quality) .. entry.name .. "|r")
+            local place = PLACE_LABELS[Place(entry)]
             local where = entry.owner and ((InPlan(entry) and ("|cff33ccff" .. L["Asked"] .. "|r  ") or "")
-                    .. "|cff808080" .. (entry.inBank and L["Bank"] or L["Bags"]) .. "|r  ")
-                or entry.inBank and (BANK_COLOR .. L["Bank"] .. "|r  ") or ""
+                    .. "|cff808080" .. L[place] .. "|r  ")
+                or place ~= "Bags" and (BANK_COLOR .. L[place] .. "|r  ") or ""
             row.right:SetText(where .. entry.level)
             if Key(entry) == selectedKey then row.sel:SetColorTexture(a[1], a[2], a[3], 0.25)
             else row.sel:SetColorTexture(0, 0, 0, 0) end
@@ -352,7 +378,7 @@ local function CreateRow(p)
             return
         end
         if UI.LinkToChat(it.link) then return end
-        selectedKey = Key(it)
+        selectedKey, following = Key(it), nil
         UI:UpdateDisenchantMode()
     end)
     UI:Tooltip(row, function(tip, s)
@@ -367,8 +393,11 @@ local function CreateRow(p)
         elseif to then
             tip:AddLine(L["Send it to %s to disenchant it."]:format(to.owner), 0.3, 0.8, 1, true)
             if it.inBank then tip:AddLine(L["Withdraw from bank to mail it."], 0.3, 0.8, 1, true) end
+            if it.inMail then tip:AddLine(L["Take it from your mailbox to mail it."], 0.3, 0.8, 1, true) end
         elseif it.inBank then
             tip:AddLine(L["Withdraw from bank to disenchant it."], 0.3, 0.8, 1, true)
+        elseif it.inMail then
+            tip:AddLine(L["Take it from your mailbox to disenchant it."], 0.3, 0.8, 1, true)
         end
     end)
     return row
@@ -523,9 +552,39 @@ local function MailboxOpen() return MailFrame:IsShown() end
 -- and fills in their name and a subject where those boxes are empty. Only while a mailbox is open.
 local function MailSelected()
     local it, to = Selected(), Recipient()
-    if not (it and to and not it.inBank and MailboxOpen()) then return end
+    if not (it and to and not it.inBank and not it.inMail and MailboxOpen()) then return end
     FP.Outgoing.StartMail(to.owner, L["Gear to Disenchant"])
     FP.Outgoing.AttachSlot(it.bag, it.slot)
+end
+
+-- Your own mailbox pieces the list shows (the filters let through), for Collect All.
+local function ShownMailPieces()
+    local out = {}
+    for _, it in ipairs(items) do
+        if it.inMail and not it.owner and Passes(it) then out[#out + 1] = it end
+    end
+    return out
+end
+
+-- Takes the selected mailbox piece, or every shown one, into the bags; the selection follows the selected piece.
+local function CollectSelected(all)
+    local it = Selected()
+    if not (it and it.inMail and not it.owner) then return end
+    local links, count = {}, 0
+    for _, piece in ipairs(all and ShownMailPieces() or { it }) do
+        links[piece.link], count = (links[piece.link] or 0) + 1, count + 1
+    end
+    if not FP.Outgoing:CollectLinks(links) then return end
+    following = it
+    for i, row in ipairs(display) do
+        if row == it then followRow = i end
+    end
+    -- With Collect All the selected piece may be taken last, a step per piece.
+    C_Timer.After(FOLLOW_WAIT + count * FP.Outgoing.COLLECT_STEP, function()
+        if following ~= it then return end
+        following = nil
+        UI:UpdateDisenchantMode(true)
+    end)
 end
 
 -- Adds another character's selected piece to the transfer plan, so that character is asked to send it to you, or
@@ -726,9 +785,10 @@ local function UpdateDetail()
     end
     d.icon:SetTexture(it.icon)
     d.name:SetText(QualityHex(it.quality) .. it.name .. "|r")
-    -- Where it is only when that matters: the bank or another character, not a bag slot of yours.
-    local where = it.owner and L[it.inBank and "In %s's bank" or "In %s's bags"]:format(OwnerName(it))
+    -- Where it is only when that matters: the bank, the mailbox or another character, not a bag slot of yours.
+    local where = it.owner and L[OTHER_PLACES[Place(it)]]:format(OwnerName(it))
         or it.inBank and (BANK_COLOR .. L["In your bank"] .. "|r")
+        or it.inMail and (BANK_COLOR .. L["In your mailbox"] .. "|r")
     d.sub:SetText(L["Item level %d"]:format(it.level) .. "  -  " .. (it.bound and L["Soulbound"] or L["Not bound"])
         .. (where and ("  -  " .. where) or ""))
     local warnings = Warnings(it)
@@ -829,38 +889,52 @@ local function UpdateDetail()
         d.verdict:SetText("")
     end
 
-    -- The button casts Disenchant on the item's bag slot; bank items have to come out of the bank first. Gear for
+    -- The button casts Disenchant on the item's bag slot; bank and mailbox items have to be taken out first. Gear for
     -- another character gets a Mail button instead, which attaches it to a mail to them while a mailbox is open.
     local to = Recipient()
-    local usable = not it.inBank and not to and not it.owner
+    local inBags = not it.inBank and not it.inMail
+    local usable = inBags and not to and not it.owner
+    -- Your own mailbox piece gets Collect from Mailbox and Collect All in place of Disenchant or Mail.
+    local collect = it.inMail and not it.owner
     -- Another character's piece can't be disenchanted from here: it can be added to the transfer plan instead.
     if it.owner then
         local asked = InPlan(it)
         d.plan.text:SetText(asked and L["Remove from Transfer Plan"] or L["Add to Transfer Plan"])
         d.plan:SetActive(it.guid ~= nil)
-        d.castNote:SetText(not it.guid and L["Log in on %s once to add it to the transfer plan."]:format(OwnerName(it))
+        d.castNote:SetText(it.inMail and L["Log in on %s and take it from the mailbox to add it to the transfer plan."]:format(OwnerName(it))
+            or not it.guid and L["Log in on %s once to add it to the transfer plan."]:format(OwnerName(it))
             or asked and L["%s will be asked to send it to %s."]:format(OwnerName(it), MyName())
             or L["Send from %s to %s to disenchant."]:format(OwnerName(it), MyName()))
     elseif to then
         d.mail.text:SetText(L["Mail to %s"]:format(to.owner:match("^%S+")))
-        d.mail:SetActive(not it.inBank and MailboxOpen())
+        d.mail:SetActive(inBags and MailboxOpen())
         d.castNote:SetText(it.inBank and L["Withdraw from bank, then mail it to %s to disenchant it."]:format(to.owner)
+            or it.inMail and (MailboxOpen() and L["Collect it, then mail it to %s to disenchant it."]
+                or L["Open a mailbox to collect it, then mail it to %s to disenchant it."]):format(to.owner)
             or not MailboxOpen() and L["Open a mailbox to send it to %s."]:format(to.owner)
             or L["Attaches it to a mail to %s."]:format(to.owner))
     else
-        d.castNote:SetText(usable and "" or L["Withdraw from bank to disenchant it."])
+        d.castNote:SetText(usable and "" or it.inMail and (MailboxOpen() and "" or L["Open a mailbox to collect it."])
+            or L["Withdraw from bank to disenchant it."])
     end
-    d.mail:SetShown(to ~= nil)
+    d.mail:SetShown(to ~= nil and not collect)
     d.plan:SetShown(it.owner ~= nil)
+    d.collect:SetShown(collect)
+    d.collectAll:SetShown(collect)
+    if collect then
+        d.collect:SetActive(MailboxOpen())
+        d.collectAll.text:SetText(L["Collect All (%d)"]:format(#ShownMailPieces()))
+        d.collectAll:SetActive(MailboxOpen())
+    end
     d.castNote:ClearAllPoints()
-    d.castNote:SetPoint("LEFT", to and d.mail or it.owner and d.plan or d.cast, "RIGHT", 10, 0)
+    d.castNote:SetPoint("LEFT", collect and d.collectAll or to and d.mail or it.owner and d.plan or d.cast, "RIGHT", 10, 0)
     d.castNote:SetPoint("RIGHT", d.content, "RIGHT", -12, 0)
     -- With warnings the button opens the confirmation box instead of casting.
     d.cast.confirm = usable and #warnings > 0
     local box = d.confirm
     if box and box:IsShown() and (box.key ~= Key(it) or not d.cast.confirm) then box:Hide() end
     if not InCombatLockdown() then
-        d.cast:SetShown(not to and not it.owner)
+        d.cast:SetShown(not to and not it.owner and not collect)
         d.cast:SetActive(usable)
         SetCast(d.cast, d, usable and #warnings == 0 and it or nil)
         -- The item may have moved to another slot while the box is open.
@@ -874,6 +948,9 @@ local function CreateRight(f)
     p:SetPoint("BOTTOMRIGHT", f.right, "BOTTOMRIGHT")
     UI:Skin(p, "panel")
     f.deRight = p
+    -- The same box and picture as the recipe panel it stands in for, under the Forever skin.
+    UI.PanelArt(p, ENCHANTING)
+    UI:OnSkinChanged(function() UI.PanelArt(p, ENCHANTING) end)
     p.hint = UI:Text(p, 1, "CENTER")
     p.hint:SetPoint("CENTER")
     p.content = CreateFrame("Frame", nil, p)
@@ -991,6 +1068,23 @@ local function CreateRight(f)
             tip:AddLine(L["%s is asked to send you this exact piece: it shows in their Transfer Planner, login reminder and mailbox prompt, and their Mail button attaches it. It drops from the plan once they no longer hold it."]
                 :format(OwnerName(it)), 0.8, 0.8, 0.8, true)
         end
+    end, "ANCHOR_TOP")
+    p.collect = UI:Button(c, L["Collect from Mailbox"], 160, 24, function() CollectSelected(false) end)
+    p.collect:SetPoint("BOTTOMLEFT", 12, 18)
+    p.collect:Hide()
+    UI:Tooltip(p.collect, function(tip)
+        tip:AddLine(L["Collect from Mailbox"], 1, 1, 1)
+        tip:AddLine(MailboxOpen() and L["Takes it from your mailbox into your bags."] or L["Open a mailbox to collect it."],
+            0.8, 0.8, 0.8, true)
+    end, "ANCHOR_TOP")
+    p.collectAll = UI:Button(c, "", 120, 24, function() CollectSelected(true) end)
+    p.collectAll:SetPoint("LEFT", p.collect, "RIGHT", 6, 0)
+    p.collectAll:Hide()
+    UI:Tooltip(p.collectAll, function(tip)
+        tip:AddLine(L["Collect All (%d)"]:format(#ShownMailPieces()), 1, 1, 1)
+        tip:AddLine(MailboxOpen()
+            and L["Takes every piece listed under In Your Mailbox into your bags, one at a time. Mail with a cash-on-delivery charge is left alone."]
+            or L["Open a mailbox to collect it."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_TOP")
     p.castNote = UI:Text(c, -1)
     p.castNote:SetPoint("LEFT", p.cast, "RIGHT", 10, 0)

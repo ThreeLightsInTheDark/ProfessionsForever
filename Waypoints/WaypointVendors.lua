@@ -402,10 +402,36 @@ function W:QuestsFor(recipeID)
     return out
 end
 
+-- How likely the creature ("D") or object ("O") is to give the recipe's item, in ten-thousandths (FP.DropChances);
+-- nil where no source says.
+local chances = {} -- [recipe] = { D = { [id] = chance }, O = { ... } }
+function W.DropChance(recipeID, kind, id)
+    local of = chances[recipeID]
+    if not of then
+        of = { D = {}, O = {} }
+        chances[recipeID] = of
+        for k, list in (FP.DropChances[recipeID] or ""):gmatch("(%u)([%d:,]+)") do
+            for source, chance in list:gmatch("(%d+):(%d+)") do of[k][tonumber(source)] = tonumber(chance) end
+        end
+    end
+    return of[kind][id]
+end
+
+-- A drop chance as shown: "~0.5%", or "?" where it is not known. The figures are 1.12's, so they are marked as
+-- about right: two decimals under 1%, one under 10%, none from there, without trailing zeros.
+function W.ChanceText(chance)
+    if not chance then return "?" end
+    local percent = chance / 100
+    local text = (percent < 1 and "%.2f" or percent < 10 and "%.1f" or "%.0f"):format(percent)
+    if text:find(".", 1, true) then text = text:gsub("0+$", ""):gsub("%.$", "") end
+    return L["~%s%%"]:format(text)
+end
+
 -- Where the recipe's item drops, from the built-in data (FP.DropCreatures, FP.DropObjects): a spot per zone for each
--- creature that drops it (kind "D") and each object that holds it ("O"): { id, kind, name, uiMap, x, y, area }.
+-- creature that drops it (kind "D") and each object that holds it ("O"): { id, kind, name, uiMap, x, y, area, chance }
+-- (chance: W.DropChance's, nil where it is not known).
 -- A creature on your side is left out: it can't be killed for it (a Dun Garok Priest, for the Alliance). The list's
--- `unplaced` are the ones with no spot on a zone map: { kind, name }, and for each dungeon one stands in (FP.Dungeons)
+-- `unplaced` are the ones with no spot on a zone map: { kind, name, chance }, and for each dungeon one stands in (FP.Dungeons)
 -- dungeon (its instance map ID), area (its name) and uiMap, x, y (its entrance; none for a battleground).
 local drops = {} -- [recipe] = spots
 function W:DropsFor(recipeID)
@@ -416,18 +442,19 @@ function W:DropsFor(recipeID)
         for v in (W.SourceIds(recipeID, kind) or ""):gmatch("%d+") do
             local id = tonumber(v)
             local name, side, spots = strsplit("^", data[id])
+            local chance = W.DropChance(recipeID, kind, id)
             if not side:find(mine) then
                 for map in spots:gmatch("d(%d+)") do
                     map = tonumber(map)
                     local d = FP.Dungeons[map]
                     out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, dungeon = map, area = d.name,
-                        uiMap = d.uiMap, x = d.x, y = d.y }
+                        uiMap = d.uiMap, x = d.x, y = d.y, chance = chance }
                 end
-                if spots == "" then out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name } end
+                if spots == "" then out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, chance = chance } end
                 for uiMap, x, y in spots:gmatch("(%d+):(%d+):(%d+)") do
                     uiMap = tonumber(uiMap)
                     out[#out + 1] = { id = id, kind = kind, name = name, uiMap = uiMap, x = x / 1000, y = y / 1000,
-                        area = C_Map.GetMapInfo(uiMap).name }
+                        area = C_Map.GetMapInfo(uiMap).name, chance = chance }
                 end
             end
         end
@@ -436,13 +463,13 @@ function W:DropsFor(recipeID)
     return out
 end
 
--- "Dropped by: Name (Zone), Name (Zone)" and "Found in: ..." for the recipe, nearest first and then the ones in
--- dungeons, three each at most; nil for the one it has none of.
+-- "Dropped by: Name ~0.5% (Zone), Name ? (Zone)" and "Found in: ..." for the recipe, each with its chance
+-- (W.ChanceText), nearest first and then the ones in dungeons, three each at most; nil for the one it has none of.
 function W:DropSummary(recipeID)
     local parts, all = { D = {}, O = {} }, self:DropsFor(recipeID)
     local function Add(s)
         local list = parts[s.kind]
-        if #list < 3 then list[#list + 1] = Label(s.name, s.area) end
+        if #list < 3 then list[#list + 1] = Label(("%s %s"):format(s.name, W.ChanceText(s.chance)), s.area) end
     end
     for _, s in ipairs(W.SortNearest({ unpack(all) })) do Add(s) end
     for _, s in ipairs(all.unplaced) do Add(s) end
@@ -489,6 +516,8 @@ function W:ForRecipe(recipeID)
     if not self:CheckNav() then return end
     local e = FP.Recipes.byID[recipeID]
     if not e then return end
+    if FP.RecipeHidden(recipeID) then return FP:Print(L["%s: nobody has found what it makes yet, so there is nowhere to send you."]:format(e.name)) end
+    W.WantRecipe(recipeID) -- the waypoint this places is the recipe's (W:ActiveRecipe)
 
     local trainer = self:TrainersFor(recipeID)[1]
     if trainer then return SetWaypoint(trainer, trainer.npc, e.name) end

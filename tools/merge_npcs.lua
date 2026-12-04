@@ -26,6 +26,8 @@ local function load(path, ...)
     return env
 end
 
+local TOP_RANKS = { [0] = true, [75] = true, [150] = true, [225] = true, [300] = true }
+
 local function number(v, lo, hi)
     if type(v) == "number" and v >= lo and v <= hi then return v end
 end
@@ -48,9 +50,12 @@ local function clean(e)
     if type(e.absent) == "string" and e.absent:match("^,[%d:,]*,$") and not e.absent:find("[:,][:,]") then c.absent = e.absent end
     if type(e.ver) == "string" and e.ver:match("^%d+[%d.]*$") then c.ver = e.ver end
     c.build = number(e.build, 1, 1e9)
-    for _, k in ipairs({ "items", "ranks", "noRanks", "limited", "noLimit" }) do
+    for _, k in ipairs({ "items", "limited", "noLimit" }) do
         if type(e[k]) == "string" and e[k]:match("^,[%d,]*,$") then c[k] = e[k] end
     end
+    -- The highest rank seen in a trainer's rank box, by cap, and whether it is its top rank for certain
+    -- (Waypoints/WaypointTrainers.lua). The two lists of ranks versions up to 0.10.9 kept are not read.
+    if TOP_RANKS[e.topRank] then c.topRank, c.topKnown = e.topRank, e.topKnown == true or nil end
     return c
 end
 
@@ -76,8 +81,8 @@ local function joinIds(list)
     return "," .. table.concat(sorted(list), ",") .. ","
 end
 
--- A pair of opposite lists, such as a vendor's recipe items seen with a limited supply and with none, or the ranks a
--- trainer was seen to offer and not to: what src saw replaces what dst had for an id.
+-- A pair of opposite lists, a vendor's recipe items seen with a limited supply and with none: what src saw replaces
+-- what dst had for an id.
 local function mergeOpposites(dst, src, yes, no)
     local state = {}
     for _, e in ipairs({ dst, src }) do
@@ -87,6 +92,14 @@ local function mergeOpposites(dst, src, yes, no)
     local lists = { [yes] = {}, [no] = {} }
     for id, k in pairs(state) do table.insert(lists[k], id) end
     for k, list in pairs(lists) do dst[k] = list[1] and joinIds(list) or nil end
+end
+
+-- A trainer's top rank: the newer recording's (src) replaces the older one's when it is its top rank for certain, or
+-- higher than what the older one saw.
+local function mergeTop(dst, src)
+    if src.topRank and (not dst.topRank or src.topKnown or src.topRank > dst.topRank) then
+        dst.topRank, dst.topKnown = src.topRank, src.topKnown
+    end
 end
 
 local ABSENT_DAYS = 5 -- as in Waypoints/WaypointVendors.lua
@@ -123,7 +136,7 @@ end
 local function mergeEntry(dst, src)
     mergeAbsent(dst, src)
     mergeOpposites(dst, src, "limited", "noLimit")
-    mergeOpposites(dst, src, "ranks", "noRanks")
+    mergeTop(dst, src)
     for _, k in ipairs({ "npc", "sub", "skill", "zone" }) do dst[k] = dst[k] or src[k] end
     dst.alliance, dst.horde, dst.full = dst.alliance or src.alliance, dst.horde or src.horde, dst.full or src.full
     dst.partial = not dst.full and (dst.partial or src.partial) or nil
@@ -206,6 +219,29 @@ addLearn(data, FP.NpcData or {})
 local before = {}
 for _, kind in ipairs(KINDS) do before[kind] = count(data[kind]) end
 
+local recipeData = {}
+load(root .. "/Data/Recipes.lua", "ProfessionsForever", recipeData)
+
+-- A trainer's row shows the item it makes, so a recipe whose item no player has found (the file's hiddenItems: the
+-- server has no such item) was never in a trainer's list. What the file has of trainers for it comes from versions
+-- up to 0.10.9, which matched a list by name and so credited a same-named recipe too: the second Black Mageweave
+-- Vest (439086) beside the real one. Returns how many recipes lost such notes.
+local hiddenCredits = 0
+local function dropHiddenRecipes(db)
+    local hidden, dropped = db.hiddenItems, 0
+    if type(hidden) ~= "table" then return 0 end
+    for _, key in ipairs({ "trainerRecipes", "trainerLearn" }) do
+        for recipe in pairs(type(db[key]) == "table" and db[key] or {}) do
+            local made = recipeData.RecipeOutputs[recipe]
+            if made and hidden[made] == true then
+                db[key][recipe] = nil
+                dropped = dropped + 1
+            end
+        end
+    end
+    return dropped
+end
+
 -- The player files are combined with each other, then each NPC they have replaces the shipped entry, so
 -- re-recording an NPC updates it (a corrected zone or position).
 local incoming = newSet()
@@ -213,11 +249,12 @@ for i = 1, #arg do
     local env = load(arg[i])
     local db = env.ProfessionsForeverDB
     if type(db) ~= "table" then error(arg[i] .. ": no ProfessionsForeverDB in this file", 0) end
+    hiddenCredits = hiddenCredits + dropHiddenRecipes(db)
     add(incoming, db)
     addLearn(incoming, db)
 end
--- Stock, ranks and factions are still combined with the shipped entry: sold-out limited-supply items drop off a
--- vendor's list, a rank seen not offered drops off a trainer's, and each faction only adds its own flag.
+-- Stock, top ranks and factions are still combined with the shipped entry: sold-out limited-supply items drop off a
+-- vendor's list, a trainer's top rank follows mergeTop, and each faction only adds its own flag.
 for _, kind in ipairs(KINDS) do
     for id, e in pairs(incoming[kind]) do
         local old = data[kind][id]
@@ -225,10 +262,10 @@ for _, kind in ipairs(KINDS) do
             e.alliance, e.horde, e.full = e.alliance or old.alliance, e.horde or old.horde, e.full or old.full
             e.partial = not e.full and (e.partial or old.partial) or nil
             mergeAbsent(e, old)
-            local merged = { limited = old.limited, noLimit = old.noLimit, ranks = old.ranks, noRanks = old.noRanks }
+            local merged = { limited = old.limited, noLimit = old.noLimit, topRank = old.topRank, topKnown = old.topKnown }
             mergeOpposites(merged, e, "limited", "noLimit")
-            mergeOpposites(merged, e, "ranks", "noRanks")
-            e.limited, e.noLimit, e.ranks, e.noRanks = merged.limited, merged.noLimit, merged.ranks, merged.noRanks
+            mergeTop(merged, e)
+            e.limited, e.noLimit, e.topRank, e.topKnown = merged.limited, merged.noLimit, merged.topRank, merged.topKnown
             if e.items or old.items then e.items = joinIds(union(ids(e.items), ids(old.items))) end
         end
         data[kind][id] = e
@@ -241,6 +278,23 @@ for recipe, list in pairs(incoming.trainerNot) do
     data.trainerNot[recipe] = union(data.trainerNot[recipe] or {}, list)
 end
 local contradicted = teachingWins(data)
+
+-- A recipe only one faction's races can learn (FP.RecipeFaction in Data/Recipes.lua) is not taught by a trainer that
+-- side has never used: versions up to 0.10.9 matched a trainer's list by name, so an Alliance character's visit
+-- credited Alliance trainers with the Horde's Faction Banner too. A trainer serves a side when a recording of that
+-- side has it, or the classic database says so.
+local SIDE_FLAG = { A = "alliance", H = "horde" }
+local wrongSide = 0
+for recipe, side in pairs(recipeData.RecipeFaction or {}) do
+    local flag, kept = SIDE_FLAG[side], {}
+    for _, id in ipairs(data.trainerRecipes[recipe] or {}) do
+        local recorded, classic = data.trainers[id], professionTrainers[id]
+        if (recorded and recorded[flag]) or (classic and classic[flag]) then kept[#kept + 1] = id else wrongSide = wrongSide + 1 end
+    end
+    if data.trainerRecipes[recipe] then data.trainerRecipes[recipe] = kept[1] and kept or nil end
+    -- With no trainer left, what a trainer was noted to ask for it was its same-named twin's.
+    if not data.trainerRecipes[recipe] then data.trainerLearn[recipe], incoming.trainerLearn[recipe] = nil, nil end
+end
 -- A newly recorded skill replaces the shipped one (Forever may have changed it); the price stays the dearer.
 for recipe, e in pairs(incoming.trainerLearn) do
     local old = data.trainerLearn[recipe]
@@ -262,7 +316,7 @@ local function field(k, v)
     return ("%s = %d"):format(k, v)
 end
 
-local ORDER = { "npc", "sub", "skill", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "ranks", "noRanks", "items", "limited", "noLimit", "absent" }
+local ORDER = { "npc", "sub", "skill", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "topRank", "topKnown", "items", "limited", "noLimit", "absent" }
 
 local function entryText(e)
     local parts = {}
@@ -326,6 +380,12 @@ print(("trainerRecipes: %d"):format(kept))
 print(("trainerNot: %d"):format(count(data.trainerNot)))
 if contradicted > 0 then
     print(("%d notes of a recipe not taught were dropped: the trainer was seen teaching it"):format(contradicted))
+end
+if hiddenCredits > 0 then
+    print(("%d trainer notes were dropped: the recipe makes an item no player has found, so no trainer's list showed it"):format(hiddenCredits))
+end
+if wrongSide > 0 then
+    print(("%d trainer credits were dropped: the recipe is the other faction's"):format(wrongSide))
 end
 print(("trainerLearn: %d"):format(count(data.trainerLearn)))
 print("Now run tools/gen_npcs.py to correct Data/RecipeSources.lua from these.")

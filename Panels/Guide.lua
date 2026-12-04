@@ -10,6 +10,7 @@ local ROWS, ROW_H = 18, 22
 local RANK_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
 local GOALS = { { "cheapest", "Cheapest" }, { "profit", "Most Profit" }, { "crafts", "Fewest Crafts" } }
 local GRAY, GOLD = { 0.6, 0.6, 0.6 }, { 1, 0.82, 0 }
+local SIDE_W, COST_W = 84, 96 -- a row's two columns at the right: its skills or counts, and before it its cost
 
 local subjects -- Guide:Subjects(), until something about the professions changes
 local routes = {} -- [subject id] = its route, worked out on first use and dropped by Panel:Invalidate
@@ -32,13 +33,34 @@ local function Whole(crafts) return math.ceil(crafts - 1e-6) end
 -- What a step reads as: its line, and the short text at the right of its row.
 local function StepText(s)
     if s.kind == "rank" then return L["Train %s"]:format(L[RANK_NAMES[s.rank]]), L["At Skill %d"]:format(s.skill) end
-    local range = s.extra and L["For Next Step"] or ("%d - %d"):format(s.from, s.to)
+    local range = s.extra and (s.tool or s.kind == "buy") and L["Tool"] or s.extra and L["For Next Step"] or ("%d - %d"):format(s.from, s.to)
     if s.kind == "gap" then return L["No Recipe Gives a Skill Up"], range end
+    if s.kind == "buy" then return L["Buy %s"]:format(FP.ItemName(s.itemID)), range end
     return ("%d x %s"):format(s.count or Whole(s.crafts), C_Spell.GetSpellName(s.recipeID) or ""), range
 end
 
+-- This character's level. The level-up event comes before UnitLevel changes, so its level is kept.
+local leveledTo
+local function Level() return leveledTo or UnitLevel("player") end
+
+-- A rank this character is too low in level to train is marked (s.blocked) and says so in place of its skill.
+-- Other characters' levels aren't known. The route lists a rank as soon as it can be trained; a blocked one goes
+-- after the steps of the rank held instead, which can all still be done, so it doesn't read as a stop before them.
 local function Label(route)
-    for _, s in ipairs(route.steps) do s.text, s.detail = StepText(s) end
+    local steps, held = {}, {}
+    for _, s in ipairs(route.steps) do
+        s.text, s.detail = StepText(s)
+        s.blocked = s.kind == "rank" and not route.who.key and Level() < s.level or nil
+        if s.blocked then
+            s.detail = L["Requires Level %d"]:format(s.level)
+            held[#held + 1] = s
+        else
+            while held[1] and s.bracket > held[1].bracket do steps[#steps + 1] = table.remove(held, 1) end
+            steps[#steps + 1] = s
+        end
+    end
+    for _, s in ipairs(held) do steps[#steps + 1] = s end
+    route.steps = steps
     return route
 end
 
@@ -192,7 +214,7 @@ end
 local PLAIN = { 0.92, 0.92, 0.92 }
 local function StepColor(s)
     local colors = FP.UI.STATUS_COLORS
-    if s.kind == "rank" then return colors.partial end
+    if s.kind == "rank" then return s.blocked and colors.missing or colors.partial end
     if s.kind == "gap" then return colors.none end
     if s.extra then return PLAIN end
     return FP.UI.DIFF_COLORS[FP.Recipes:DifficultyAt(s.recipeID, s.from)] or FP.UI.WHITE_RGB
@@ -206,22 +228,33 @@ local function StepTooltip(tip, route, s)
     if s.kind == "rank" then
         tip:AddLine(L["Can be trained from skill %d."]:format(s.skill), 0.8, 0.8, 0.8, true)
         if s.level > 0 then
-            local c = UnitLevel("player") >= s.level and FP.UI.STATUS_COLORS.full or FP.UI.STATUS_COLORS.missing
+            local c = route.who.key and GRAY or s.blocked and FP.UI.STATUS_COLORS.missing or FP.UI.STATUS_COLORS.full
             tip:AddLine(L["Requires Level %d"]:format(s.level), c[1], c[2], c[3])
+            if s.blocked then tip:AddLine(L["You are level %d. A trainer won't teach this rank until then, so the route stops at skill %d."]:format(Level(), s.bracket), 0.8, 0.8, 0.8, true) end
         end
-        if not route.who.key then tip:AddLine(L["Click: waypoint to where it is trained"], 0.5, 0.8, 1) end
+        if not route.who.key then tip:AddLine(L["Right-click: waypoint to where it is trained"], 0.5, 0.8, 1) end
         return
     end
     if s.kind == "gap" then
         tip:AddLine(L["None of the recipes you know, a trainer teaches or a vendor always sells gives a skill up from %d to %d."]:format(s.from, s.to), 0.8, 0.8, 0.8, true)
         return
     end
-    if s.extra then
+    if s.kind == "buy" then
+        tip:AddLine(L["A tool the steps after it need. A vendor sells it."], 0.8, 0.8, 0.8, true)
+        if route.priced then tip:AddDoubleLine(L["Cost"], Money(s.price), 1, 0.82, 0, 1, 1, 1) end
+        if not route.who.key then tip:AddLine(L["Right-click: waypoint to a vendor that sells it"], 0.5, 0.8, 1) end
+        return
+    end
+    if s.tool and s.extra then
+        tip:AddLine(L["A tool the steps after it need, made once. No skill up is counted on."], 0.8, 0.8, 0.8, true)
+    elseif s.extra then
         tip:AddLine(L["Made for the next step: its materials cost less than buying it. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
     else
         tip:AddLine(L["Skill %d to %d, about %d crafts."]:format(s.from, s.to, s.count), 0.8, 0.8, 0.8, true)
     end
-    if s.kind == "part" and not s.extra then tip:AddLine(L["Later steps use everything this makes."], 0.8, 0.8, 0.8, true) end
+    if s.tool and not s.extra then
+        tip:AddLine(L["A tool the steps after it need, made here because the craft also gives a skill up."], 0.8, 0.8, 0.8, true)
+    elseif s.kind == "part" and not s.extra then tip:AddLine(L["Later steps use what this makes. If your skill gets there sooner, the queue stops it and the rest is made just before the step that uses it."], 0.8, 0.8, 0.8, true) end
     if s.learn then
         local line
         if s.how == "vendor" then
@@ -257,7 +290,7 @@ local function StepTooltip(tip, route, s)
     tip:AddLine(" ")
     if IsOwn(route.who) then tip:AddLine(L["Click: open this recipe"], 0.5, 0.8, 1) end
     tip:AddLine(L["Shift-click: queue this step"], 0.5, 0.8, 1)
-    if s.learn and not route.who.key then tip:AddLine(L["Ctrl-click: waypoint to where it is learned"], 0.5, 0.8, 1) end
+    if s.learn and not route.who.key then tip:AddLine(L["Right-click: waypoint to where it is learned"], 0.5, 0.8, 1) end
 end
 
 local function RowTooltip(row)
@@ -329,17 +362,24 @@ local function WithMakers(route, step)
     return { step }
 end
 
-local function RowClick(row)
+-- Right-click sets the waypoint, as everywhere else: to a rank's trainer, or to where a step's recipe is learned. A
+-- plain click on a rank still does it too.
+local function RowClick(row, button)
     local e, route = row.entry, Panel.route
     if not (e and route and e.kind == "step") then return end
     local s, who = e.s, route.who
     if s.kind == "rank" then
         if not who.key then FP.Waypoint:NearestTrainer(who.name, s.cap) end
+    elseif s.kind == "buy" then
+        local W = FP.Waypoint
+        if button ~= "RightButton" or who.key then return end
+        if W:VendorNavAvailable(s.itemID) then return W:NearestVendor(s.itemID) end
+        FP:Print(L["No known location for %s."]:format(FP.ItemName(s.itemID)))
     elseif s.recipeID then
-        if IsShiftKeyDown() then
-            QueueSteps(WithMakers(route, s))
-        elseif IsControlKeyDown() then
+        if button == "RightButton" then
             if s.learn and not who.key then LearnWaypoint(s) end
+        elseif IsShiftKeyDown() then
+            QueueSteps(WithMakers(route, s))
         elseif IsOwn(who) then
             FP.UI:OpenRecipe(s.recipeID, who.skillLine)
         end
@@ -349,6 +389,7 @@ end
 local function RowIcon(e)
     if e.kind == "reagent" then return C_Item.GetItemIconByID(e.r.itemID) end
     local s = e.s
+    if s.kind == "buy" then return C_Item.GetItemIconByID(s.itemID) end
     if not s.recipeID then return end
     local made = FP.RecipeOutputs[s.recipeID]
     return made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(s.recipeID)
@@ -365,6 +406,8 @@ local function PaintRow(row, e)
     row.name:SetPoint("LEFT", icon and row.icon or row, icon and "RIGHT" or "LEFT", icon and 4 or 8, 0)
     row.name:SetPoint("RIGHT", row.cost, "LEFT", -4, 0)
     row.side:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
+    -- A rank's row has no cost, so its text at the right ("Requires Level 20") may run over that column.
+    row.side:SetWidth((kind == "step" and e.s.kind == "rank") and SIDE_W + 4 + COST_W or SIDE_W)
     row.cost:SetText("")
     if kind == "head" then
         row.name:SetText(e.text)
@@ -377,7 +420,9 @@ local function PaintRow(row, e)
         row.name:SetText(s.text .. (s.learn and ("  |cffffd100" .. L["(Learn First)"] .. "|r") or ""))
         row.name:SetTextColor(c[1], c[2], c[3])
         row.side:SetText(s.detail)
+        if s.blocked then row.side:SetTextColor(colors.missing[1], colors.missing[2], colors.missing[3]) end
         if Panel.route.priced and s.recipeID then row.cost:SetText(Net(s.net + (s.learnCost or 0))) end
+        if Panel.route.priced and s.kind == "buy" then row.cost:SetText(Money(s.price)) end
     else
         local r = e.r
         local c = r.have >= r.need and colors.full or colors.missing
@@ -528,7 +573,7 @@ function Panel:Create()
     end, "ANCHOR_TOP")
 
     UI:AddPanelList(f, { name = "ProfessionsForeverSkillUpScroll", top = 66, bottom = 62, rows = ROWS, rowH = ROW_H,
-        update = Paint, rowBg = true, tooltip = RowTooltip, onClick = RowClick,
+        update = Paint, rowBg = true, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
         build = function(row)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(ROW_H - 4, ROW_H - 4)
@@ -536,11 +581,11 @@ function Panel:Create()
             UI.TrimIcon(row.icon)
             row.side = UI:Text(row, -1, "RIGHT")
             row.side:SetPoint("RIGHT", -6, 0)
-            row.side:SetWidth(84)
+            row.side:SetWidth(SIDE_W)
             row.side:SetWordWrap(false)
             row.cost = UI:Text(row, -1, "RIGHT")
             row.cost:SetPoint("RIGHT", row.side, "LEFT", -4, 0)
-            row.cost:SetWidth(96)
+            row.cost:SetWidth(COST_W)
             row.cost:SetWordWrap(false)
             row.cost:SetTextColor(0.85, 0.85, 0.85)
             row.name = UI:Text(row, 0)
@@ -574,3 +619,7 @@ local function Changed() Panel:Invalidate() end
 FP:RegisterEvent("NEW_RECIPE_LEARNED", Changed)
 FP:RegisterEvent("TRAIT_CONFIG_UPDATED", Changed)
 FP:RegisterEvent("TRAIT_NODE_CHANGED", Changed)
+FP:RegisterEvent("PLAYER_LEVEL_UP", function(_, level)
+    leveledTo = level
+    Changed()
+end)

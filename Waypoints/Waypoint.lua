@@ -141,9 +141,12 @@ local function PlayerMapPos()
     if pos then return map, pos:GetXY() end
 end
 
+-- The continent and world position you stand at, as WorldPos gives a map point's; nil in instances. UnitPosition
+-- returns plain numbers: going through the map (PlayerMapPos, then WorldPos) made three tables a call, 5 KB, and
+-- Recipe Scout's arrows ask 20 times a second (7 MB in 81 seconds, measured 2026-12-04).
 local function PlayerWorldPos()
-    local map, x, y = PlayerMapPos()
-    if map then return WorldPos(map, x, y) end
+    local x, y, _, continent = UnitPosition("player")
+    if x then return continent, x, y end
 end
 
 -- Nearest candidate ({ uiMap, x, y, ... }) on the player's continent plus its distance in yards;
@@ -205,9 +208,18 @@ local ARRIVE_YARDS = 20
 
 function W:HasActive() return active ~= nil end
 
+-- The recipe the active waypoint leads to where it is learned (W:ForRecipe set it); nil for any other waypoint.
+function W:ActiveRecipe() return active and active.recipe end
+
+-- A waypoint placed within this long of W:ForRecipe is that recipe's; its vendor lookup can take a moment.
+local RECIPE_WINDOW = 10
+local wanted -- { recipe ID, when asked }
+function W.WantRecipe(recipeID) wanted = { recipeID, GetTime() } end
+
 local function RefreshButton()
     local f = FP.UI and FP.UI.frame
     if f and f.clearWay then f.clearWay:SetShown(active ~= nil) end
+    if f then FP.UI:QueueRefresh() end -- the recipe panel's Track Location check box follows the waypoint
 end
 
 function W:Clear()
@@ -307,6 +319,8 @@ local function Place(uiMap, x, y, title)
     else
         return
     end
+    if wanted and GetTime() - wanted[2] <= RECIPE_WINDOW then mine.recipe = wanted[1] end
+    wanted = nil
     active = mine
     RefreshButton()
     if mine.polestar then WatchRoute(mine, title) end
@@ -358,6 +372,8 @@ end
 
 function W.NpcID()
     local guid = UnitGUID("npc")
+    -- Checked before anything tests the GUID: inside a dungeon the game keeps the NPC's identity from addons.
+    if issecretvalue(guid) then return end
     return guid and tonumber((select(6, strsplit("-", guid))))
 end
 

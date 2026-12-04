@@ -16,12 +16,14 @@ UI.numRows = 10
 -- The library restyles every skinned frame and text on a skin, accent or font change; what this addon draws itself
 -- follows here.
 UI:OnSkinChanged(function()
-    UI:RefreshWhatsNew()
     if UI.frame then
         UI:SyncFilters()
         UI:UpdateList()
         UI:RefreshProfessions()
         UI:RefreshFooterSelection()
+        UI:FitTitleBar()
+        UI:RefreshOverview() -- the profession cards' art
+        UI:UpdateDetail() -- the recipe panel's tiles
     end
 end)
 -- The star beside a recipe's name is placed by the name's width, which follows the font.
@@ -172,12 +174,19 @@ function UI:Create()
     self:ApplySkin()
 end
 
+-- The title bar is the height of the skin's own: the game's window frame (the Forever skin) has a 20 high bar, where
+-- the others have the library's title strip.
+function UI:FitTitleBar(f)
+    (f or self.frame).titleBar:SetHeight(self:UsesGameArt() and 18 or UI.TITLE_H - 4)
+end
+
 -- Title bar (drag to move, Ctrl+wheel to scale)
 function UI:CreateTitleBar(f)
     local tb = CreateFrame("Frame", "ProfessionsForeverTitleBar", f)
     tb:SetPoint("TOPLEFT", 4, -2)
     tb:SetPoint("TOPRIGHT", -4, -2)
-    tb:SetHeight(UI.TITLE_H - 4)
+    f.titleBar = tb
+    self:FitTitleBar(f)
     tb:EnableMouse(true)
     tb:RegisterForDrag("LeftButton")
     tb:SetScript("OnDragStart", function() if not UI.Opt("locked") then f:StartMoving() end end)
@@ -209,6 +218,8 @@ function UI:CreateTitleBar(f)
     local reagents = FP.ReagentSearch:CreateButton(tb, 20)
     reagents:SetPoint("RIGHT", opts, "LEFT", -4, 0)
     f.leftButton = reagents
+    -- Under the game's art the close button sits over the frame's corner, with the other two its size beside it.
+    self:WindowChrome(f, nil, close, { opts, reagents })
     f.clearWay = self:Button(tb, L["Clear Waypoint"], 110, 20, function() FP.Waypoint:Clear() end)
     f.clearWay:SetPoint("RIGHT", reagents, "LEFT", -4, 0)
     f.clearWay:SetShown(FP.Waypoint:HasActive())

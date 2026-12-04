@@ -140,7 +140,7 @@ commands["debug de"] = function()
     local items = DE:Scan()
     FP:Print(("disenchant scan: %d items (bank %s)"):format(#items, FP.Inv.bankOpen and "open" or "closed, not scanned"))
     for _, it in ipairs(items) do
-        local where = (it.inBank and "bank " or "bag ") .. it.bag .. ":" .. it.slot
+        local where = it.inMail and "mailbox" or (it.inBank and "bank " or "bag ") .. it.bag .. ":" .. it.slot
         FP:Print(("%s ilvl %d, %s, %s, table %d%s"):format(it.link, it.level, it.bound and "soulbound" or "not bound", where,
             it.tableID, it.sets and (" |cffff5555in set: " .. table.concat(it.sets, ", ") .. "|r") or ""))
         for _, r in ipairs(DE:Results(it.tableID)) do
@@ -211,7 +211,7 @@ commands["debug degear"] = function()
     FP:Print(("disenchantable from other characters: %d"):format(#items))
     for _, it in ipairs(items) do
         print(("     %s %s %s ilvl %d, table %d, key %s"):format(FP.Alts:Label(FP.db.characters[it.owner]),
-            it.inBank and "bank" or "bags", it.link, it.level, it.tableID, it.guid or it.id))
+            it.inBank and "bank" or it.inMail and "mailbox" or "bags", it.link, it.level, it.tableID, it.guid or it.id))
     end
 end
 
@@ -387,12 +387,24 @@ commands["debug trainer"] = function()
         FP:Print(("  step: %s (%s) %s | line=%s | needs %s %s"):format(tostring(name), tostring(subText), tostring(serviceType),
             tostring(GetTrainerServiceSkillLine(step)), tostring(skill), tostring(rank)))
     end
+    -- The rows that make no item: a trainer's lower and higher ranks sit in the list among the recipes (seen at Lucan
+    -- Cordell and Charles Worth, 2026-12-04), so this shows what the client reports for them, to tell them from recipes.
+    for i = 1, GetNumTrainerServices() do
+        local name, serviceType, _, _, subText = GetTrainerServiceInfo(i)
+        if name and serviceType ~= "header" and i ~= step and not GetTrainerServiceItemLink(i) then
+            local skill, rank = GetTrainerServiceSkillReq(i)
+            FP:Print(("  row %d: %s (%s) %s | line=%s | needs %s %s | level %s | cost %s"):format(i, tostring(name), tostring(subText),
+                tostring(serviceType), tostring(GetTrainerServiceSkillLine(i)), tostring(skill), tostring(rank),
+                tostring(GetTrainerServiceLevelReq(i)), tostring(GetTrainerServiceCost(i))))
+        end
+    end
     FP:Print(("  filters: available=%s unavailable=%s used=%s"):format(tostring(GetTrainerServiceTypeFilter("available")),
         tostring(GetTrainerServiceTypeFilter("unavailable")), tostring(GetTrainerServiceTypeFilter("used"))))
     local mine, shipped = FP.db.trainers[id], FP.NpcData.trainers[id]
-    FP:Print(("  saved: skill=%s ranks=%s noRanks=%s | shipped: ranks=%s noRanks=%s classic=%s"):format(
-        tostring(mine and mine.skill), tostring(mine and mine.ranks), tostring(mine and mine.noRanks),
-        tostring(shipped and shipped.ranks), tostring(shipped and shipped.noRanks), tostring(shipped and shipped.classicRanks)))
+    FP:Print(("  saved: skill=%s topRank=%s topKnown=%s | shipped: topRank=%s topKnown=%s classic=%s minSkill=%s"):format(
+        tostring(mine and mine.skill), tostring(mine and mine.topRank), tostring(mine and mine.topKnown),
+        tostring(shipped and shipped.topRank), tostring(shipped and shipped.topKnown), tostring(shipped and shipped.classicRanks),
+        tostring(shipped and shipped.minSkill)))
     local parts = {}
     for cap = 75, 300, 75 do parts[#parts + 1] = cap .. "=" .. tostring(W.TeachesRank(id, cap)) end
     FP:Print("  teaches: " .. table.concat(parts, " "))
@@ -612,9 +624,11 @@ commands["debug route"] = function()
                     FP:Print(("  %d: train %s (level %d)"):format(s.skill, ranks[s.rank], s.level))
                 elseif s.kind == "gap" then
                     FP:Print(("  %d - %d: no recipe gives a skill up"):format(s.from, s.to))
+                elseif s.kind == "buy" then
+                    FP:Print(("  %d: buy item %d (tool)"):format(s.from, s.itemID))
                 else
                     FP:Print(("  %d - %d: %d x %s%s%s"):format(s.from, s.to, math.ceil(s.crafts - 1e-6),
-                        C_Spell.GetSpellName(s.recipeID) or s.recipeID, s.kind == "part" and " (parts)" or "",
+                        C_Spell.GetSpellName(s.recipeID) or s.recipeID, s.tool and " (tool)" or s.kind == "part" and " (parts)" or "",
                         s.learn and (" (learn at %d%s, %s)"):format(s.learnSkill, s.guess and "?" or "", s.how) or ""))
                 end
             end
@@ -661,11 +675,191 @@ for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "
     queueTraceFrame:RegisterUnitEvent(e, "player")
 end
 queueTraceFrame:RegisterEvent("CHAT_MSG_SKILL")
+-- The skill line event the runner stops a Skill Up Route step on (Core/QueueRunner.lua), traced a moment after it:
+-- whether it came at all, the rank the runner then reads, and whether the stop was asked (stopping) and taken.
+queueTraceFrame:RegisterEvent("SKILL_LINES_CHANGED")
 queueTraceFrame:SetScript("OnEvent", function(_, event, a, _, spellID)
     if event == "CHAT_MSG_SKILL" then return QueueTrace("skill: " .. tostring(a)) end
+    if event == "SKILL_LINES_CHANGED" then
+        local entry = FP.Queue.run and FP.Queue.run.entry
+        if not entry then return end
+        return C_Timer.After(0.1, function()
+            local rank
+            for _, p in ipairs(FP:GetProfessions()) do
+                if p.skillLine == entry.skillLine then rank = p.rank end
+            end
+            local run = FP.Queue.run
+            QueueTrace(("SKILL_LINES_CHANGED: %s rank %s until %s | run: batch=%s stopping=%s | repeats left %s | stop refused %s"):format(
+                entry.name or "?", tostring(rank), tostring(entry.untilSkill), tostring(run and run.batch),
+                tostring(run and run.stopping), tostring(C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts()),
+                tostring(FP.db.queueStopRefused)))
+        end)
+    end
     local run = FP.Queue.run -- the runner's own handler has already seen the event, so a batch may just have ended
     if not run and not FP.Queue.tail then return end
     QueueTrace(("%s spell %s | run: batch=%s made=%s stopping=%s | repeats left %s"):format(event, tostring(spellID),
         tostring(run and run.batch), tostring(run and run.made), tostring(run and run.stopping),
         tostring(C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts())))
 end)
+
+---------------------------------------------------------------------------
+-- /pf debug mem: run once to start measuring, again to stop and print. Between the two it adds up the memory each
+-- event handler and each redraw allocates (the growth of the Lua heap while it runs, so one that calls another
+-- counts the other's too), to find what makes the addon's memory climb. A garbage collection during a call hides
+-- that call's share, so the figures are a floor.
+---------------------------------------------------------------------------
+local METERED = {
+    UI = { "QueueRefresh", "Refresh", "UpdateList", "UpdateDetail", "RefreshFooter", "PollStations", "UpdateDisenchantMode" },
+    Queue = { "Update" }, Shop = { "Update", "SyncAuctionator", "Aggregate" }, Transfer = { "QueueUpdate", "Update" },
+    CooldownPanel = { "Update" }, CampPanel = { "Update" }, OrdersPanel = { "Update" },
+    GuidePanel = { "Invalidate", "Update", "Summary", "NextSteps" }, Guide = { "For" },
+    Launcher = { "QueueUpdate", "Update", "RefreshCounts" }, Tooltips = { "Changed" },
+    ZoneRecipes = { "Here", "Find", "Refresh" }, Waypoint = { "PlayerWorldPos" }, Planner = { "Plan" }, Inv = { "ScanBags", "ScanBank", "Owned" },
+}
+local meter
+
+-- The item data answers that arrived while measuring: [item ID] = { answers, the last one's success }.
+local itemAnswers = CreateFrame("Frame")
+itemAnswers:SetScript("OnEvent", function(_, _, itemID, success)
+    local e = meter.items[itemID] or { n = 0 }
+    meter.items[itemID] = e
+    e.n, e.success = e.n + 1, success
+end)
+
+local function Metered(label, fn)
+    local function Done(before, ...)
+        local grown = collectgarbage("count") - before
+        local m = meter and meter.by[label]
+        if m then
+            m.calls = m.calls + 1
+            if grown > 0 then m.kb = m.kb + grown end
+        end
+        return ...
+    end
+    if meter then meter.by[label] = { calls = 0, kb = 0 } end
+    return function(...) return Done(collectgarbage("count"), fn(...)) end
+end
+
+commands["debug mem"] = function()
+    if not meter then
+        meter = { by = {}, undo = {}, items = {}, at = GetTime() }
+        itemAnswers:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        for event, list in pairs(FP.debugHandlers) do
+            for i, h in ipairs(list) do
+                local fn = h.fn
+                h.fn = Metered(("event %s #%d"):format(event, i), fn)
+                meter.undo[#meter.undo + 1] = function() h.fn = fn end
+            end
+        end
+        for name, methods in pairs(METERED) do
+            local t = FP[name]
+            for _, method in ipairs(t and methods or {}) do
+                local fn = t[method]
+                if type(fn) == "function" then
+                    t[method] = Metered(name .. ":" .. method, fn)
+                    meter.undo[#meter.undo + 1] = function() t[method] = fn end
+                end
+            end
+        end
+        collectgarbage("collect")
+        UpdateAddOnMemoryUsage()
+        meter.start = GetAddOnMemoryUsage("ProfessionsForever")
+        return FP:Print("Measuring memory. Run /pf debug mem again in a minute or so.")
+    end
+    local m = meter
+    meter = nil
+    for _, undo in ipairs(m.undo) do undo() end
+    itemAnswers:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+    UpdateAddOnMemoryUsage()
+    local rows = {}
+    for label, e in pairs(m.by) do
+        if e.calls > 0 then rows[#rows + 1] = { label = label, calls = e.calls, kb = e.kb } end
+    end
+    table.sort(rows, function(a, b) return a.kb > b.kb end)
+    FP:Print(("Memory: %.0f seconds, addon grew %.0f KB. Top allocators (KB, calls):"):format(GetTime() - m.at,
+        GetAddOnMemoryUsage("ProfessionsForever") - m.start))
+    for i = 1, math.min(15, #rows) do
+        FP:Print(("  %8.0f  %6d  %s"):format(rows[i].kb, rows[i].calls, rows[i].label))
+    end
+    -- The items the server answered for more than once: asked for again and again, so most likely not in the game.
+    local again = {}
+    for itemID, e in pairs(m.items) do
+        if e.n > 1 then again[#again + 1] = ("%d x%d %s"):format(itemID, e.n, tostring(e.success)) end
+    end
+    table.sort(again)
+    if #again > 0 then FP:Print(("Items answered more than once (id, answers, success): %s"):format(table.concat(again, ", ", 1, math.min(40, #again)))) end
+end
+
+---------------------------------------------------------------------------
+-- /pf debug ghosts: finds the recipes of Data/Recipes.lua whose item the server doesn't have. The client can't tell:
+-- it says the item exists for all but 3 of the 329 that its own item table (ItemSparse) lacks (first run,
+-- 2026-12-04). So every recipe's item whose name is not loaded is asked of the server, and after the wait the ones
+-- still without a name are the rows: what the server answered, what the game says the recipe makes, and whether this
+-- character has learned it. Kept in FP.db.ghostCheck (the saved variables), to read after a /reload.
+---------------------------------------------------------------------------
+local GHOST_WAIT = 60 -- seconds given to the server to answer
+local ghostFrame = CreateFrame("Frame")
+
+commands["debug ghosts"] = function()
+    local T = C_TradeSkillUI
+    local asked, answers, total = {}, {}, 0
+    ghostFrame:SetScript("OnEvent", function(_, _, itemID, success) answers[itemID] = success end)
+    ghostFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    for recipeID, itemID in pairs(FP.RecipeOutputs) do
+        total = total + 1
+        if not C_Item.GetItemInfo(itemID) then -- asks the server for it when the client has not loaded it
+            asked[#asked + 1] = { recipe = recipeID, item = itemID }
+        end
+    end
+    FP:Print(("Asked the server for the items of %d of %d recipes. Results in %d seconds."):format(#asked, total, GHOST_WAIT))
+    C_Timer.After(GHOST_WAIT, function()
+        ghostFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+        table.sort(asked, function(a, b) return a.recipe < b.recipe end)
+        local lines, n = {}, { no = 0, silent = 0, yes = 0, learned = 0, differs = 0 }
+        for _, row in ipairs(asked) do
+            if not C_Item.GetItemNameByID(row.item) then
+                local server = answers[row.item] == nil and "silent" or answers[row.item] and "yes" or "no"
+                n[server] = n[server] + 1
+                local okOut, out = pcall(T.GetRecipeOutputItemData, row.recipe)
+                local okSchematic, schematic = pcall(T.GetRecipeSchematic, row.recipe, false)
+                local info = T.GetRecipeInfo(row.recipe)
+                local game = okOut and out and (out.itemID or (out.hyperlink and C_Item.GetItemInfoInstant(out.hyperlink))) or nil
+                local schematicItem = okSchematic and schematic and schematic.outputItemID or nil
+                if info and info.learned then n.learned = n.learned + 1 end
+                if (game or schematicItem) and (game or schematicItem) ~= row.item then n.differs = n.differs + 1 end
+                lines[#lines + 1] = ("%d\t%d\texists=%s\tgame=%s\tschematic=%s\tlisted=%s\tlearned=%s\tserver=%s"):format(
+                    row.recipe, row.item, tostring(C_Item.DoesItemExistByID(row.item)), tostring(game), tostring(schematicItem),
+                    tostring(info ~= nil), tostring(info and info.learned or false), server)
+            end
+        end
+        -- Everything the game itself reports for the first few of them and, to compare, for a few whose item did
+        -- load: how the game treats a recipe whose item nobody has found yet.
+        local samples, plain = {}, {}
+        local function Describe(recipeID, itemID, kind)
+            local _, link = C_Item.GetItemInfo(itemID) -- nothing at all comes back for an item with no data
+            local parts = { kind, "recipe " .. recipeID, "item " .. itemID, "itemLink=" .. tostring(link) }
+            for label, t in pairs({ info = T.GetRecipeInfo(recipeID), output = select(2, pcall(T.GetRecipeOutputItemData, recipeID)) }) do
+                for k, v in pairs(type(t) == "table" and t or {}) do
+                    if type(v) ~= "table" then parts[#parts + 1] = ("%s.%s=%s"):format(label, tostring(k), tostring(v)) end
+                end
+            end
+            table.sort(parts)
+            samples[#samples + 1] = table.concat(parts, " | ")
+        end
+        for _, row in ipairs(asked) do
+            if #samples < 6 and not C_Item.GetItemNameByID(row.item) then Describe(row.recipe, row.item, "0 hidden") end
+        end
+        -- For the found ones, recipes this character has not learned either, so only the item differs.
+        for recipeID, itemID in pairs(FP.RecipeOutputs) do
+            local info = #plain < 4 and C_Item.GetItemNameByID(itemID) and T.GetRecipeInfo(recipeID)
+            if info and not info.learned then plain[#plain + 1] = { recipe = recipeID, item = itemID } end
+        end
+        for _, row in ipairs(plain) do Describe(row.recipe, row.item, "0 found") end
+        FP.db.ghostCheck = { build = (select(2, GetBuildInfo())), at = date("%Y-%m-%d %H:%M"), asked = #asked, total = total, rows = lines,
+            samples = samples }
+        FP:Print(("Ghost recipes: of %d asked, %d items still have no name. The server said no for %d, gave no answer for %d, said yes for %d."):format(
+            #asked, #lines, n.no, n.silent, n.yes))
+        FP:Print(("  This character has learned %d of them, and the game names another item than our data for %d."):format(n.learned, n.differs))
+        FP:Print("  /reload to save the rows.")
+    end)
+end

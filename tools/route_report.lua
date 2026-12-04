@@ -41,6 +41,8 @@ end
 function FP.Waypoint.HasTrainer(recipeID)
     return (FP.RecipeSources[recipeID] or ""):find("T%l:") ~= nil or FP.NpcData.trainerRecipes[recipeID] ~= nil
 end
+function FP.RecipeHidden() return false end -- outside the game no item is hidden (Core/Core.lua)
+function FP.RecipeOtherFaction(recipeID) return FP.RecipeFaction[recipeID] == "H" end -- the report is an Alliance character's
 Load("Core/Guide.lua")
 
 local NAMES = { [129] = "First Aid", [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [185] = "Cooking",
@@ -77,7 +79,7 @@ local function Report(skillLine, from, to)
         else
             if s.guess then guesses = guesses + 1 end
             print(("   %3d - %3d %4d x %s%s%s"):format(s.from, s.to, math.ceil(s.crafts - 1e-6), Name(s.recipeID),
-                s.kind == "part" and "  (parts for later steps)" or "",
+                s.tool and "  (a tool the later steps need)" or s.kind == "part" and "  (parts for later steps)" or "",
                 ("  [%s, yellow %d, gray %d]"):format(not s.learnSkill and "starts known"
                     or ((s.how or "trainer") .. (s.guess and " skill about %d?" or " skill %d")):format(s.learnSkill),
                     FP.RecipeYellow[s.recipeID], FP.RecipeGray[s.recipeID])))

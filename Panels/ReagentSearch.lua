@@ -127,13 +127,15 @@ local function RowTooltip(row)
     UI:ShowTooltipIcon(r.icon)
 end
 
-local function RowClick(row)
+local function RowClick(row, button)
     local r = row.result
     if not r then return end
-    if IsControlKeyDown() then -- as in the recipe list: a look at the gear it makes, else the way to where it is learned
-        if FP.UI.PreviewRecipe(r.id) then return end
-        if not r.learned and FP.Waypoint:Available(r.id) then return FP.Waypoint:ForRecipe(r.id) end
+    -- As in the recipe list: right-click, the way to where it is learned; Ctrl-click, a look at the gear it makes.
+    if button == "RightButton" then
+        if not r.learned and FP.Waypoint:Available(r.id) then FP.Waypoint:ForRecipe(r.id) end
+        return
     end
+    if IsControlKeyDown() and FP.UI.PreviewRecipe(r.id) then return end
     if r.mine then return FP.UI:OpenRecipe(r.id, r.skillLine) end
     local alt = AltWhoKnows(r)
     if alt then
@@ -197,6 +199,15 @@ function Panel:Create()
     f.byName:SetPoint("TOPLEFT", 18, -40)
     f.byReagent = UI:Button(f, L["By Reagent"], 110, 22, function() Panel:SetMode("reagent") end)
     f.byReagent:SetPoint("LEFT", f.byName, "RIGHT", 6, 0)
+    -- They switch what the window searches: the game's tab art under the Forever skin.
+    f.byName.libTab, f.byReagent.libTab = true, true
+    UI:Reskin(f.byName)
+    UI:Reskin(f.byReagent)
+    -- The box the tabs stand on under the game's art: from their bottoms, 62 below the window's top, to its foot.
+    local box = UI:TabBox(f)
+    UI.BoxPanel(f) -- the list and its scroll bar keep inside the box
+    box:SetPoint("TOPLEFT", 9, -62) -- clear of the window frame's own border on every side
+    box:SetPoint("BOTTOMRIGHT", -7, 9)
 
     local search = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
     search:SetHeight(24)
@@ -232,7 +243,7 @@ function Panel:Create()
     f.header:SetTextColor(0.8, 0.8, 0.8)
 
     UI:AddPanelList(f, { name = "ProfessionsForeverReagentScroll", top = TOP, bottom = 12, rows = ROWS, rowH = ROW_H,
-        update = function() Panel:Update() end, tooltip = RowTooltip, onClick = RowClick,
+        update = function() Panel:Update() end, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
         build = function(row)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(ROW_H - 4, ROW_H - 4)

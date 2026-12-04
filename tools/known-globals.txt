@@ -13,6 +13,7 @@ BuyMerchantItem
 C_AddOns
 C_Calendar
 C_ChatInfo
+C_ClassColor
 C_Container
 C_CurrencyInfo
 C_CVar
@@ -36,6 +37,7 @@ ChatFrameUtil
 ClearCursor
 ClearOverrideBindings
 ClickSendMailItemButton
+collectgarbage
 ColorPickerFrame
 Constants
 ContinuableContainer
@@ -48,6 +50,7 @@ DressUpFrame
 DressUpLink
 EASY_DIFFICULTY_COLOR
 EllesmereUI
+EllesmereUIDB
 Enum
 EquipCursorItem
 FAIR_DIFFICULTY_COLOR
@@ -55,6 +58,7 @@ FauxScrollFrame_GetOffset
 FauxScrollFrame_OnVerticalScroll
 FauxScrollFrame_Update
 GameTooltip
+GetAddOnMemoryUsage
 GetBindingAction
 GetBindingKey
 GetBindingName
@@ -68,6 +72,7 @@ GetCVarBool
 geterrorhandler
 GetInboxHeaderInfo
 GetInboxItem
+GetInboxItemLink
 GetInboxNumItems
 GetInstanceInfo
 GetInventoryItemID
@@ -84,6 +89,7 @@ GetNumGroupMembers
 GetNumLootItems
 GetNumSubgroupMembers
 GetNumTrainerServices
+GetPlayerFacing
 GetProfessionInfo
 GetProfessions
 GetRealmName
@@ -96,6 +102,7 @@ GetTime
 GetTrainerServiceCost
 GetTrainerServiceInfo
 GetTrainerServiceItemLink
+GetTrainerServiceLevelReq
 GetTrainerServiceSkillLine
 GetTrainerServiceSkillReq
 GetTrainerServiceStepIndex
@@ -146,6 +153,7 @@ MerchantFrame
 Minimap
 MoneyInputFrame_SetCopper
 next
+NineSliceUtil
 NUM_TOTAL_EQUIPPED_BAG_SLOTS
 OpenAllBags
 pairs
@@ -232,10 +240,11 @@ UnitGUID
 UnitIsDeadOrGhost
 UnitLevel
 UnitName
+UnitPosition
 UnitReaction
 unpack
+UpdateAddOnMemoryUsage
 UpdateUIPanelPositions
 wipe
 WorldFrame
 xpcall
-GetPlayerFacing

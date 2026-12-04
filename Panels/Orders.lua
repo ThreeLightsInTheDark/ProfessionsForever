@@ -500,9 +500,16 @@ function Panel:Create()
             Panel:Update()
         end)
         UI:Tooltip(b, labels[key][2])
+        b.libTab = true -- they switch what the window lists: the game's tab art under the Forever skin
+        UI:Reskin(b)
         if i == 1 then b:SetPoint("TOPLEFT", 12, -34) else b:SetPoint("LEFT", f.tabs[TABS[i - 1]], "RIGHT", 6, 0) end
         f.tabs[key] = b
     end
+    -- The box the tabs stand on under the game's art: from their bottoms, 56 below the window's top, to its foot.
+    local box = UI:TabBox(f)
+    UI.BoxPanel(f) -- the list and its scroll bar keep inside the box
+    box:SetPoint("TOPLEFT", 9, -56) -- clear of the window frame's own border on every side
+    box:SetPoint("BOTTOMRIGHT", -7, 9)
 
     f.summary = UI:Text(f, 0)
     f.summary:SetPoint("TOPLEFT", 14, -64)
@@ -598,12 +605,19 @@ function Panel:Create()
             if SpellIsTargeting() then OpenAllBags() end -- the game still asks which item: it is picked in the bags
         end, true)
         b:SetAttribute("type", "item")
-        b:SetPoint("RIGHT", f, "TOPRIGHT", -UI.BAR_GUTTER - 2, -LIST_TOP - (i - 1) * ROW_H - ROW_H / 2)
+        b:SetPoint("RIGHT", f, "TOPRIGHT", -UI.PanelGutter(f) - 2, -LIST_TOP - (i - 1) * ROW_H - ROW_H / 2)
         b:SetFrameLevel(row:GetFrameLevel() + 2)
         UI:Tooltip(b, function(tip) tip:AddLine(L[ACTION_TIPS[b.merge and "stack" or "fill"]], 1, 1, 1, true) end)
         b:Hide()
         f.fills[i] = b
     end
+    -- They follow the list's gutter, which the skin sets; a skin picked in combat reaches them at the next change.
+    UI:OnSkinChanged(function()
+        if InCombatLockdown() then return end
+        for i, b in ipairs(f.fills) do
+            b:SetPoint("RIGHT", f, "TOPRIGHT", -UI.PanelGutter(f) - 2, -LIST_TOP - (i - 1) * ROW_H - ROW_H / 2)
+        end
+    end)
     FP:RegisterEvent("PLAYER_REGEN_DISABLED", function()
         for _, b in ipairs(f.fills) do b:Hide() end
         Panel:Update()

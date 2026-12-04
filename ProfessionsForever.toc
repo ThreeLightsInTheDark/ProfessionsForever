@@ -60,6 +60,7 @@ Libs\ThreeLightsLib\Dialog.lua
 Libs\ThreeLightsLib\Form.lua
 Libs\ThreeLightsLib\KeyBinding.lua
 Libs\ThreeLightsLib\Options.lua
+Libs\ThreeLightsLib\WhatsNew.lua
 UI\Common\ListHeader.lua
 UI\Common\CombatClose.lua
 UI\ExtraSpell.lua

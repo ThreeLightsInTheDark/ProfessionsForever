@@ -1,7 +1,6 @@
 local _, FP = ...
 local L = FP.L
 local UI = FP.UI
-local WHITE = UI.WHITE
 
 ---------------------------------------------------------------------------
 -- Header: the open skill line's bar (colored per profession) and the chat link button beside it.
@@ -62,6 +61,11 @@ local KITS = {
     [197] = "Tailoring", [185] = "Cooking", [356] = "Fishing", [129] = "FirstAid",
 }
 local DEFAULT_KIT = "DefaultBlue"
+local TAB_ART_H = 30 -- the height of a tab under the game's art
+local PORTRAIT_W = 60 -- the room the window's corner portrait takes at the left of the title and tab rows
+
+-- The game's own name for a profession in its art's names ("Mining", "FirstAid"); nil for one it has no art for.
+function UI.ProfessionArtName(skillLine) return KITS[skillLine] end
 
 local function FillKit(skillLine)
     local kit = KITS[skillLine]
@@ -269,16 +273,37 @@ function UI:RefreshProfessions()
         t.text:SetPoint("RIGHT", -4, 0)
         t.text:SetJustifyH("LEFT")
         t:SetPoint("LEFT", 0, 0)
+        t.libTab = true -- the game's tab art under the Forever skin
+        self:Reskin(t)
         f.overviewTab = t
     end
     local onOverview = self.page == "overview"
+    local open -- the skill line of the profession whose recipes show
     f.clearWay:ClearAllPoints()
     f.clearWay:SetPoint("RIGHT", f.leftButton, "LEFT", -4, 0)
     local titleAnchor = f.clearWay:IsShown() and f.clearWay or f.leftButton
+    -- Under the game's art (the Forever skin) the window has the round portrait in its top left corner, as the
+    -- game's own professions window has: the open profession's icon, or the addon's on the Overview. The title and
+    -- the tabs start right of it.
+    local art = self:UsesGameArt()
+    local portrait = art and FP.ICON or nil
+    -- The skill bar under the tabs, centered in its strip: under the game's art it is the height of the game's own,
+    -- which leaves its frame clear of the tabs' divider above and the panels below.
+    f.rank:SetHeight(art and 16 or 22)
+    -- The game's tabs are taller than our buttons, with room for the icon inside the rounded end.
+    local tabH, iconX = art and TAB_ART_H or 24, art and 14 or 4
+    f.profBar:SetHeight(tabH + 2)
+    f.overviewTab:SetHeight(tabH)
+    -- A resting tab's body sits low in the button and a selected one stands taller: icon and label follow it.
+    f.overviewTab.icon:SetPoint("LEFT", iconX, art and (onOverview and -1 or -4) or 0)
     f.title:ClearAllPoints()
-    f.title:SetPoint("LEFT", f.titleBar, "LEFT", 8, 0)
+    f.title:SetPoint("LEFT", f.titleBar, "LEFT", portrait and PORTRAIT_W or 8, 0)
     f.title:SetPoint("RIGHT", titleAnchor, "LEFT", -4, 0)
-    f.overviewTab.text:SetTextColor(onOverview and 1 or 0.8, onOverview and 0.82 or 0.8, onOverview and 0 or 0.8)
+    if self:UsesGameArt() then
+        f.overviewTab.text:SetTextColor(1, onOverview and 1 or 0.82, onOverview and 1 or 0)
+    else
+        f.overviewTab.text:SetTextColor(onOverview and 1 or 0.8, onOverview and 0.82 or 0.8, onOverview and 0 or 0.8)
+    end
     UI.SetSelected(f.overviewTab, onOverview)
 
     for i, p in ipairs(profs) do
@@ -309,17 +334,40 @@ function UI:RefreshProfessions()
             b.text:SetPoint("RIGHT", -6, 0)
             b.text:SetWordWrap(false)
             b.text:SetJustifyH("LEFT")
+            b.libTab = true -- the game's tab art under the Forever skin
+            self:Reskin(b)
             f.profButtons[i] = b
         end
         self:SetProfessionOpener(b, p)
         b.rank, b.maxRank = p.rank, p.maxRank
         b.icon:SetTexture(p.icon)
+        if not UI.CombatBlocked(b) then b:SetHeight(tabH) end
         b.text:SetText(p.name)
         if not UI.CombatBlocked(b) then b:Show() end
         local active = self.page == "recipes" and base and not FP:IsReadOnly() and (base.professionID == p.skillLine or base.professionName == p.name)
-        b.text:SetTextColor(active and 1 or 0.8, active and 0.82 or 0.8, active and 0 or 0.8)
+        if art then -- the game's tab colors: gold, and white on the selected tab
+            b.text:SetTextColor(1, active and 1 or 0.82, active and 1 or 0)
+        else
+            b.text:SetTextColor(active and 1 or 0.8, active and 0.82 or 0.8, active and 0 or 0.8)
+        end
         UI.SetSelected(b, active)
+        b.icon:SetPoint("LEFT", iconX, art and (active and -1 or -4) or 0)
+        if active and portrait then portrait = p.icon end
+        if active then open = p.skillLine end
     end
+    -- The recipe panel under the game's art: the game's own bronze-edged box over the open profession's picture.
+    if f.right then -- nil while the window is still being built
+        UI.PanelArt(f.right, open)
+        -- The box the tabs stand on under the game's art, around the skill bar's strip and the panels below it.
+        if not f.tabBox then
+            f.tabBox = self:TabBox(f)
+            f.tabBox:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -60)
+            f.tabBox:SetPoint("BOTTOMRIGHT", f.right, "BOTTOMRIGHT", 4, -4)
+        end
+    end
+    if f.libPortrait ~= portrait then self:SetPortrait(f, portrait) end
+    f.profBar:SetPoint("TOPLEFT", portrait and PORTRAIT_W or 8, -60 + f.profBar:GetHeight()) -- its bottom stays put
+    f.profBar:SetPoint("TOPRIGHT", -8, -60 + f.profBar:GetHeight())
     for i = #profs + 1, #f.profButtons do
         if not UI.CombatBlocked(f.profButtons[i]) then f.profButtons[i]:Hide() end
     end
@@ -332,8 +380,8 @@ function UI:LayoutProfessionBar()
     local f = self.frame
     if not f.overviewTab then return end
     local n = #FP:GetProfessions()
-    local barW = f.profBar:GetWidth()
-    if barW < 100 then barW = f:GetWidth() - 16 end
+    -- The bar's own width lags a change of its left edge by a frame, so it is worked out from the window's.
+    local barW = f:GetWidth() - 8 - (f.libPortrait and PORTRAIT_W or 8)
     local gap = 4
     local w = (barW - n * gap) / (n + 1)
     f.overviewTab:SetWidth(w)
@@ -369,13 +417,15 @@ function UI:CreateHeader(f)
     f.rank = rank
     rank:SetPoint("CENTER")
     local flat = self:Button(rank, "", 320, 22)
+    flat.libBare = true -- under the game's art (the Forever skin) the bar's own frame stands in for this box
+    self:Reskin(flat)
     flat:EnableMouse(false)
     flat:SetAllPoints()
     flat.text:Hide()
     flat.bar = CreateFrame("StatusBar", nil, flat)
     flat.bar:SetPoint("TOPLEFT", 1, -1)
     flat.bar:SetPoint("BOTTOMRIGHT", -1, 1)
-    flat.bar:SetStatusBarTexture(WHITE)
+    self:SkinBar(flat.bar) -- flat, or EllesmereUI's bar texture under its skin
     flat.label = self:Text(flat.bar, 0, "CENTER")
     flat.label:SetPoint("CENTER")
     flat.label:SetTextColor(1, 1, 1)

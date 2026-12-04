@@ -8,9 +8,12 @@ Queue.ROWS, Queue.ROW_H = ROWS, ROW_H
 local STOP_MACRO = "/stopcasting"
 local MISSING, BANK, MAIL = FP.UI.STATUS_COLORS.missing, FP.UI.STATUS_COLORS.bank, FP.UI.MAIL_COLOR
 local COVERED = FP.UI.STATUS_COLORS.partial -- missing, but another character's queue is making all of it
-local WARN, BANK_MARK = RGBToColorCode(unpack(MISSING)) .. "! |r", RGBToColorCode(unpack(BANK)) .. "! |r"
-local COVERED_MARK = RGBToColorCode(unpack(COVERED)) .. "! |r"
-local MAIL_MARK = RGBToColorCode(unpack(MAIL)) .. "! |r"
+local ALTS = FP.UI.ALT_COLOR -- materials another character sends
+-- A row's marks: a "!" for each place its materials have to come from, in this order, then a space.
+local WARN, BANK_MARK = RGBToColorCode(unpack(MISSING)) .. "!|r", RGBToColorCode(unpack(BANK)) .. "!|r"
+local COVERED_MARK = RGBToColorCode(unpack(COVERED)) .. "!|r"
+local MAIL_MARK = RGBToColorCode(unpack(MAIL)) .. "!|r"
+local ALT_MARK = RGBToColorCode(unpack(ALTS)) .. "!|r"
 local DIFF_COLORS, DIFF_LABELS, WHITE_RGB = FP.UI.DIFF_COLORS, FP.UI.DIFF_LABELS, FP.UI.WHITE_RGB
 local TURNS = { [1] = "Turns Yellow at %d", [2] = "Turns Green at %d", [3] = "Turns Gray at %d" }
 
@@ -61,6 +64,19 @@ function Queue:AddViewPicker(f)
         return items
     end)
     f.pick:SetPoint("RIGHT", f.pinBtn, "LEFT", -6, 0)
+end
+
+-- What other characters are to send for an entry: what this character doesn't hold of a reagent (Queue:EntryFetch)
+-- less what nobody has (Queue:EntryShortages). nil when nothing.
+local function FromAlts(notHeld, missing)
+    if not notHeld then return nil end
+    local short, out = {}, {}
+    for _, m in ipairs(missing or {}) do short[m.itemID] = (short[m.itemID] or 0) + m.qty end
+    for _, m in ipairs(notHeld) do
+        local n = m.qty - (short[m.itemID] or 0)
+        if n > 0 then out[#out + 1] = { itemID = m.itemID, qty = n } end
+    end
+    return #out > 0 and out or nil
 end
 
 -- Which of an entry's missing reagents other characters' queues are making (Queue:Cover): [itemID] = { text = "Name
@@ -131,8 +147,8 @@ function Queue:Update()
     end
     local short, shortCount = view and {} or self:EntryShortages(), 0
     for _ in pairs(short) do shortCount = shortCount + 1 end
-    local inBank, inMail, bankCount, mailCount = {}, {}, 0, 0
-    if not view then inBank, inMail = self:EntryFetch() end
+    local inBank, inMail, notHeld, bankCount, mailCount = {}, {}, {}, 0, 0
+    if not view then inBank, inMail, notHeld = self:EntryFetch() end
     for _ in pairs(inBank) do bankCount = bankCount + 1 end
     for _ in pairs(inMail) do mailCount = mailCount + 1 end
     local unlearnedCount = 0
@@ -154,6 +170,7 @@ function Queue:Update()
         if Whole(t.to) > t.from then reach[#reach + 1] = L["%s: %d to %d"]:format(t.name, t.from, Whole(t.to)) end
     end
     f.skill:SetText(table.concat(reach, ", "))
+    f.skillTotals = totals
     local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
     FauxScrollFrame_Update(f.scroll, #data, shown, ROW_H)
     f.scroll.barSetRange(math.max(0, #data - shown) * ROW_H)
@@ -166,6 +183,7 @@ function Queue:Update()
             row:SetAlpha(self.dragFrom == row.index and 0.4 or 1)
             row.icon:SetTexture(q.icon)
             row.missing, row.fromBank, row.fromMail = short[q], inBank[q], inMail[q]
+            row.fromAlts = FromAlts(notHeld[q], row.missing)
             -- Only the open profession's requirements can be read, so other professions' rows show this once opened.
             local noTools = not view and self:IsOpen(q) and FP.Tools:Missing(q.id)
             row.noTools = noTools and #noTools > 0 and noTools or nil
@@ -183,21 +201,23 @@ function Queue:Update()
             row.plan, row.recipeID = plan[q], q.id
             local diffColor = row.plan and DIFF_COLORS[row.plan.difficulty]
             local name = row.unlearned and (q.name .. " *") or q.name
-            if row.plan and FP.db.showSkillChance and row.plan.chance > 0 then
-                name = name .. " " .. FP.UI.Hex(diffColor or WHITE_RGB) .. math.floor(row.plan.chance * 100 + 0.5) .. "%|r"
-            end
+            local showChance = row.plan and FP.db.showSkillChance and row.plan.chance > 0
+            row.chance:SetText(showChance and (math.floor(row.plan.chance * 100 + 0.5) .. "%") or "")
+            row.chance:SetTextColor(unpack(diffColor or WHITE_RGB))
             local gain = row.plan and Whole(row.plan.gain) or 0
             row.gain:SetText(gain > 0 and "+" .. gain or "")
             row.gain:SetTextColor(unpack(diffColor or WHITE_RGB))
-            row.name:SetText(allCovered and COVERED_MARK .. name or (row.missing or row.noTools) and WARN .. name
-                or (row.fromBank and BANK_MARK .. name)
-                or (row.fromMail and MAIL_MARK .. name) or name)
+            local marks = (allCovered and COVERED_MARK or (row.missing or row.noTools) and WARN or "")
+                .. (row.fromBank and BANK_MARK or "") .. (row.fromMail and MAIL_MARK or "")
+                .. (row.fromAlts and ALT_MARK or "")
+            row.name:SetText(marks ~= "" and (marks .. " " .. name) or name)
             if row.unlearned then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(unpack(diffColor or WHITE_RGB)) end
             row.icon:SetDesaturated(row.unlearned)
             if not row.qty:HasFocus() then row.qty:SetText(q.qty) end
             row:Show()
         else
             row.index, row.missing, row.fromBank, row.fromMail, row.noTools, row.unlearned, row.enchant = nil, nil, nil, nil, nil, nil, nil
+            row.fromAlts = nil
             row.madeBy, row.plan, row.recipeID, row.untilSkill = nil, nil, nil, nil
             row:Hide()
         end
@@ -243,7 +263,7 @@ function Queue:Create()
             UI:OpenRecipe(q.id, q.skillLine)
         end,
         tooltip = function(row)
-            if not (row.missing or row.fromBank or row.fromMail or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
+            if not (row.missing or row.fromBank or row.fromMail or row.fromAlts or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
             local plan = row.plan
             if plan then
                 local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB
@@ -300,6 +320,12 @@ function Queue:Create()
                     GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, MAIL[1], MAIL[2], MAIL[3])
                 end
             end
+            if row.fromAlts then
+                GameTooltip:AddLine(L["From your other characters (see the Transfer Planner):"], 1, 1, 1)
+                for _, m in ipairs(row.fromAlts) do
+                    GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, ALTS[1], ALTS[2], ALTS[3])
+                end
+            end
         end,
         build = function(row)
             Queue:AttachDrag(row)
@@ -342,13 +368,19 @@ function Queue:Create()
                 end
                 if q then Queue:SetQty(q, v, key) end
             end)
-            -- Expected skill ups from the row's crafts, "+3", in its skill up color.
+            -- Expected skill ups from the row's crafts, "+3", and before it the skill up chance, "46%", both in its
+            -- skill up color. Fixed widths keep the two columns lined up down the rows, as in the recipe list.
             row.gain = UI:Text(row, 0)
             row.gain:SetPoint("RIGHT", row.qty.minus, "LEFT", -6, 0)
             row.gain:SetJustifyH("RIGHT")
+            row.gain:SetWidth(28)
+            row.chance = UI:Text(row, 0)
+            row.chance:SetPoint("RIGHT", row.gain, "LEFT", -4, 0)
+            row.chance:SetJustifyH("RIGHT")
+            row.chance:SetWidth(40)
             row.name = UI:Text(row, 0)
             row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-            row.name:SetPoint("RIGHT", row.gain, "LEFT", -4, 0)
+            row.name:SetPoint("RIGHT", row.chance, "LEFT", -4, 0)
             row.name:SetWordWrap(false)
         end })
 
@@ -375,12 +407,38 @@ function Queue:Create()
     f.stopCraft:Hide()
     -- The skill the whole queue should reach, per profession, at the right of the status line.
     f.skill = UI:Text(f, -1)
-    f.skill:SetPoint("BOTTOMRIGHT", -14, 80)
+    f.skill:SetPoint("RIGHT", f, "BOTTOMRIGHT", -14, 86)
     f.skill:SetJustifyH("RIGHT")
+    -- A text takes no mouse, so a frame over it shows what it means.
+    local skillHover = CreateFrame("Frame", nil, f)
+    skillHover:SetAllPoints(f.skill)
+    skillHover:EnableMouse(true)
+    UI:Tooltip(skillHover, function(tip)
+        local gray = 0.8
+        tip:AddLine(L["Expected Skill"], 1, 1, 1)
+        tip:AddLine(L["The skill this queue should take each profession to, crafted from the top down, starting at the skill now. An estimate: each craft counts for its chance of a skill up, so the real result can end a little higher or lower."], gray, gray, gray, true)
+        for _, t in ipairs(f.skillTotals or {}) do
+            local to = Whole(t.to)
+            if to > t.from then
+                tip:AddLine(" ")
+                tip:AddDoubleLine(t.name, L["%d to %d"]:format(t.from, to), 1, 0.82, 0, 1, 1, 1)
+                if t.route then tip:AddLine(L["A Skill Up Route step counts no further than the skill it stops at. The queue keeps crafting it until then, so that skill is reached."], gray, gray, gray, true) end
+                if t.cap > 0 and to >= t.cap and t.cap < 300 then tip:AddLine(L["%d is the cap of the rank trained. Crafts past it give no skill ups until the next rank is trained."]:format(t.cap), gray, gray, gray, true) end
+            end
+        end
+        local unlearned = f.skillTotals and f.skillTotals.unlearned or 0
+        if unlearned > 0 then
+            tip:AddLine(" ")
+            tip:AddLine(L["%d queued recipe(s) not learned yet are not counted."]:format(unlearned), 1, 0.82, 0, true)
+        end
+    end, "ANCHOR_TOP")
+    -- A long status takes a second line. Both texts hang on their middle, so two lines spread into the gaps above
+    -- and below the one line: between the buttons under it and the list over it.
     f.status = UI:Text(f, -1)
-    f.status:SetPoint("BOTTOMLEFT", 14, 80)
+    f.status:SetPoint("LEFT", f, "BOTTOMLEFT", 14, 86)
     f.status:SetPoint("RIGHT", f.skill, "LEFT", -8, 0)
-    f.status:SetWordWrap(false)
+    f.status:SetWordWrap(true)
+    f.status:SetMaxLines(2)
 
     -- Own frame above the rows, so the list can't cover it; it never takes the mouse.
     local notice = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -388,7 +446,7 @@ function Queue:Create()
     notice:SetPoint("BOTTOMRIGHT", -14, 104)
     notice:SetHeight(44)
     notice:SetFrameLevel(f:GetFrameLevel() + 20)
-    UI:Skin(notice, "button")
+    UI:Skin(notice, "button", true) -- solid: it lies over the list's rows, whose text would show through
     notice:SetBackdropBorderColor(1, 0.82, 0, 1)
     notice.text = UI:Text(notice, 1, "CENTER")
     notice.text:SetPoint("LEFT", 8, 0)

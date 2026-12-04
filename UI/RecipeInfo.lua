@@ -88,10 +88,15 @@ function UI.ForeverIcon(recipeID)
 end
 
 -- Adds where a recipe comes from (source text, trainers, vendors) to `tip`, GameTooltip unless given. A learned one gets
--- no waypoint hint: Ctrl-click doesn't set one for it. `pv`: the options' previewer's made-up source ({ trainers }), as
+-- no waypoint hint: right-click doesn't set one for it. `pv`: the options' previewer's made-up source ({ trainers }), as
 -- the game's source text needs the profession open.
 function UI.AddSourceLines(recipeID, learned, tip, pv)
     tip = tip or GameTooltip
+    if not pv and not learned and FP.RecipeHidden(recipeID) then
+        tip:AddLine(L["Not Discovered Yet"], 1, 0.82, 0)
+        tip:AddLine(L["Nobody has found what this recipe makes yet, so where it is learned is not known."], 0.8, 0.8, 0.8, true)
+        return
+    end
     local src, trainers, sold, loading
     local quests, dropped, found = {}, nil, nil
     if pv then
@@ -109,7 +114,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     local tag = not pv and UI.ForeverTagText(recipeID)
     if tag then tip:AddLine(tag, 0.5, 0.8, 1, true) end
     if src and hasSrc then tip:AddLine(src, 1, 0.82, 0, true) end
-    -- One trainer on one line; more under a "Trained by" line, nearest first.
+    -- One trainer on one line; more under a "Trained by" line, in W:TrainersFor's order: the ones that train you at your skill first, each part nearest first.
     if #trainers == 1 then
         tip:AddLine(L["Trained by: %s"]:format(TrainerWhere(trainer)), 1, 0.82, 0, true)
     elseif trainer then
@@ -151,14 +156,15 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
             tip:AddLine(L["Recipes a trainer doesn't offer are usually sold by a vendor, dropped, or earned from a quest."], 0.6, 0.6, 0.6, true)
         end
     end
-    if not learned and FP.Waypoint:Available(recipeID) and (trainer or sold or quests[1] or dropped or found) and not UI.PreviewLink(recipeID) then
-        tip:AddLine(L["Ctrl-click: set a waypoint"], 0.5, 0.8, 1)
+    if not learned and FP.Waypoint:Available(recipeID) and (trainer or sold or quests[1] or dropped or found) then
+        tip:AddLine(L["Right-click: set a waypoint"], 0.5, 0.8, 1)
     end
 end
 
--- One line on where a recipe is learned from (the nearest trainer, and how many others), and whether a location is
+-- One line on where a recipe is learned from (the trainer the waypoint goes to, and how many others), and whether a location is
 -- known to set a waypoint to.
 function UI.SourceSummary(recipeID)
+    if FP.RecipeHidden(recipeID) then return L["Not Discovered Yet"], false end
     local trainers = FP.Waypoint:TrainersFor(recipeID)
     if trainers[1] then
         local text = L["Trained by: %s"]:format(TrainerWhere(trainers[1]))

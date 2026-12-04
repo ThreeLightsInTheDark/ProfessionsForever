@@ -15,8 +15,9 @@ do
     local classic, data = FP.ClassicNpcs, FP.NpcData
     for _, kind in ipairs({ "trainers", "bankers", "vendors" }) do
         for id, entry in pairs(classic[kind]) do
-            -- The classic database's list of a trainer's ranks stays beside whatever players recorded of them.
-            local ranks = entry.ranks
+            -- The classic database's list of a trainer's ranks stays beside whatever players recorded of them, and so
+            -- does the skill ForeverTDB says it asks for before it trains you.
+            local ranks, minSkill = entry.ranks, entry.minSkill
             entry.ranks = nil
             local recorded = data[kind][id]
             if recorded then
@@ -26,6 +27,7 @@ do
                 data[kind][id] = entry
             end
             data[kind][id].classicRanks = ranks
+            data[kind][id].minSkill = minSkill
         end
     end
     data.artisan = classic.artisan
@@ -43,8 +45,10 @@ function W.SourceIds(recipeID, kinds)
 end
 
 -- A trainer's window names each recipe by what it makes ("Steel Bar" for Smelt Steel), or by its own name when it
--- makes nothing (an enchant). Recordings are kept by recipe ID, so those names are matched to recipes here, in the
--- client's own language.
+-- makes nothing (an enchant). Recordings are kept by recipe ID, so a service is matched to recipes here: by the item
+-- it makes when the window gives one, else by its name, in the client's own language. The item comes first because
+-- names are shared: the client has a second Black Mageweave Vest recipe (439086, for an item that is not in the
+-- game) beside the real one (12048, item 9998), and matching by name credited the trainer with both.
 local byName, byItem, lineOf
 
 local function IndexRecipes()
@@ -72,7 +76,7 @@ function W.TaughtRecipes(services)
     if not byName then IndexRecipes() end
     local found, lines = {}, {}
     for i, s in ipairs(services) do
-        local ids = s.name and byName[s.name] or s.item and byItem[s.item]
+        local ids = s.item and byItem[s.item] or s.name and byName[s.name]
         found[i] = ids or false
         if ids and #ids == 1 then lines[lineOf[ids[1]]] = (lines[lineOf[ids[1]]] or 0) + 1 end
     end

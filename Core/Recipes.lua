@@ -19,7 +19,7 @@ function R:Reload()
     local linked = FP:IsReadOnly() -- your favorites don't apply to another player's recipes
     for _, id in ipairs(ids) do
         local info = C_TradeSkillUI.GetRecipeInfo(id)
-        if info and info.name then
+        if info and info.name and not FP.RecipeOtherFaction(id) then
             local e = { id = id, name = info.name, icon = info.icon, learned = info.learned,
                 difficulty = info.relativeDifficulty, categoryID = info.categoryID,
                 verb = info.abilityVerb or info.alternateVerb, allVerb = info.abilityAllVerb,
@@ -64,6 +64,7 @@ function R:LoadAlt(viewing)
     local known = FP.db.characters[viewing.key].known
     local learned = {}
     for id in ((known and known[line]) or ""):gmatch("%d+") do learned[tonumber(id)] = true end
+    local otherSide = FP.Alts:IsOtherFaction(FP.db.characters[viewing.key])
     local data = FP.db.professionData[line]
     local categoryOf = {}
     for id, cat in ((data and data.recipeCategory) or ""):gmatch("(%d+),(%d+)") do categoryOf[tonumber(id)] = tonumber(cat) end
@@ -72,7 +73,7 @@ function R:LoadAlt(viewing)
         id = tonumber(id)
         local info = C_TradeSkillUI.GetRecipeInfo(id)
         local name = info and info.name or C_Spell.GetSpellName(id)
-        if name then
+        if name and not FP.RecipeOtherFaction(id, otherSide) then
             local made = FP.RecipeOutputs[id]
             local e = { id = id, name = name, learned = learned[id] == true,
                 icon = info and info.icon or made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(id),

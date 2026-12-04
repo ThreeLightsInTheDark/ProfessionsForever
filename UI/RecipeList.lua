@@ -212,6 +212,32 @@ local function DockCompareTooltips(left)
 end
 
 -- The row under the mouse. With the tooltip shown only while the detail key is held, the key going down or up
+-- Under the game's art (the Forever skin) a category row has the game's own gold list header behind it
+-- (ListHeaderVisualTemplate: "Options_ListExpand" in three pieces, 26 high), scaled to the row and indented with it.
+local function CategoryBar(row, on, depth, open)
+    on = on and UI:UsesGameArt()
+    local bar = row.categoryBar
+    if not bar then
+        if not on then return end
+        bar = { row:CreateTexture(nil, "BACKGROUND"), row:CreateTexture(nil, "BACKGROUND"), row:CreateTexture(nil, "BACKGROUND") }
+        bar[1]:SetAtlas("Options_ListExpand_Left")
+        bar[2]:SetAtlas("Options_ListExpand_Right")
+        bar[3]:SetAtlas("_Options_ListExpand_Middle")
+        bar[3]:SetPoint("TOPLEFT", bar[1], "TOPRIGHT")
+        bar[3]:SetPoint("BOTTOMRIGHT", bar[2], "BOTTOMLEFT")
+        row.categoryBar = bar
+    end
+    for _, tex in ipairs(bar) do tex:SetShown(on) end
+    if not on then return end
+    local h = row:GetHeight()
+    local k = h / 26
+    bar[1]:SetSize(C_Texture.GetAtlasInfo("Options_ListExpand_Left").width * k, h)
+    bar[2]:SetSize(C_Texture.GetAtlasInfo("Options_ListExpand_Right").width * k, h)
+    bar[1]:SetPoint("TOPLEFT", depth * 10, 0)
+    bar[2]:SetPoint("TOPRIGHT", 0, 0)
+    bar[2]:SetAtlas(open and "Options_ListExpand_Right_Expanded" or "Options_ListExpand_Right") -- its - or +
+end
+
 -- shows or hides it without the mouse moving.
 local hovered
 FP:RegisterEvent("MODIFIER_STATE_CHANGED", function()
@@ -254,7 +280,14 @@ function UI:EnsureRows(n)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
         row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
         row.name:SetWordWrap(false)
-        row:SetScript("OnClick", function(s)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row:SetScript("OnClick", function(s, btn)
+            if btn == "RightButton" then
+                -- A recipe not learned yet: a waypoint to where it is learned. Nothing else takes a right-click here.
+                local e = s.recipeID and FP.Recipes.byID[s.recipeID]
+                if e and not e.learned and FP.Waypoint:Available(e.id) then FP.Waypoint:ForRecipe(e.id) end
+                return
+            end
             if s.categoryID then
                 local collapsed = FP.db.collapsedCategories
                 collapsed[s.categoryID] = (not collapsed[s.categoryID]) or nil
@@ -265,10 +298,7 @@ function UI:EnsureRows(n)
             if not s.recipeID then return end
             local e = FP.Recipes.byID[s.recipeID]
             if UI.LinkOrTrack(C_TradeSkillUI.GetRecipeLink(s.recipeID), e) then return end
-            if IsControlKeyDown() and e then
-                if UI.PreviewRecipe(e.id) then return end
-                if not e.learned and FP.Waypoint:Available(e.id) then return FP.Waypoint:ForRecipe(e.id) end
-            end
+            if IsControlKeyDown() and e and UI.PreviewRecipe(e.id) then return end
             UI:Select(s.recipeID)
         end)
         row:SetScript("OnEnter", function(s)
@@ -312,23 +342,37 @@ function UI:UpdateList()
     local offset = FauxScrollFrame_GetOffset(f.scroll)
     local a = self:GetAccent()
     local skill = select(2, RankInfo()) or 0
+    local art = UI:UsesGameArt()
     for i, row in ipairs(self.rows) do
         local item = (i <= self.numRows) and data[offset + i] or nil
         local e = item and item.recipe
         local category = item and item.category
         row.name:ClearAllPoints()
+        -- Under the mouse: the game's own hover band under its art, a faint white wash elsewhere.
+        if art then row.hl:SetAtlas("Professions_Recipe_Hover") else row.hl:SetColorTexture(1, 1, 1, 0.08) end
+        CategoryBar(row, category ~= nil, item and item.depth or 0, item and item.open)
         if category then
             ---@cast item -?
             row.recipeID, row.categoryID = nil, category.id
             row.icon:Hide()
             row.fav:Hide()
+            row.forever:Hide() -- a row reused from a recipe kept its mark
             row.bar:Hide()
             row.mats:SetText("")
-            row.name:SetPoint("LEFT", 6 + item.depth * 10, 0)
-            row.name:SetPoint("RIGHT", -4, 0)
-            row.name:SetTextColor(a[1], a[2], a[3])
-            row.name:SetText((item.open and "- " or "+ ") .. category.name .. " (" .. item.count .. ")")
-            row.sel:SetColorTexture(1, 1, 1, 0.06)
+            if art then
+                -- The game's header carries its own - or + at the right; the name stands in its gold.
+                row.name:SetPoint("LEFT", 10 + item.depth * 10, 0)
+                row.name:SetPoint("RIGHT", -26, 0)
+                row.name:SetTextColor(1, 0.82, 0)
+                row.name:SetText(category.name .. " (" .. item.count .. ")")
+                row.sel:SetColorTexture(0, 0, 0, 0)
+            else
+                row.name:SetPoint("LEFT", 6 + item.depth * 10, 0)
+                row.name:SetPoint("RIGHT", -4, 0)
+                row.name:SetTextColor(a[1], a[2], a[3])
+                row.name:SetText((item.open and "- " or "+ ") .. category.name .. " (" .. item.count .. ")")
+                row.sel:SetColorTexture(1, 1, 1, 0.06)
+            end
             row:Show()
         elseif e then
             ---@cast item -?
@@ -355,7 +399,13 @@ function UI:UpdateList()
             row.name:SetText(e.learned and e.name or (e.name .. " *"))
             row.mats:SetText(ChanceText(e, skill) .. FP.Cooldowns:RowText(e.id) .. (#ev.reagents > 0 and CraftableText(ev, bags, bank, alts) or ""))
             row.mats:SetTextColor(1, 1, 1)
-            if e.id == FP.selected then row.sel:SetColorTexture(a[1], a[2], a[3], 0.25) else row.sel:SetColorTexture(0, 0, 0, 0) end
+            if e.id ~= FP.selected then
+                row.sel:SetColorTexture(0, 0, 0, 0)
+            elseif art then
+                row.sel:SetAtlas("Professions_Recipe_Active") -- the game's gold band on the selected recipe
+            else
+                row.sel:SetColorTexture(a[1], a[2], a[3], 0.25)
+            end
             row:Show()
         else
             row.recipeID, row.categoryID = nil, nil

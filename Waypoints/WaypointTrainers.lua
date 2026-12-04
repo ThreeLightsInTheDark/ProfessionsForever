@@ -39,29 +39,56 @@ local function WantedCap(profession)
     return RANK_STEP
 end
 
--- Which ranks a trainer teaches can't be read from its title (a "Superior Cook" is not a rank, and some trainers have
--- no title), so it comes from data, each a ",75,150," list of caps:
---   ranks: what the trainer's window has offered (in your own entry, and in the shipped recordings of other players);
---   noRanks: what it was seen not to offer;
---   classicRanks: every rank the classic database lists for it (shipped entries only), the fallback for the rest.
-local function Listed(list, cap)
-    return list ~= nil and list:find("," .. cap .. ",", 1, true) ~= nil
+-- Rule 1 (the owner's, 2026-12-04): a trainer titled by rank teaches the ranks below its own. Betty Quin, Journeyman
+-- Enchanter, teaches Apprentice; an Expert teaches up to Journeyman, an Artisan up to Expert, a Master all four.
+-- Only what a trainer's window was seen to offer, or not to, overrides it. The 1.12 lists agree for 125 of the 139
+-- trainers so titled; 11 of the rest are the specialization trainers ("Master Gnome Engineer"), who teach few ranks
+-- or none, so only a title of exactly a rank and a craft counts.
+-- [the title's first word] = the cap of the rank it names; Master stands one rank above Artisan.
+local TITLE_CAPS = { journeyman = 150, expert = 225, artisan = 300, master = 375 }
+
+local function TitleCap(sub)
+    return sub and TITLE_CAPS[sub:lower():match("^(%a+) %a+$")]
 end
 
-local function AddCap(list, cap)
-    if Listed(list, cap) then return list end
-    return (list or ",") .. cap .. ","
-end
+-- What a trainer's window showed is kept on its entry (yours, and the shipped recordings of other players):
+--   topRank: the highest rank seen in its rank box, by cap (0: its window has no rank box, so it teaches none);
+--   topKnown: true when that is its top rank for certain, and not just the highest a visitor has been shown.
+-- A trainer nobody has seen goes by its title, and one with no rank in its title ("Mining Trainer", "Superior Cook",
+-- or none at all) by classicRanks, a ",75,150," list of every rank the classic database has for it (shipped entries
+-- only).
 
 -- True when the trainer teaches the rank, false when it is known not to, nil when nothing says either way. What you
--- have seen in game wins over other players' recordings, and those over the classic database.
-function W.TeachesRank(npcId, cap)
+-- have seen in game comes first, then other players' recordings, then the title's rank, then the classic database.
+-- `sub`: the trainer's title, for one with no entry.
+function W.TeachesRank(npcId, cap, sub)
     local mine, shipped = FP.db.trainers[npcId], FP.NpcData.trainers[npcId]
     for _, e in ipairs({ mine or false, shipped or false }) do
-        if e and Listed(e.ranks, cap) then return true end
-        if e and Listed(e.noRanks, cap) then return false end
+        if e and e.topRank then
+            if cap <= e.topRank then return true end
+            if e.topKnown then return false end
+        end
     end
-    if shipped and shipped.classicRanks then return Listed(shipped.classicRanks, cap) end
+    local titleCap = TitleCap(mine and mine.sub or shipped and shipped.sub or sub)
+    if titleCap then return cap < titleCap end
+    local classic = shipped and shipped.classicRanks
+    if classic then return classic:find("," .. cap .. ",", 1, true) ~= nil end
+end
+
+-- Your skill in a profession, by its name or skill line; 0 when you don't have it.
+local function SkillIn(profession, line)
+    for _, p in ipairs(FP:GetProfessions()) do
+        if p.name == profession or (line and p.skillLine == line) then return p.rank or 0 end
+    end
+    return 0
+end
+
+-- Whether the trainer trains you at that skill. ForeverTDB has the skill a trainer asks for before it trains you at
+-- all (minSkill): what its "Train me" option asks for (Georgio Bolero, Artisan Tailor: 125), or, for one whose every
+-- spell needs more (the blacksmithing specialization trainers), the least those spells ask for.
+function W.TrainsAt(npcId, skill)
+    local t = FP.NpcData.trainers[npcId]
+    return not (t and t.minSkill and t.minSkill > skill)
 end
 
 local function Filter(list, pred)
@@ -165,9 +192,10 @@ function W:NearestTrainer(profession, cap)
     W.Search("sub", db, function()
         local cands = TrainerCandidates(db, zoneDB, profession)
         -- Trainers known to teach the rank you need; failing that, the ones nothing is known about.
-        local wanted = cap or WantedCap(profession)
-        local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted) == true end)
-        if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted) == nil end) end
+        local wanted, skill = cap or WantedCap(profession), SkillIn(profession)
+        cands = Filter(cands, function(c) return W.TrainsAt(c.id, skill) end)
+        local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == true end)
+        if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == nil end) end
 
         local pick, dist = W.PickNearest(pool)
         if not pick then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
@@ -204,26 +232,48 @@ local function DropId(list, npcId)
 end
 
 -- Adds the trainers in a "1,2,3" list that are of your faction and not in `seen` yet, but for those in `skip`.
+-- `seen`: [npc id] = its entry, for the ids already added.
 local function AddUsable(out, seen, ids, skip)
     for v in (ids or ""):gmatch("%d+") do
         local id = tonumber(v)
         local t = not seen[id] and not HasId(skip, id) and W.KnownEntry("trainers", id)
         if t and W.Usable(t, "trainers", id) then
-            seen[id] = true
+            seen[id] = t
             out[#out + 1] = t
         end
     end
 end
 
--- Every recorded or shipped trainer of your faction that teaches the recipe, nearest first: the built-in sources,
--- your own recordings and other players' shipped ones, all by the recipe's ID. A trainer whose full list you saw
--- without the recipe is left out.
+-- [recipe ID] = its profession's skill line, from the list of every profession's recipes.
+local recipeLine
+local function RecipeLine(recipeID)
+    if not recipeLine then
+        recipeLine = {}
+        for line, ids in pairs(FP.RecipeLines) do
+            for v in ids:gmatch("%d+") do recipeLine[tonumber(v)] = line end
+        end
+    end
+    return recipeLine[recipeID]
+end
+
+-- Every recorded or shipped trainer of your faction that teaches the recipe (the built-in sources, your own
+-- recordings and other players' shipped ones, all by the recipe's ID): the ones that train you at your skill
+-- (W.TrainsAt) nearest first, then the ones that don't yet, nearest first. A trainer whose full list you saw without
+-- the recipe is left out.
 function W:TrainersFor(recipeID)
-    local out, seen, skip = {}, {}, FP.db.trainerNot[recipeID]
-    AddUsable(out, seen, W.SourceIds(recipeID, "T"), skip)
-    AddUsable(out, seen, FP.db.trainerRecipes[recipeID])
-    AddUsable(out, seen, FP.NpcData.trainerRecipes[recipeID], skip)
-    return W.SortNearest(out)
+    local all, seen, skip = {}, {}, FP.db.trainerNot[recipeID]
+    AddUsable(all, seen, W.SourceIds(recipeID, "T"), skip)
+    AddUsable(all, seen, FP.db.trainerRecipes[recipeID])
+    AddUsable(all, seen, FP.NpcData.trainerRecipes[recipeID], skip)
+    local idOf = {}
+    for id, t in pairs(seen) do idOf[t] = id end
+    local skill, out, later = SkillIn(nil, RecipeLine(recipeID)), {}, {}
+    for _, t in ipairs(W.SortNearest(all)) do
+        local list = W.TrainsAt(idOf[t], skill) and out or later
+        list[#list + 1] = t
+    end
+    for _, t in ipairs(later) do out[#out + 1] = t end
+    return out
 end
 
 -- Whether any trainer, of either faction, teaches the recipe: one the data names that you have not seen without it.
@@ -285,41 +335,37 @@ local function UnitSubtitle()
     return line and line.leftText
 end
 
-local function DropCap(list, cap)
-    if not Listed(list, cap) then return list end
-    list = list:gsub("," .. cap .. ",", ",", 1)
-    if list ~= "," then return list end
-end
-
--- What a visit saw wins over what was recorded before: a rank seen offered leaves noRanks, and the other way round.
-local function SawRank(entry, cap, offered)
-    local yes, no = "ranks", "noRanks"
-    if not offered then yes, no = no, yes end
-    entry[yes], entry[no] = AddCap(entry[yes], cap), DropCap(entry[no], cap)
+-- Versions up to 0.10.9 kept two lists per trainer, the ranks seen offered and not offered. Those written before
+-- 0.10.7 were wrong (the rank a window showed was taken for the one after yours, whichever it was), and nothing tells
+-- them from the later ones, so the lists are dropped on login. A trainer's next visit notes its top rank.
+function W:DropRankLists()
+    for _, entry in pairs(FP.db.trainers) do entry.ranks, entry.noRanks = nil, nil end
 end
 
 -- The skill a rank's service asks for, and the cap that rank gives. Keep in step with RANK_CAPS in tools/gen_npcs.py.
 local RANK_BY_SKILL = { [0] = 75, [50] = 150, [125] = 225, [200] = 300 }
 
--- A trainer's rank shows as its own service, apart from the recipes, even once you know it: Trixie Quikswitch shows
--- Journeyman Engineer, already known, to someone at Expert. The skill that service asks for tells which rank it is.
--- When you are at your cap and the trainer shows a lower rank, or none while its list hides nothing, it doesn't offer
--- the next one. `step` is that service's index, or nil.
-local function RecordRanks(entry, step)
-    local line = step and GetTrainerServiceSkillLine(step) or entry.skill
-    local cap, atCap
-    for _, p in ipairs(FP:GetProfessions()) do
-        if p.name == line then cap, atCap = p.maxRank, p.rank >= p.maxRank end
+-- A trainer's window shows one rank in a box of its own, the highest it teaches that you can learn or already know,
+-- and its other ranks as rows at the top of the list, before the recipes. The skill a rank's service asks for tells
+-- which rank it is. Seen 2026-12-04: Betty Quin, Journeyman Enchanter, has Apprentice in the box and no rank rows;
+-- Lucan Cordell, Expert Enchanter, has Journeyman in the box and an Apprentice row; Charles Worth, Expert Tailor,
+-- shows a character without Tailoring Apprentice in the box and Journeyman and Expert rows, so he teaches Expert
+-- against his title.
+-- A list that hides nothing shows every rank the trainer teaches, so the highest of them is its top rank for certain
+-- (none at all: it teaches no rank). A filtered list only says the trainer teaches at least the highest rank seen.
+-- `step` is the box's service index, or nil; `rows` the caps of the rank rows; `whole` whether the list hides nothing.
+local function RecordRanks(entry, step, rows, whole)
+    local top
+    if step then
+        top = RANK_BY_SKILL[select(2, GetTrainerServiceSkillReq(step))]
+        if not top then return end
+        entry.skill = entry.skill or GetTrainerServiceSkillLine(step)
     end
-    local taught = step and RANK_BY_SKILL[select(2, GetTrainerServiceSkillReq(step))]
-    if taught then
-        SawRank(entry, taught, true)
-        entry.skill = entry.skill or line
-    end
-    local nextCap = (cap or 0) + RANK_STEP
-    if not atCap or nextCap > MAX_CAP or (taught and taught >= nextCap) then return end
-    if taught or (not step and GetTrainerServiceTypeFilter("available") and GetTrainerServiceTypeFilter("unavailable")) then
-        SawRank(entry, nextCap, false)
+    for _, cap in ipairs(rows) do top = math.max(top or 0, cap) end
+    if whole then
+        entry.topRank, entry.topKnown = top or 0, true
+    elseif top and top > (entry.topRank or -1) then
+        entry.topRank, entry.topKnown = top, nil
     end
 end
 
@@ -401,7 +447,7 @@ local function ScanTrainer()
             -- A profession trainer's recipes name their skill, which doubles as the trainer's profession.
             local skill, rank = GetTrainerServiceSkillReq(i)
             services[#services + 1] = { name = name, item = link and C_Item.GetItemInfoInstant(link), rank = rank,
-                cost = GetTrainerServiceCost(i) }
+                cost = GetTrainerServiceCost(i), line = not link and GetTrainerServiceSkillLine(i) or nil }
             if type(skill) == "string" and skill ~= "" then skills[skill] = (skills[skill] or 0) + 1 end
         end
     end
@@ -436,7 +482,18 @@ local function ScanTrainer()
     local top, topN = nil, 0
     for skill, n in pairs(skills) do if n > topN then top, topN = skill, n end end
     entry.skill = top or entry.skill -- a list with every recipe learned and hidden names no skill
-    RecordRanks(entry, step)
+    -- The rank rows: at the top of the list, before the first recipe, each making no item, of the trainer's
+    -- profession, and asking the skill a rank asks.
+    local isRecipe, rows = {}, {}
+    for _, service in pairs(from) do isRecipe[service] = true end
+    for _, service in ipairs(services) do
+        if isRecipe[service] then break end
+        if service.line and service.line == entry.skill and RANK_BY_SKILL[service.rank] then rows[#rows + 1] = RANK_BY_SKILL[service.rank] end
+    end
+    -- With its rank filtered out of the list, the box's index lies past the list's end (28 of 18 at Lucan Cordell
+    -- with Already Known unticked, 2026-12-04): what it points at is then not a row of the list, and is left unread.
+    local boxHidden = step and step > GetNumTrainerServices()
+    RecordRanks(entry, not boxHidden and step or nil, rows, complete and not boxHidden)
     FP.GuidePanel:Invalidate() -- the leveling route goes by the skill a trainer asks
     if learned > 0 then FP:Print(L["Learned %d recipes from %s."]:format(learned, npc)) end
     if noted > 0 then FP:Print(L["Noted %d recipes that %s does not teach."]:format(noted, npc)) end

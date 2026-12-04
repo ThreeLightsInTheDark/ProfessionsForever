@@ -75,7 +75,8 @@ local function Source(recipeID, here, rank)
 end
 
 -- The unlearned recipes of this character's professions that the creature (its NPC ID) drops, as the Drops setting
--- lists them where you are, for its tooltip (Tooltips/Drops.lua): { { name, profession }, ... } by name. A creature
+-- lists them where you are, for its tooltip (Tooltips/Drops.lua): { { name, profession, chance }, ... } by name
+-- (chance: W.DropChance's, nil where it is not known). A creature
 -- on your side is left out, and so are the recipes this character ignored here unless Show Ignored is on.
 local lineDrops = {} -- [skill line] = { [creature] = { recipe, ... } }
 function Zone:DropsFrom(npcId)
@@ -103,7 +104,7 @@ function Zone:DropsFrom(npcId)
             local spec = FP.RecipeSpecialization[id]
             if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and (FP.db.zoneShowIgnored or not ignoredHere[id])
                 and not (scope == "zone" and select(2, Drop(id, here))) then
-                out[#out + 1] = { name = C_Spell.GetSpellName(id), profession = p.name }
+                out[#out + 1] = { name = C_Spell.GetSpellName(id), profession = p.name, chance = W.DropChance(id, "D", npcId) }
             end
         end
     end
@@ -170,7 +171,7 @@ function Zone:Find(here)
         for v in (FP.RecipeLines[p.skillLine] or ""):gmatch("%d+") do -- gathering professions have no recipes
             local id = tonumber(v)
             local spec = FP.RecipeSpecialization[id] -- a Goblin Engineer's recipe is no use to a Gnomish Engineer
-            if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) then
+            if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and not FP.RecipeHidden(id) and not FP.RecipeOtherFaction(id) then
                 local kind, npc, spot, need = Source(id, here, p.rank)
                 local item, held
                 if kind then item, held = RecipeItem(id) end

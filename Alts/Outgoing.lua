@@ -595,25 +595,30 @@ FP:RegisterEvent("MAIL_CLOSED", function(self)
     self:Changed("sends")
 end)
 
--- The current character's inbox, read while its mailbox is open: what waits there is counted as its own. Mail with a
--- cash-on-delivery charge isn't: it isn't yours until it is paid for. The inbox changes in bursts (opening it, taking
--- several items), so it is read once on the next frame.
+-- The current character's inbox, read while its mailbox is open: what waits there is counted as its own, and its gear
+-- is saved for Disenchanting Mode. Mail with a cash-on-delivery charge isn't: it isn't yours until it is paid for.
+-- The inbox changes in bursts (opening it, taking several items), so it is read once on the next frame. With
+-- Syndicator in use its own scan is used for both, and it says when that changed.
 local scanPending
 local function ScanInbox()
     scanPending = false
-    if FP.Alts:UsesSyndicator() then return end -- its own scan is used, and it says when that changed
+    if FP.Alts:UsesSyndicator() then return end
     if not MailFrame:IsShown() then return end -- closed since: the inbox reads as empty then
-    local counts = {}
+    local counts, attachments = {}, {}
     for mail = 1, (GetInboxNumItems()) do
         local _, _, _, _, _, cod, _, itemCount = GetInboxHeaderInfo(mail)
         if itemCount and cod == 0 then
             for attachment = 1, ATTACHMENTS_MAX_RECEIVE do
-                local _, itemID, _, count = GetInboxItem(mail, attachment)
-                if itemID then counts[itemID] = (counts[itemID] or 0) + count end
+                local _, itemID, _, count, quality = GetInboxItem(mail, attachment)
+                if itemID then
+                    counts[itemID] = (counts[itemID] or 0) + count
+                    attachments[#attachments + 1] = { itemLink = GetInboxItemLink(mail, attachment), quality = quality }
+                end
             end
         end
     end
     FP.Alts:SetMail(counts)
+    FP.Alts:SetMailGear(attachments)
     FP:Changed("inventory")
 end
 FP:RegisterEvent("MAIL_INBOX_UPDATE", function()
@@ -623,14 +628,16 @@ FP:RegisterEvent("MAIL_INBOX_UPDATE", function()
 end)
 
 ---------------------------------------------------------------------------
--- Collecting what the queue and the sends need from the open mailbox (the Transfer Planner's Collect from Mailbox button)
+-- Collecting from the open mailbox: what the queue and the sends need (the Transfer Planner's Collect from Mailbox
+-- button), or exact pieces of gear (Disenchanting Mode's)
 ---------------------------------------------------------------------------
 -- The game hands over one attachment at a time and needs a moment for each, and a mail that is emptied disappears and
 -- moves the others up. So one stack is taken per step, then the inbox is looked through again. Whole stacks only (a
 -- stack in the mail can't be split), never from cash-on-delivery mail (taking it would pay), and it stops when the bags
 -- are full, the mailbox closes, or everything wanted is taken.
 local COLLECT_STEP = 0.4
-local collecting -- [itemID] = still wanted, while a collect is under way
+Outgoing.COLLECT_STEP = COLLECT_STEP -- Disenchanting Mode waits on a collect by it
+local collecting -- [itemID or item link] = still wanted, while a collect is under way
 
 local function FreeBagSlots()
     local free = 0
@@ -646,14 +653,15 @@ local function CollectStep()
         if itemCount and cod == 0 then
             for attachment = 1, ATTACHMENTS_MAX_RECEIVE do
                 local _, itemID, _, count = GetInboxItem(mail, attachment)
-                local want = itemID and collecting[itemID]
+                local key = itemID and (collecting[itemID] and itemID or GetInboxItemLink(mail, attachment))
+                local want = key and collecting[key]
                 if want and want > 0 then
                     if FreeBagSlots() == 0 then
                         collecting = nil
-                        return FP:Print(L["Your bags are full. Make room, then click Collect from Mailbox again."])
+                        return FP:Print(L["Your bags are full. Make room, then collect again."])
                     end
                     TakeInboxItem(mail, attachment)
-                    collecting[itemID] = want - count
+                    collecting[key] = want - count
                     return C_Timer.After(COLLECT_STEP, CollectStep)
                 end
             end
@@ -671,6 +679,15 @@ function Outgoing:Collect(needs)
     end
     if not any then return false end
     collecting = want
+    CollectStep()
+    return true
+end
+
+-- links: { [item link] = how many }, each taken by its exact link. Returns false when a collect is already under way
+-- or no mailbox is open.
+function Outgoing:CollectLinks(links)
+    if collecting or not MailFrame:IsShown() or next(links) == nil then return false end
+    collecting = links
     CollectStep()
     return true
 end

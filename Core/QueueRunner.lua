@@ -23,6 +23,15 @@ local function CraftsFromBags(q)
     return n == math.huge and 0 or math.min(n, q.qty)
 end
 
+-- Whether what one craft of the entry makes fits in the bags. An entry that makes no item always does.
+local function HasRoom(q)
+    return not q.output or FP.Inv:HasRoom(q.output.itemID, q.output.qty)
+end
+
+local function BagsFull(q)
+    return L["Your bags are full: no room for %s. Make room, then click Craft Queue to continue."]:format(q.name)
+end
+
 function Queue:SetStatus(text)
     self.status = text
     self:Update()
@@ -33,7 +42,7 @@ end
 -- movement keys such as space cancel the cast.
 WorldFrame:HookScript("OnMouseDown", function()
     local run = Queue.run
-    if not (run and run.ready) or InCombatLockdown() or not Queue:IsOpen(run.entry) then return end
+    if not (run and run.ready and run.entry) or InCombatLockdown() or not Queue:IsOpen(run.entry) then return end
     Queue:HideNotice()
     Queue:Step(true)
 end)
@@ -100,7 +109,14 @@ local function StopBatch(run)
     if not ok or (C_TradeSkillUI.GetRemainingRecasts() or 0) > 0 then return StopRefused() end
     run.stopping = true
     C_Timer.After(0.3, function()
-        if Queue.run == run and run.stopping and not UnitCastingInfo("player") then Queue:FinishBatch() end
+        if Queue.run ~= run or not run.stopping then return end
+        if not UnitCastingInfo("player") then return Queue:FinishBatch() end
+        -- The next craft began before the skill up was known, and only the player can cancel a cast.
+        local q = run.entry
+        local msg = L["%s: skill %d reached. Click Stop Craft or move to cancel the craft under way."]:format(q.name, q.untilSkill)
+        FP:Print(msg)
+        Queue:SetStatus(msg)
+        Queue:ShowNotice(msg)
     end)
 end
 
@@ -288,9 +304,18 @@ function Queue:NextEntry()
             else
                 self.skip[q] = true
                 self.skipped = self.skipped + 1
+                self.skippedNames[#self.skippedNames + 1] = q.name
                 FP:Print(L["Skipping %s: not enough materials in your bags."]:format(q.name))
             end
         end
+    end
+end
+
+-- The first queued enchant the character can apply. The run leaves enchants to the player (Queue:NextEntry) and ends
+-- by showing this one in the main window, where the Enchant button is.
+local function FirstEnchant(self)
+    for _, q in ipairs(self:Data()) do
+        if q.enchant and q.skillLine and self:IsLearned(q) then return q end
     end
 end
 
@@ -306,8 +331,22 @@ function Queue:Step(fromClick)
         if self.noTools > 0 then msg = msg .. " " .. L["%d recipes skipped (missing tools)."]:format(self.noTools) end
         if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (not learned)."]:format(self.unlearned) end
         if self.enchants > 0 then msg = msg .. " " .. L["%d enchant(s) left to apply with the Enchant button."]:format(self.enchants) end
-        return self:Stop(msg)
+        local e = FirstEnchant(self)
+        if not e then return self:Stop(msg) end
+        -- Enchanting has to be opened first, which takes a click: the run waits for one on Craft Queue.
+        if not fromClick and not self:IsOpen(e) then
+            self.token = (self.token or 0) + 1 -- disarm the watchdog: nothing is expected to cast now
+            self.run = { ready = true }
+            local prompt = L["Click Craft Queue to open %s."]:format(e.name)
+            self:SetStatus(prompt)
+            if self.frame and self.frame:IsShown() then self:ShowNotice(prompt) else FP:Print(prompt) end
+            return
+        end
+        self:Stop(msg)
+        return FP.UI:OpenRecipe(e.id, e.skillLine)
     end
+    -- The game refuses a craft whose item has nowhere to go, so the run stops here and says why.
+    if not HasRoom(q) then return self:Stop(BagsFull(q)) end
     if not fromClick then return self:Ready(q) end
     if not self:IsOpen(q) then
         self.run = { entry = q, waiting = true }
@@ -329,9 +368,14 @@ function Queue:Ready(q, changed)
     -- where batches can't be stopped part way: otherwise it is crafted in one batch like any other entry.
     local p = open and q.untilSkill and not StopCall() and Profession(q.skillLine)
     if p then msg = L["%s: skill %d of %d. Click the game world for the next batch."]:format(q.name, p.rank or 0, q.untilSkill) end
-    self:SetStatus(msg)
     -- Opening a profession needs a click on the button; crafting in the open one takes a world click.
-    if not (self.frame and self.frame:IsShown()) then FP:Print(msg)
+    -- With the window open the prompt is the notice box's, so the status line under it says what the run skipped
+    -- for want of materials instead of the same words again.
+    local shown = self.frame and self.frame:IsShown()
+    local skipped = #self.skippedNames > 0
+        and L["Skipped %s: not enough materials in your bags."]:format(table.concat(self.skippedNames, ", ")) or ""
+    self:SetStatus(shown and not changed and skipped or msg)
+    if not shown then FP:Print(msg)
     elseif changed then self:ShowNotice()
     else self:ShowNotice(msg) end
 end
@@ -468,6 +512,7 @@ function Queue:StartRun()
     end
     if run or #self:Data() == 0 then return end
     self.skip, self.skipped, self.cooling, self.noTools, self.unlearned, self.enchants, self.run = {}, 0, 0, 0, 0, 0, {}
+    self.skippedNames = {} -- the entries skipped for want of materials, for the status line
     self.routeTold = {} -- the route's entries whose short batches were explained in chat this run
     self:Step(true)
 end
@@ -512,8 +557,10 @@ local function OnEvent(event, _, _, spellID)
             if run.made >= run.batch or run.stopping then Queue:FinishBatch() else Queue:Arm() FP:Changed("queue") end
         elseif event ~= "UNIT_SPELLCAST_SUCCEEDED" and spellID == run.entry.id then
             if OwnStop() then return end -- our own stop click: its handler deals with it
+            -- The player canceled the craft the entry no longer needed: on to the next entry.
+            if run.stopping then return Queue:FinishBatch() end
             KeepTail(run) -- a craft already under way may still complete
-            Queue:Stop(L["Crafting interrupted."])
+            Queue:Stop(HasRoom(run.entry) and L["Crafting interrupted."] or BagsFull(run.entry))
         end
     end
 end

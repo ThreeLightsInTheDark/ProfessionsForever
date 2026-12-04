@@ -135,10 +135,12 @@ end
 ---------------------------------------------------------------------------
 -- Scan
 ---------------------------------------------------------------------------
--- Disenchantable items in the carried bags and the bank, never what is worn. The bank is read live while it is open,
--- otherwise from the gear saved at the last visit (Inv:ScanBank). Each:
--- { bag, slot, guid, itemID, link, name, icon, quality, level, sellPrice, bound, inBank, tableID, sets = { names } or nil }
+-- Disenchantable items in the carried bags, the bank and the mailbox, never what is worn. The bank is read live while
+-- it is open, otherwise from the gear saved at the last visit (Inv:ScanBank); the mailbox as Alts:OwnMailGear has it.
+-- Each: { bag, slot, guid, itemID, link, name, icon, quality, level, sellPrice, bound, inBank, tableID, sets = { names } or nil }
 -- guid is the item's own GUID, which follows it when it moves to another slot (nil for bank gear saved before it was kept).
+-- A mailbox item has inMail set and no bag, slot or GUID; its `id` is "mail:", its link and how many of that link came
+-- before it.
 -- The list entry for an item link, { itemID, link, name, icon, quality, level, sellPrice, tableID }, or nil when it
 -- can't be disenchanted. Also nil while the game hasn't loaded the item; it is asked for, and GET_ITEM_INFO_RECEIVED
 -- follows once it has.
@@ -182,24 +184,34 @@ function DE:Scan()
     else
         for _, g in ipairs(FP.chardb.bankGear or {}) do Add(g.bag, g.slot, g.link, g.bound, true, g.guid, g.sets) end
     end
+    local seen = {}
+    for _, g in ipairs(FP.Alts:OwnMailGear()) do
+        local e = Entry(g.link)
+        if e then
+            seen[g.link] = (seen[g.link] or 0) + 1
+            e.inMail, e.bound, e.id = true, false, "mail:" .. g.link .. ":" .. seen[g.link]
+            out[#out + 1] = e
+        end
+    end
     return out
 end
 
 -- The disenchantable gear your other characters could mail to this one: their unbound gear as last saved
 -- (Alts:Gear), from the characters that may supply materials (same faction, not turned off on the Alt Inventory
 -- page), in name order. Each is an entry as above without bag or slot (it can't be acted on from here), plus
--- owner (the character's key) and inBank; bound is always false. Items from Syndicator have no GUID, so they get `id`
--- instead: owner, link and how many of that link came before it on that character.
+-- owner (the character's key) and inBank or inMail; bound is always false. Items from Syndicator and the mailbox have
+-- no GUID, so they get `id` instead: owner, link and how many of that link came before it on that character.
 function DE:ScanOthers()
     local out, Alts = {}, FP.Alts
     for _, key in ipairs(Alts:Eligible()) do
         local seen = {}
-        local bags, bank = Alts:Gear(key)
-        for _, part in ipairs({ { bags, false }, { bank, true } }) do
+        local bags, bank, mail = Alts:Gear(key)
+        for _, part in ipairs({ { bags }, { bank, "inBank" }, { mail, "inMail" } }) do
             for _, g in ipairs(part[1]) do
                 local e = Entry(g.link)
                 if e then
-                    e.owner, e.inBank, e.bound, e.guid = key, part[2], false, g.guid
+                    e.owner, e.bound, e.guid = key, false, g.guid
+                    if part[2] then e[part[2]] = true end
                     if not g.guid then
                         seen[g.link] = (seen[g.link] or 0) + 1
                         e.id = key .. ":" .. g.link .. ":" .. seen[g.link]

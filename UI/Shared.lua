@@ -177,3 +177,31 @@ local DIFF_COLORS = {
 local DIFF_LABELS = { [0] = "Skill Up: Optimal", [1] = "Skill Up: Medium", [2] = "Skill Up: Easy", [3] = "Skill Up: Trivial" }
 local WHITE_RGB = { 1, 1, 1 }
 UI.DIFF_COLORS, UI.DIFF_LABELS, UI.WHITE_RGB = DIFF_COLORS, DIFF_LABELS, WHITE_RGB
+
+-- A recipe panel under the game's art (the Forever skin): the game's own bronze-edged box with its corner ornaments
+-- ("common-insideframe", as around its crafting window's recipe), over the picture the game has for the profession
+-- (skillLine; none without one). Under any other skin the panel is the skin's own box. For the recipe panel and
+-- Disenchanting Mode's panel; call it again when the skin or the profession changes.
+function UI.PanelArt(panel, skillLine)
+    local art = UI:UsesGameArt()
+    if art and not panel.box then
+        panel.box = panel:CreateTexture(nil, "BORDER")
+        panel.box:SetAtlas("common-insideframe")
+        panel.box:SetAllPoints()
+        panel.picture = panel:CreateTexture(nil, "BACKGROUND")
+        panel.picture:SetPoint("TOPLEFT", 4, -4)
+        panel.picture:SetPoint("BOTTOMRIGHT", -4, 4)
+    end
+    if panel.box then
+        local name = art and skillLine and UI.ProfessionArtName(skillLine) or nil
+        local picture = name and "Professions-Recipe-Background-" .. name
+        local has = picture ~= nil and C_Texture.GetAtlasInfo(picture) ~= nil
+        if has then panel.picture:SetAtlas(picture) end
+        panel.picture:SetShown(has)
+        panel.box:SetShown(art)
+    end
+    if (panel.libBare or false) ~= art then
+        panel.libBare = art
+        UI:Reskin(panel)
+    end
+end

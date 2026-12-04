@@ -7,7 +7,7 @@ FP.Alts = Alts
 --                           mail = { [itemID] = n } (what waits in its mailbox, see "Mail" below),
 --                           fromSyndicator, cooldowns = { [recipeID] = { name, icon, prof, readyAt, ignored } } }
 --                           professions = { [skillLine] = ... }, queue = { crafting queue entries },
---                           deGear = { bags = { gear }, bank = { gear } } (see "Gear" below) }
+--                           deGear = { bags = { gear }, bank = { gear }, mail = { gear } } (see "Gear" below) }
 -- Cooldowns are kept by Core/Cooldowns.lua, professions by Alts/AltProfessions.lua, the queue by Core/Queue.lua.
 -- With Syndicator active it does the tracking: other characters' item counts are read from its saved data at login
 -- (kept in memory only) and nothing is scanned or copied here, so bags and bank stay empty in the record.
@@ -202,10 +202,11 @@ local function AddGear(gear, slots)
     end
 end
 
--- Item counts { bags, bank, mail } and unbound gear { gearBags, gearBank } from one character's Syndicator data.
+-- Item counts { bags, bank, mail } and unbound gear { gearBags, gearBank, gearMail } from one character's Syndicator data.
 local function ReadSyndicator(data)
-    local bags, bank, mail, gearBags, gearBank = {}, {}, {}, {}, {}
+    local bags, bank, mail, gearBags, gearBank, gearMail = {}, {}, {}, {}, {}, {}
     AddSlots(mail, data.mail) -- a flat list of the attachments in its mailbox
+    AddGear(gearMail, data.mail)
     for _, slots in pairs(type(data.bags) == "table" and data.bags or {}) do
         AddSlots(bags, slots)
         AddGear(gearBags, slots)
@@ -220,7 +221,7 @@ local function ReadSyndicator(data)
         AddSlots(bank, slots)
         AddGear(gearBank, slots)
     end
-    return { bags = bags, bank = bank, mail = mail, gearBags = gearBags, gearBank = gearBank }
+    return { bags = bags, bank = bank, mail = mail, gearBags = gearBags, gearBank = gearBank, gearMail = gearMail }
 end
 
 -- The current character under Syndicator: its bank and mailbox are counted from Syndicator's record of it, so they
@@ -241,6 +242,7 @@ function OwnChanged()
     own = nil
     FP.Planner:Invalidate()
     FP:Changed("inventory")
+    FP:Changed("gear") -- its mailbox: gear another character just mailed this one
 end
 
 -- The current character's bank counts from Syndicator; nil without it, or before it is ready (Inv:Owned then uses
@@ -325,6 +327,8 @@ end
 -- Every character saves the unbound uncommon-or-better weapons and armor in its bags and bank as { guid, link },
 -- whether or not Syndicator is in use, since only this addon's own scan (Core/Inventory.lua) knows the items' GUIDs.
 -- Each part is replaced by its next scan: the bags whenever they change, the bank at each visit.
+-- Its mailbox's gear is saved too, as { link } (an attachment has no GUID), at each mailbox visit (Alts/Outgoing.lua).
+-- With Syndicator in use its record of the mailbox is used instead, as it also knows what was mailed since.
 function Alts:SetGear(where, gear)
     local rec = self:Current()
     if not rec then return end
@@ -333,14 +337,35 @@ function Alts:SetGear(where, gear)
     FP.Outgoing:PruneGear() -- gear asked for that is gone now
 end
 
--- The unbound gear another character holds: bags, bank, each a list of { guid, link }. A part it hasn't saved yet (not
--- logged in, or not at its bank, since this was added) comes from Syndicator, without GUIDs. As with item counts, a
--- character hidden in Syndicator holds nothing here.
+-- The unbound gear another character holds: bags, bank, each a list of { guid, link }, and mailbox, a list of { link }.
+-- A bags or bank part it hasn't saved yet (not logged in, or not at its bank, since this was added) comes from
+-- Syndicator, without GUIDs. As with item counts, a character hidden in Syndicator holds nothing here.
 function Alts:Gear(key)
     local ix = index[key]
-    if self:UsesSyndicator() and not ix then return NOTHING, NOTHING end
+    if self:UsesSyndicator() and not ix then return NOTHING, NOTHING, NOTHING end
     local g = FP.db.characters[key].deGear
-    return g and g.bags or ix and ix.gearBags or NOTHING, g and g.bank or ix and ix.gearBank or NOTHING
+    return g and g.bags or ix and ix.gearBags or NOTHING, g and g.bank or ix and ix.gearBank or NOTHING,
+        ix and ix.gearMail or g and g.mail or NOTHING
+end
+
+-- The current character's mailbox was read: `attachments` as Syndicator keeps them, { { itemLink, quality } }.
+function Alts:SetMailGear(attachments)
+    local rec = self:Current()
+    if not rec then return end
+    local gear = {}
+    AddGear(gear, attachments)
+    rec.deGear = rec.deGear or {}
+    rec.deGear.mail = gear
+    FP:Changed("gear")
+end
+
+-- The unbound gear waiting in the current character's mailbox, a list of { link }: from Syndicator's record when it
+-- is in use, else as of the last mailbox visit.
+function Alts:OwnMailGear()
+    local o = self:UsesSyndicator() and Own()
+    if o then return o.gearMail end
+    local g = self:Current() and self:Current().deGear
+    return g and g.mail or NOTHING
 end
 
 ---------------------------------------------------------------------------

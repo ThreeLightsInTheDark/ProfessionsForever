@@ -129,6 +129,85 @@ local function CanCraft(o, recipeID)
     return (o.known(recipeID) or Starter(recipeID)) and not (spec and not o.hasSpec(spec))
 end
 
+---------------------------------------------------------------------------
+-- Tools. A recipe may need a tool (FP.RecipeTools: an Enchanting rod, an Arclight Spanner, a Blacksmith Hammer), and
+-- some tools are made by the profession that needs them. A character without one gets it the cheapest way there is:
+-- bought where a vendor sells it (FP.ToolPrice), else made with a recipe of its own profession. A recipe can't be
+-- used before its tools can be had, and the route makes a tool where the craft also gives a skill up (the owner's
+-- rules, 2026-12-04). A tool already held costs nothing and adds no step, so a blacksmith with a hammer is never
+-- sent to make one of the crafted hammers for its own sake.
+---------------------------------------------------------------------------
+local toolKeys = {}
+local function ToolKeys(recipeID)
+    local keys = toolKeys[recipeID]
+    if not keys then
+        keys = {}
+        for key in (FP.RecipeTools[recipeID] or ""):gmatch("-?%d+") do keys[#keys + 1] = tonumber(key) end
+        toolKeys[recipeID] = keys
+    end
+    return keys
+end
+
+local LearnFrom
+
+-- How the character of `x` gets the tool of a key: "held" when it has one of the key's items, { key, buy (the item),
+-- price } for one a vendor sells, { key, make (the recipe), item, from (the skill the recipe can be crafted from),
+-- known, how, guess, learnAt } for one its profession makes, false when there is no way. `x`: skillLine, from (its
+-- skill), known, hasSpec, holds(itemID), learnable, otherFaction and toolWays (the answers so far).
+local function ToolWay(x, key)
+    local ways = x.toolWays
+    if ways[key] ~= nil then return ways[key] end
+    ways[key] = false -- while it is worked out, so a tool whose recipe needs the tool itself has no way
+    local items, way = FP.ToolItems[key] or "", false
+    for v in items:gmatch("%d+") do
+        if x.holds(tonumber(v)) then way = "held" break end
+    end
+    if not way then
+        for v in items:gmatch("%d+") do
+            local item = tonumber(v)
+            if FP.ToolPrice[item] then way = { key = key, buy = item, price = FP.ToolPrice[item] } break end
+        end
+    end
+    if not way then
+        for v in items:gmatch("%d+") do
+            local item = tonumber(v)
+            for _, id in ipairs(LineMakers(x.skillLine)[item] or {}) do
+                local from, guess, how, known, learnAt = LearnFrom(x, id)
+                if from and not (way and way.from <= from) then
+                    way = { key = key, make = id, item = item, from = from, guess = guess, how = how, known = known, learnAt = learnAt }
+                end
+            end
+        end
+    end
+    ways[key] = way
+    return way
+end
+
+-- The skill from which the character of `x` can craft a recipe: now for one it knows, else the skill it is learned at
+-- (x.learnable), and in both cases no sooner than a tool it lacks can be made. nil for a recipe it can't use: of a
+-- specialization it doesn't have, of the other faction, for an item nobody has found, with no way to learn it, or
+-- with a tool there is no way to. Then whether the learn skill is an estimate, how it is learned ("trainer" or
+-- "vendor"), whether it is known, and the skill it is learned at (nil for a known one).
+function LearnFrom(x, id)
+    local spec = FP.RecipeSpecialization[id]
+    if (spec and not x.hasSpec(spec)) or FP.RecipeOtherFaction(id, x.otherFaction) then return end
+    local known = x.known(id) or Starter(id) or false
+    local from, guess, how, learnAt = x.from, nil, nil, nil
+    if not known then
+        -- What makes an item nobody has found yet can't be learned from anyone seen in Forever.
+        if FP.RecipeHidden(id) then return end
+        learnAt, guess, how = x.learnable(id)
+        if not learnAt then return end
+        from = learnAt
+    end
+    for _, key in ipairs(ToolKeys(id)) do
+        local way = ToolWay(x, key)
+        if not way then return end
+        if way ~= "held" and way.make then from = math.max(from, way.from) end
+    end
+    return from, guess, how, known, learnAt
+end
+
 -- Prices the candidates for Cheapest and Most Profit: c.mats is what one craft's reagents cost at o.unit's prices
 -- (less the share o.factor says is already held), c.unpriced is true when a reagent has no price, and c.cost is
 -- c.mats, or for Most Profit c.mats less what the craft sells for (o.sale): below nothing for a craft that pays. A reagent nothing prices takes the cost of making it with a
@@ -205,12 +284,10 @@ local function Candidates(o)
         local spec = FP.RecipeSpecialization[id]
         local gray = FP.RecipeGray[id]
         if FP.RecipeYellow[id] and gray > o.from and not FP.CooldownData[id] and not (spec and not o.hasSpec(spec)) then
-            local known = o.known(id) or Starter(id) or false
-            local from, guess, how = o.from, nil, nil
-            if not known then from, guess, how = o.learnable(id) end
+            local from, guess, how, known, learnAt = LearnFrom(o, id)
             if from then
                 local c = { id = id, from = from, gray = gray, learn = known and 0 or o.learnCost(id, how), known = known,
-                    how = how, guess = guess, chance = {} }
+                    how = how, guess = guess, learnAt = learnAt, chance = {} }
                 for s = o.from, o.to - 1 do
                     c.chance[s] = s >= from and FP.Recipes:SkillUpChance(id, s, o.bonus) or 0
                 end
@@ -338,7 +415,7 @@ end
 -- How many crafts of each part's recipe the route's steps need once it can be made: [candidate] = { crafts, first
 -- (the skill its first user is then at) }. Crafts of the part the route already makes for their skill ups are
 -- taken off.
-local function Demand(o, stretches, makers)
+local function Demand(o, stretches, makers, byId)
     local need = {}
     for _, st in ipairs(stretches) do
         for _, r in ipairs(st.c and FP.Uses:ReagentsOf(st.c.id) or {}) do
@@ -349,6 +426,21 @@ local function Demand(o, stretches, makers)
                 if not d then d = { crafts = 0, first = first } need[maker] = d end
                 d.crafts = d.crafts + CraftsFrom(st, first) * r.qty / o.made(maker.id)
                 d.first = math.min(d.first, first)
+            end
+        end
+    end
+    -- One craft of each tool the route's recipes need that the character lacks and its profession makes, by the
+    -- first step that needs it. Where the route crafts the tool's recipe for its skill ups anyway, that covers it.
+    local wanted = {}
+    for _, st in ipairs(stretches) do
+        for _, key in ipairs(st.c and ToolKeys(st.c.id) or {}) do
+            local way = ToolWay(o, key)
+            local maker = way and way ~= "held" and way.make and byId[way.make]
+            if maker and maker ~= st.c and not wanted[maker] then
+                wanted[maker] = true
+                local d = need[maker]
+                if not d then d = { crafts = 0, first = st.from } need[maker] = d end
+                d.crafts, d.first, d.tool = d.crafts + 1, math.min(d.first, st.from), true
             end
         end
     end
@@ -382,10 +474,13 @@ local function PlaceBlocks(o, need, costs)
             local s, crafts, saved = x, 0, 0
             while s < o.to and s < c.gray and not taken[s] do
                 local one = 1 / c.chance[s]
-                if crafts + one > d.crafts + 0.5 then break end
+                -- A tool is made once: its craft stands for a point only where it is sure to give one.
+                if crafts + one > d.crafts + (d.tool and 0 or 0.5) then break end
                 crafts, saved, s = crafts + one, saved + costs[s] - one * extra, s + 1
             end
-            if saved > pickSaved then pick, pickSaved = { c = c, from = x, to = s, crafts = crafts }, saved end
+            if saved > pickSaved then
+                pick, pickSaved = { c = c, from = x, to = s, crafts = crafts, tool = d.tool and FP.RecipeOutputs[c.id] or nil }, saved
+            end
         end
         if pick then
             blocks[#blocks + 1] = pick
@@ -433,15 +528,20 @@ end
 --       skill `from` to `to`, about `crafts` times; `learn` is true when it has to be learned first, `how` says from
 --       a "trainer" or a "vendor", `learnSkill` is the skill it can be learned at and `guess` is true when that
 --       skill is an estimate; `bracket` is the cap of the rank the step is in;
---   { kind = "part", ... }  the same, for a part the later steps use: all of what it makes is needed;
+--   { kind = "part", ... }  the same, for a part the later steps use: all of what it makes is needed; with `tool`
+--       (the item) it is one craft of a tool the later steps need, placed where it gives a skill up;
 --   { kind = "rank", rank, cap, skill, level, bracket }  train the next rank;
 --   { kind = "gap", from, to, bracket }  no recipe gives a skill up here.
 function Guide:Route(o)
     o.to = o.to or MAX_SKILL
     o.learnCost = o.learnCost or function() return 0 end
     o.learnable = o.learnable or Learnable
+    o.holds = o.holds or function() return false end
+    o.toolWays = {}
     local list = Candidates(o)
     local makers = PartMakers(list)
+    local byId = {}
+    for _, c in ipairs(list) do byId[c.id] = c end
     o.switch, o.gap = SWITCH_COST, GAP_COST
     if o.unit then
         local all = {}
@@ -455,7 +555,7 @@ function Guide:Route(o)
     local points, blocks, fixed = plain, {}, {}
     local stretches = Stretches(o, points, fixed)
     for _ = 1, ROUNDS do
-        local newBlocks, taken = PlaceBlocks(o, Demand(o, stretches, makers), costs)
+        local newBlocks, taken = PlaceBlocks(o, Demand(o, stretches, makers, byId), costs)
         if SameBlocks(newBlocks, blocks) then break end
         blocks, fixed, points = newBlocks, taken, {}
         local a = o.from
@@ -485,7 +585,7 @@ function Guide:Route(o)
                 local n = CraftsFrom(whole, a) - (b < whole.to and CraftsFrom(whole, b) or 0)
                 steps[#steps + 1] = { kind = whole.part and "part" or "craft", recipeID = c.id, from = a, to = b,
                     crafts = n, bracket = cap, learn = not c.known and not learned[c] or nil, how = c.how,
-                    learnSkill = not c.known and c.from or nil, guess = c.guess }
+                    learnSkill = c.learnAt, guess = c.guess, tool = whole.block and whole.block.tool or nil }
                 learned[c] = true
                 crafts = crafts + n
             else
@@ -495,7 +595,8 @@ function Guide:Route(o)
         end
     end
     for i = nextRank, #ranks do steps[#steps + 1] = ranks[i] end
-    return { skillLine = o.skillLine, from = o.from, to = o.to, crafts = crafts, steps = steps, bonus = o.bonus }
+    return { skillLine = o.skillLine, from = o.from, to = o.to, crafts = crafts, steps = steps, bonus = o.bonus,
+        otherFaction = o.otherFaction }
 end
 
 ---------------------------------------------------------------------------
@@ -702,9 +803,34 @@ function Guide:Price(route, c)
         return b
     end
     route.cost, route.spend, route.sales, route.unpriced = 0, 0, 0, nil
+    -- The tools the steps need, as the character stands now: one it holds or an earlier step makes is there; any
+    -- other gets a step of its own just ahead of the first step that needs it (extra = true, from = to), kind "buy"
+    -- for one a vendor sells and kind "part" with `tool` for one to make.
+    local x = { skillLine = route.skillLine, from = route.from, known = c.known, hasSpec = c.hasSpec, learnable = Learnable,
+        holds = c.holds or function() return false end, otherFaction = route.otherFaction, toolWays = {} }
+    local tooled, madeItem = {}, {}
+    local function MissingTool(key)
+        for v in (FP.ToolItems[key] or ""):gmatch("%d+") do
+            if madeItem[tonumber(v)] then return end
+        end
+        local way = ToolWay(x, key)
+        return way and way ~= "held" and way or nil
+    end
     local function Step(s)
         local b = Bracket(s.bracket)
         if s.recipeID then
+            for _, key in ipairs(ToolKeys(s.recipeID)) do
+                local way = not tooled[key] and MissingTool(key)
+                tooled[key] = true
+                if way and way.buy then
+                    Step({ kind = "buy", extra = true, itemID = way.buy, price = way.price, from = s.from, to = s.from, bracket = s.bracket })
+                elseif way then
+                    Step({ kind = "part", extra = true, tool = way.item, recipeID = way.make, from = s.from, to = s.from, crafts = 1,
+                        count = 1, bracket = s.bracket, kept = 0, learn = not (way.known or learned[way.make]) or nil, how = way.how,
+                        learnSkill = way.learnAt, guess = way.guess })
+                end
+            end
+            if FP.RecipeOutputs[s.recipeID] then madeItem[FP.RecipeOutputs[s.recipeID]] = true end
             -- First the reagents it is cheaper to make: each a step of its own, ahead of this one.
             for _, r in ipairs(c.makeParts and FP.Uses:ReagentsOf(s.recipeID) or {}) do
                 if held[r.itemID] == nil then held[r.itemID] = c.held(r.itemID) end
@@ -762,6 +888,12 @@ function Guide:Price(route, c)
             route.cost = route.cost + s.net + (s.learnCost or 0)
             route.spend, route.sales = route.spend + s.cost + (s.learnCost or 0), route.sales + sold
             route.unpriced = route.unpriced or s.unpriced
+        elseif s.kind == "buy" then
+            -- A tool to buy is listed with the rank's materials, at its vendor's price.
+            s.cost = s.price
+            b.items[#b.items + 1] = { itemID = s.itemID, need = 1, have = 0, cost = s.price }
+            b.cost, b.spend = b.cost + s.price, b.spend + s.price
+            route.cost, route.spend = route.cost + s.price, route.spend + s.price
         end
         steps[#steps + 1] = s
     end
@@ -782,9 +914,19 @@ function Guide:For(who, goal)
     local function Unit(itemID) return (P:ReagentUnit(itemID)) end
     local function Buy(itemID) return (P:BuyUnit(itemID)) end
     local function HeldBy(itemID) return self:Held(who, itemID) end
+    -- A tool counts where the character itself has it: bags, bank, mailbox, or worn (the crafted hammers are
+    -- weapons; only this character's worn items are known). Another character's tool does not count, though its
+    -- materials do when alts count toward planning: it needs its rod itself (seen 2026-12-04, an enchanter's rod
+    -- left the rod step out of another character's Enchanting route).
+    local function Holds(itemID)
+        if who.key then return FP.Planner:HeldInAll(who.key, itemID) > 0 end
+        local _, _, total, mail = FP.Inv:Owned(itemID)
+        return total + mail > 0 or C_Item.GetItemCount(itemID) > 0
+    end
     local o = { skillLine = who.skillLine, from = math.max(1, who.rank), maxRank = who.maxRank, bonus = who.bonus,
+        otherFaction = who.key and FP.Alts:IsOtherFaction(FP.db.characters[who.key]) or false, holds = Holds,
         known = who.known, hasSpec = who.hasSpec, made = Made }
-    local c = { unit = priced and Unit or function() end, buy = priced and Buy or function() end, held = HeldBy, made = Made, ownedFree = db.ownedFree,
+    local c = { unit = priced and Unit or function() end, buy = priced and Buy or function() end, held = HeldBy, holds = Holds, made = Made, ownedFree = db.ownedFree,
         known = who.known, hasSpec = who.hasSpec, makeParts = priced and goal ~= "crafts",
         sell = priced and goal == "profit", sale = priced, learnCost = LearnCost }
     local route
@@ -874,8 +1016,11 @@ end
 
 -- Puts the route's given steps on the queue of the character the route is for, in order, each recipe once: its
 -- entry is raised to the crafts the steps ask (never lowered), and a recipe crafted for its skill ups carries the
--- skill its last step ends at, where the queue stops it (Core/QueueRunner.lua); parts are made in full. Returns the
--- recipes and the crafts added.
+-- skill its last step ends at, where the queue stops it (Core/QueueRunner.lua). That includes a step whose items later
+-- steps use (kind "part" without `extra`): stopped early, the route asks for the rest when it is next priced, as the
+-- part step ahead of the step that uses them. Only those part steps (`extra`, materials for the step right after)
+-- are made in full, and a recipe queued as one is made in full whatever else it is queued as. Returns the recipes
+-- and the crafts added.
 function Guide:QueueSteps(route, steps)
     local who = route.who
     local byRecipe, order = {}, {}
@@ -888,7 +1033,7 @@ function Guide:QueueSteps(route, steps)
                 order[#order + 1] = s.recipeID
             end
             e.crafts = e.crafts + s.count
-            if s.kind == "part" then e.part = true else e.untilSkill = math.max(e.untilSkill or 0, s.to) end
+            if s.extra then e.part = true else e.untilSkill = math.max(e.untilSkill or 0, s.to) end
         end
     end
     local crafts = 0

@@ -159,6 +159,7 @@ function Panel:Create()
     f.summary:SetTextColor(0.7, 0.7, 0.7)
 
     local showIgnored = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    FP.UI:EUIWidget(showIgnored, "check")
     showIgnored:SetSize(24, 24)
     showIgnored:SetPoint("BOTTOMRIGHT", -100, 8)
     showIgnored:SetChecked(FP.db.showIgnoredCooldowns)

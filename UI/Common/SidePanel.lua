@@ -356,7 +356,8 @@ function UI:CreateSidePanel(o)
     f.titleText = title -- for a window that changes its title (the Transfer Planner's Manual Transfers view)
     local close = self:Button(f, "X", 22, 20, function() f:Hide() end)
     close:SetPoint("RIGHT", f, "TOPRIGHT", -6, -UI.TITLE_H / 2)
-    self:AddPinButton(f, close)
+    local pin = self:AddPinButton(f, close)
+    self:WindowChrome(f, title, close, { pin }) -- under the game's art they sit as on the game's own windows
     return f, close
 end
 
@@ -367,11 +368,28 @@ end
 -- o: name (of the scroll frame), top, bottom, rows, rowH, update(), build(row, i) adds a row's own widgets,
 --    rowBg (rows get a background texture to show on header rows), tooltip(row) (fills GameTooltip;
 --    returning false shows none), onClick(row, button), rightClick (rows also take right clicks).
+-- How far a side window's list stops short of the window's right edge, for its scroll bar, and how far in from the
+-- left it starts. The game's own bar (the Forever skin) is wider than the library's thin one and sits inside the
+-- window frame's border, so it needs more room; and a window whose tabs stand on a box (f.fpBoxed, UI:TabBox)
+-- keeps its list and scroll bar inside that box.
+function UI.PanelGutter(f)
+    if not UI:UsesGameArt() then return UI.BAR_GUTTER end
+    return f.fpBoxed and 31 or 26 -- the bar (8 wide) and a clear gap before the rows
+end
+function UI.PanelLeft(f)
+    return UI:UsesGameArt() and f.fpBoxed and 16 or 8
+end
+-- Marks a side window as boxed; call it before UI:AddPanelList.
+function UI.BoxPanel(f)
+    f.fpBoxed = true
+    f.libBarInset = 16 -- the library's scroll bar, clear of the box's right edge
+end
+
 function UI:AddPanelList(f, o)
     local rowH, top = o.rowH, o.top
     local scroll = CreateFrame("ScrollFrame", o.name, f, "FauxScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 8, -top)
-    scroll:SetPoint("BOTTOMRIGHT", -self.BAR_GUTTER, o.bottom)
+    scroll:SetPoint("TOPLEFT", UI.PanelLeft(f), -top)
+    scroll:SetPoint("BOTTOMRIGHT", -UI.PanelGutter(f), o.bottom)
     scroll:SetScript("OnVerticalScroll", function(s, offset)
         FauxScrollFrame_OnVerticalScroll(s, offset, rowH, o.update)
     end)
@@ -382,8 +400,8 @@ function UI:AddPanelList(f, o)
     for i = 1, o.rows do
         local row = CreateFrame("Button", nil, f)
         row:SetHeight(rowH)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -top - (i - 1) * rowH)
-        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -self.BAR_GUTTER, -top - (i - 1) * rowH)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", UI.PanelLeft(f), -top - (i - 1) * rowH)
+        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -UI.PanelGutter(f), -top - (i - 1) * rowH)
         if o.rowBg then
             row.bg = row:CreateTexture(nil, "BACKGROUND")
             row.bg:SetAllPoints()
@@ -414,6 +432,16 @@ function UI:AddPanelList(f, o)
         f.fpVisibleRows = math.max(1, math.min(o.rows, math.floor((f:GetHeight() - top - f.fpListBottom) / rowH)))
     end
     f.fpListFit()
+    -- The gutter follows the skin: rows and the scroll frame are set against it again when the skin changes.
+    UI:OnSkinChanged(function()
+        local left, gutter = UI.PanelLeft(f), UI.PanelGutter(f)
+        scroll:SetPoint("TOPLEFT", left, -top)
+        scroll:SetPoint("BOTTOMRIGHT", -gutter, f.fpListBottom)
+        for i, row in ipairs(f.rows) do
+            row:SetPoint("TOPLEFT", f, "TOPLEFT", left, -top - (i - 1) * rowH)
+            row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -gutter, -top - (i - 1) * rowH)
+        end
+    end)
     f:HookScript("OnSizeChanged", function(s)
         local before = s.fpVisibleRows
         s.fpListFit()
@@ -425,7 +453,7 @@ end
 -- whose controls under the list change. The caller redraws the list.
 function UI.SetPanelListBottom(f, bottom)
     f.fpListBottom = bottom
-    f.scroll:SetPoint("BOTTOMRIGHT", -UI.BAR_GUTTER, bottom)
+    f.scroll:SetPoint("BOTTOMRIGHT", -UI.PanelGutter(f), bottom)
     f.scroll.barSetBottom(bottom)
     f.fpListFit()
 end

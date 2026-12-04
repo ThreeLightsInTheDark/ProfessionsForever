@@ -183,6 +183,17 @@ class Sources:
                     parts.append(f"{kind}{code}:{','.join(map(str, group))}")
         return ";".join(parts)
 
+    def chances(self, spell):
+        """"D113:50,2173:20;O2847:14": the chance, in ten-thousandths, of each creature and object text() lists that a
+        source gives one for; "" with none."""
+        parts = []
+        for kind in "DO":
+            ids = sorted(int(i) for part in self.text(spell).split(";") if part[:1] == kind for i in part.split(":")[1].split(","))
+            known = [f"{i}:{self.order[spell, kind, i]}" for i in ids if self.order[spell, kind, i] > 0]
+            if known:
+                parts.append(kind + ",".join(known))
+        return ";".join(parts)
+
 
 def questie(item_spell, sources):
     """Adds what QuestieDB's Forever data lists for the recipe items; returns how many sources it gave."""
@@ -319,7 +330,9 @@ class ForeverDBNet:
         # [item] = [npc, price, stack, limited supply (how many; 0 for none), npc, ...]
         self.sold = table("sold")
         # [item] = "fact|fact": d<source>~<chance x10>~<classic>~<sources>~<chance x100>, q<quest>~<classic>, ...
-        self.facts = {int(item): text.split("|") for item, text in re.findall(r'\[(\d+)\]="([^"]*)"', items)}
+        # A name can hold escaped quotes (Eric \"The Swift\" Thompson).
+        self.facts = {int(item): re.sub(r'\\(.)', r'\1', text).split("|")
+                      for item, text in re.findall(r'\[(\d+)\]="((?:[^"\\]|\\.)*)"', items)}
         self.count, self.unmatched, self.unlimited = 0, [], 0
 
     def add(self, item_spell, sources, forever_db):
@@ -427,6 +440,13 @@ def render(sources, tagged, item_spell, build, credits):
     for spell in sorted(sources.by_spell):
         lines.append(f'    [{spell}] = "{sources.text(spell)}",')
     lines += [
+        "}",
+        "",
+        "-- [recipe spell ID] = \"D<creature>:<chance>,...;O<object>:<chance>,...\": how likely each creature and object above",
+        "-- is to give the recipe's item, in ten-thousandths (50 is 0.5%), where a source says. 1.12's figures (forever-db's",
+        "-- drop tables), but for the few ForeverDB.net's players saw in Forever; not measured in Forever otherwise.",
+        "FP.DropChances = {",
+        *(f'    [{spell}] = "{sources.chances(spell)}",' for spell in sorted(sources.by_spell) if sources.chances(spell)),
         "}",
         "",
         "-- [recipe spell ID] = \"N\" new in Forever (not in 1.12), or \"C\" changed in Forever and what changed: r reagents,",

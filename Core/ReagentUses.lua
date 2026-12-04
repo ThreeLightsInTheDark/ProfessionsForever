@@ -86,7 +86,7 @@ function Uses:Find(itemID)
     local bases, data = {}, FP.ReagentUses[itemID]
     if not data then return bases end
     for recipe, skillLine in data:gmatch("(%d+),%d+,(%d+)") do
-        bases[#bases + 1] = Base(tonumber(recipe), tonumber(skillLine))
+        if not FP.RecipeOtherFaction(tonumber(recipe)) then bases[#bases + 1] = Base(tonumber(recipe), tonumber(skillLine)) end
     end
     return Results(bases)
 end
@@ -98,9 +98,11 @@ local function AllRecipes()
         all = {}
         for line, list in pairs(FP.RecipeLines) do
             for id in list:gmatch("%d+") do
-                local b = Base(tonumber(id), line)
-                b.lower = strlower(b.name)
-                all[#all + 1] = b
+                if not FP.RecipeOtherFaction(tonumber(id)) then
+                    local b = Base(tonumber(id), line)
+                    b.lower = strlower(b.name)
+                    all[#all + 1] = b
+                end
             end
         end
     end

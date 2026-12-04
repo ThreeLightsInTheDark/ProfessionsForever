@@ -50,7 +50,7 @@ end
 local function Characters()
     local me = FP.Alts:GetCharacterKey()
     local keys = { me }
-    if FP.db.shoppingScope ~= "account" then return keys end
+    if FP.db.shoppingScope ~= "account" or FP.Shop:OwnOnly() then return keys end
     local others = {}
     for key, rec in pairs(FP.db.characters) do
         if key ~= me and rec.queue and #rec.queue > 0 and not FP.Alts:IsOtherFaction(rec) then others[#others + 1] = key end
