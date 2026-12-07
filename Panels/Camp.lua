@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Panel = {}
 FP.CampPanel = Panel
 
@@ -39,12 +40,12 @@ end
 function Panel:Open()
     -- The Place buttons are secure: the window can't be shown, nor their items set, during combat.
     local f = self.frame
-    if (not f and InCombatLockdown()) or (f and not f:IsShown() and FP.UI.CombatBlocked(f)) then
+    if (not f and InCombatLockdown()) or (f and not f:IsShown() and UI.CombatBlocked(f)) then
         return FP:Print(L["Cannot do that in combat."])
     end
-    FP.UI:ShowSidePanel(self)
+    UI:ShowSidePanel(self)
 end
-Panel.Toggle = FP.UI.ToggleSidePanel
+Panel.Toggle = UI.ToggleSidePanel
 
 local function Names(keys)
     local out = {}
@@ -97,8 +98,8 @@ end
 -- The cooldown line along the top: "Camp Features: Ready" or the time left, the same for campfires.
 local function CooldownText(label, category)
     local left = FP.Camp:Remaining(category)
-    if left == 0 then return ("%s: |cff33e633%s|r"):format(label, L["Ready"]) end
-    return ("%s: |cffe63333%s|r"):format(label, FP.Cooldowns.Format(left))
+    if left == 0 then return ("%s: " .. FP.CODE.good .. "%s|r"):format(label, L["Ready"]) end
+    return ("%s: " .. FP.CODE.bad .. "%s|r"):format(label, FP.Cooldowns.Format(left))
 end
 
 function Panel:Update()
@@ -109,10 +110,7 @@ function Panel:Update()
     f.cdFires:SetText(CooldownText(L["Campfires"], Camp.CAMPFIRES))
     local list = BuildRows(Camp:List())
 
-    local shown = FP.UI.PanelRows(f)
-    FauxScrollFrame_Update(f.scroll, #list, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #list - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #list, ROW_H)
 
     for i, row in ipairs(f.rows) do
         local r = i <= shown and list[offset + i] or nil
@@ -138,7 +136,7 @@ function Panel:Update()
                 row.prof:SetText(e.prof)
                 if e.group == "ready" or e.group == "extras" then
                     if e.bags > 0 and not e.canPlace then
-                        row.status:SetText("|cffe63333" .. L["Needs %s"]:format(e.prof) .. "|r")
+                        row.status:SetText(FP.CODE.bad .. L["Needs %s"]:format(e.prof) .. "|r")
                     elseif e.bags > 0 then
                         -- A toy is used from the toy box; the rows are reused, so each sets its own action.
                         local toy = e.extra == "toy"
@@ -179,7 +177,6 @@ function Panel:Update()
 end
 
 function Panel:Create()
-    local UI = FP.UI
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverCampFrame", key = "camp", title = L["Camp"],
         width = 460, height = 480,
         onShow = function(s)

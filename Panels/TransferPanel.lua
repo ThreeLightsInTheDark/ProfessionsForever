@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Transfer = FP.Transfer -- created in TransferRows.lua
 local BuildRows, RowTooltip = Transfer.BuildRows, Transfer.RowTooltip
 
@@ -31,8 +32,8 @@ local ACTION_BUTTON_H = 24
 Transfer.ACTION_BUTTON_H = ACTION_BUTTON_H -- the Manual Transfers form's buttons match (Panels/TransferForm.lua)
 local MONEY_ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 
-function Transfer:Open() FP.UI:ShowSidePanel(self) end
-Transfer.Toggle = FP.UI.ToggleSidePanel
+function Transfer:Open() UI:ShowSidePanel(self) end
+Transfer.Toggle = UI.ToggleSidePanel
 
 -- Several changes can land together (bag events, queue edits), so redraw once shortly after.
 function Transfer:QueueUpdate()
@@ -44,10 +45,164 @@ function Transfer:QueueUpdate()
     end)
 end
 
+---------------------------------------------------------------------------
+-- Rows. A row's `kind` (Panels/TransferRows.lua) says what it shows:
+--   item: a material a character holds for the plan, with its tick box and Take amount;
+--   send: what this character should send; bank, mail: what to fetch from its own bank or mailbox;
+--   missing: a material nobody can supply;
+--   mitem, mgear, mgold: a manual transfer of an item (with its Amount box), a piece of gear, or money;
+--   sendto, char, askfrom, mhead: a character's header, with the Mail button where this character mails it;
+--   anything else: a section heading.
+---------------------------------------------------------------------------
+local ITEM_KINDS = { item = true, send = true, bank = true, mail = true, missing = true, mitem = true, mgear = true,
+    mgold = true }
+local HEADER_KINDS = { char = true, askfrom = true, mhead = true }
+
+-- What a row of an item kind (but money) shows: its icon and name, and by kind its amounts and their colors.
+local function FillItem(row, e, view, me)
+    local Alts, kind = FP.Alts, e.kind
+    local id = kind == "send" and e.item.itemID or kind == "mitem" and e.itemID
+        or kind == "item" and e.o.it.itemID or kind == "mgear" and e.gear.itemID or e.it.itemID
+    row.linkID = id
+    if kind == "item" then
+        local it, opt = e.o.it, e.o.opt
+        row.charKey, row.itemID, row.manual = e.c.key, id, opt.manual
+        -- Ticking on takes what is still missing, or everything short when other characters already cover it.
+        row.takeDefault = math.min(opt.owns, it.stillMissing > 0 and it.stillMissing or it.localShort)
+        row.onAmount = function(v) Alts:SetTake(e.c.key, id, v, view) end
+        row.check:SetChecked(opt.transfer > 0)
+        if not row.amount:HasFocus() then row.amount:SetText(opt.transfer) end
+        if opt.manual then row.amount:SetTextColor(1, 0.82, 0) else row.amount:SetTextColor(1, 1, 1) end
+    elseif kind == "mitem" then
+        row.onAmount = function(v) FP.Outgoing:SetAsked(e.recipient, e.sender, id, v) end
+        if not row.amount:HasFocus() then row.amount:SetText(e.qty) end
+        row.amount:SetTextColor(1, 0.82, 0)
+    end
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.name:SetPoint("RIGHT", row.owns, "LEFT", -4, 0)
+    row.icon:SetTexture(C_Item.GetItemIconByID(id))
+    row.name:SetText(FP.ItemName(id))
+    if kind == "mgear" then
+        -- The exact piece: its link carries its quality color and random enchantment.
+        row.link = e.gear.link
+        row.name:SetText(e.gear.link)
+        row.qty:SetText(e.sender == me and L["Send %d"]:format(1) or "1")
+        row.qty:SetTextColor(1, 1, 1)
+    elseif kind == "send" then
+        row.name:SetTextColor(0.92, 0.92, 0.92)
+        row.qty:SetText(L["Send %d"]:format(e.item.qty))
+        -- Gold when some of it was asked for by hand (the tooltip splits it).
+        if e.item.asked > 0 then row.qty:SetTextColor(1, 0.82, 0) else row.qty:SetTextColor(1, 1, 1) end
+        row.owns:SetText(FP.Planner:HeldInAll(nil, id))
+    elseif kind == "mitem" then
+        row.name:SetTextColor(0.92, 0.92, 0.92)
+        row.owns:SetText(FP.Planner:HeldInAll(e.sender, id))
+    elseif kind == "item" then
+        local opt = e.o.opt
+        if opt.transfer > 0 then row.name:SetTextColor(0.92, 0.92, 0.92) else row.name:SetTextColor(0.55, 0.55, 0.55) end
+        row.owns:SetText(opt.owns)
+    elseif kind == "bank" then
+        local c = UI.STATUS_COLORS.bank
+        row.name:SetTextColor(0.92, 0.92, 0.92)
+        row.qty:SetText(L["Take %d"]:format(e.it.qty))
+        row.qty:SetTextColor(c[1], c[2], c[3])
+        row.owns:SetText(L["%d in bank"]:format(e.it.bank))
+    elseif kind == "mail" then
+        local c = UI.MAIL_COLOR
+        row.name:SetTextColor(0.92, 0.92, 0.92)
+        if e.it.either then row.name:SetText(FP.ItemName(id) .. "  " .. FP.CODE.dim .. L["(or)"] .. "|r") end
+        row.qty:SetText(L["Take %d"]:format(e.it.qty))
+        row.qty:SetTextColor(c[1], c[2], c[3])
+        row.owns:SetText(L["%d in mail"]:format(e.it.mail))
+    else
+        local c = UI.STATUS_COLORS.missing
+        row.name:SetTextColor(c[1], c[2], c[3])
+        row.qty:SetText(L["Short %d"]:format(e.it.stillMissing))
+        row.qty:SetTextColor(c[1], c[2], c[3])
+        row.owns:SetText(L["Of %d Needed"]:format(e.it.need))
+    end
+end
+
+-- A character's header row: its name in its class color, marked where its bank or mailbox is used, and the Mail
+-- button's room when this character mails it.
+local function FillHeader(row, e)
+    local Alts, kind = FP.Alts, e.kind
+    local c = kind == "askfrom" and e.r or e.c
+    local mailTo = kind == "char" and c.mailTo or e.mailTo
+    local me = kind == "char" and c.me or e.me
+    row.name:SetPoint("LEFT", 8, 0)
+    if mailTo then
+        row.mail:SetActive(MailFrame:IsShown())
+        row.name:SetPoint("RIGHT", row.mail, "LEFT", -6, 0)
+    else
+        row.name:SetPoint("RIGHT", -8, 0)
+    end
+    local name = me and L["%s (you)"]:format(Alts:Label(c)) or Alts:Label(c)
+    if kind == "mhead" and not e.from then name = L["Send to %s"]:format(name) end
+    row.name:SetText(name .. (c.usesBank and ("  " .. FP.CODE.bank .. L["bank"] .. "|r") or "")
+        .. (c.usesMail and ("  " .. UI.Hex(UI.MAIL_COLOR) .. L["mail"] .. "|r") or ""))
+    row.name:SetTextColor(Alts:ClassColor(c.class))
+end
+
+-- Sets one row up for its entry: which of its widgets show, then its texts by kind.
+local function FillRow(row, e, view, me)
+    local Alts, kind = FP.Alts, e.kind
+    local isGold, isAsk = kind == "mgold", kind == "mitem" -- a manual item has its amount box
+    local isItem = ITEM_KINDS[kind] == true
+    local hasCheck = kind == "item"
+    local hasAmount = hasCheck or isAsk
+    local hasCount = hasAmount or kind == "send"
+    -- Manual transfers get an X in front, where the planner's rows have their tick box.
+    local isManual = kind == "mgear" or isGold or isAsk or (kind == "send" and e.item.asked > 0)
+    row.bg:SetShown(not isItem)
+    row.icon:SetShown(isItem)
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("LEFT", (hasCheck or isManual) and 30 or 8, 0)
+    row.check:SetShown(hasCheck)
+    row.remove:SetShown(isManual)
+    row.take:SetShown(hasAmount)
+    row.takeLabel:SetText(hasCheck and L["Take"] or L["Amount"])
+    row.qty:SetText("")
+    row.owns:SetText("")
+    row.hasLabel:SetShown(hasCount)
+    row.owns:SetWidth(hasCount and 50 or 72)
+    row.owns:ClearAllPoints()
+    row.owns:SetPoint("RIGHT", hasAmount and row.takeLabel or row.qty, "LEFT", hasAmount and -8 or -6, 0)
+    row.name:ClearAllPoints()
+    row.mail:SetShown(kind == "sendto" or (kind == "char" and e.c.mailTo or (kind == "askfrom" or kind == "mhead") and e.mailTo
+        or nil) ~= nil)
+    row.charKey, row.itemID, row.linkID, row.link, row.takeDefault, row.manual, row.onAmount =
+        nil, nil, nil, nil, nil, nil, nil
+    if isGold then
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+        row.name:SetPoint("RIGHT", row.owns, "LEFT", -4, 0)
+        row.icon:SetTexture(MONEY_ICON)
+        row.name:SetText(FP.Prices:Format(e.gold))
+        row.name:SetTextColor(0.92, 0.92, 0.92)
+        row.qty:SetText(e.sender == me and L["Send"] or "")
+        row.qty:SetTextColor(1, 0.82, 0)
+    elseif isItem then
+        FillItem(row, e, view, me)
+    elseif kind == "sendto" then
+        row.mail:SetActive(MailFrame:IsShown())
+        row.name:SetPoint("LEFT", 8, 0)
+        row.name:SetPoint("RIGHT", row.mail, "LEFT", -6, 0)
+        row.name:SetText(L["Send to %s"]:format(Alts:Label(e.p)))
+        row.name:SetTextColor(Alts:ClassColor(e.p.class))
+    elseif HEADER_KINDS[kind] then
+        FillHeader(row, e)
+    else
+        row.name:SetPoint("LEFT", 8, 0)
+        row.name:SetPoint("RIGHT", -8, 0)
+        row.name:SetText(e.text)
+        row.name:SetTextColor(1, 0.82, 0)
+    end
+end
+
 function Transfer:Update()
     local f = self.frame
     if not f or not f:IsShown() then return end
-    local UI, Alts = FP.UI, FP.Alts
+    local Alts = FP.Alts
     local me = Alts:GetCharacterKey()
     -- Another character's plan: who sends it what. Its bank and shopping are that character's to see to.
     local view = FP.Queue:ViewKey()
@@ -70,10 +225,7 @@ function Transfer:Update()
         f.banner:SetText("")
     end
 
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #list, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #list - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #list, ROW_H)
     local queued = #FP.Queue:Data(view) > 0
     f.empty:SetShown(#list == 0)
     if #list == 0 then
@@ -84,136 +236,11 @@ function Transfer:Update()
     for i, row in ipairs(f.rows) do
         local e = i <= shown and list[offset + i] or nil
         row.entry = e
-        if not e then
-            row:Hide()
-        else
-            local kind = e.kind
-            local isGear, isGold = kind == "mgear", kind == "mgold"
-            local isAsk = kind == "mitem" -- a manual item with its amount box
-            local isItem = isGear or isGold or isAsk or kind == "item" or kind == "missing" or kind == "send" or kind == "bank"
-                or kind == "mail"
-            local hasCheck = kind == "item"
-            local hasAmount = hasCheck or isAsk
-            local hasCount = hasAmount or kind == "send"
-            -- Manual transfers get an X in front, where the planner's rows have their tick box.
-            local isManual = isGear or isGold or isAsk or (kind == "send" and e.item.asked > 0)
-            row.bg:SetShown(not isItem)
-            row.icon:SetShown(isItem)
-            row.icon:ClearAllPoints()
-            row.icon:SetPoint("LEFT", (hasCheck or isManual) and 30 or 8, 0)
-            row.check:SetShown(hasCheck)
-            row.remove:SetShown(isManual)
-            row.take:SetShown(hasAmount)
-            row.takeLabel:SetText(hasCheck and L["Take"] or L["Amount"])
-            row.qty:SetText("")
-            row.owns:SetText("")
-            row.hasLabel:SetShown(hasCount)
-            row.owns:SetWidth(hasCount and 50 or 72)
-            row.owns:ClearAllPoints()
-            row.owns:SetPoint("RIGHT", hasAmount and row.takeLabel or row.qty, "LEFT", hasAmount and -8 or -6, 0)
-            row.name:ClearAllPoints()
-            row.mail:SetShown(kind == "sendto" or (kind == "char" and e.c.mailTo or (kind == "askfrom" or kind == "mhead") and e.mailTo
-                or nil) ~= nil)
-            row.charKey, row.itemID, row.linkID, row.link, row.takeDefault, row.manual, row.onAmount =
-                nil, nil, nil, nil, nil, nil, nil
-            if isGold then
-                row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-                row.name:SetPoint("RIGHT", row.owns, "LEFT", -4, 0)
-                row.icon:SetTexture(MONEY_ICON)
-                row.name:SetText(FP.Prices:Format(e.gold))
-                row.name:SetTextColor(0.92, 0.92, 0.92)
-                row.qty:SetText(e.sender == me and L["Send"] or "")
-                row.qty:SetTextColor(1, 0.82, 0)
-            elseif isItem then
-                local id = kind == "send" and e.item.itemID or isAsk and e.itemID
-                    or kind == "item" and e.o.it.itemID or isGear and e.gear.itemID or e.it.itemID
-                row.linkID = id
-                if hasCheck then
-                    local it, opt = e.o.it, e.o.opt
-                    row.charKey, row.itemID, row.manual = e.c.key, id, opt.manual
-                    -- Ticking on takes what is still missing, or everything short when other characters already cover it.
-                    row.takeDefault = math.min(opt.owns, it.stillMissing > 0 and it.stillMissing or it.localShort)
-                    row.onAmount = function(v) Alts:SetTake(e.c.key, id, v, view) end
-                    row.check:SetChecked(opt.transfer > 0)
-                    if not row.amount:HasFocus() then row.amount:SetText(opt.transfer) end
-                    if opt.manual then row.amount:SetTextColor(1, 0.82, 0) else row.amount:SetTextColor(1, 1, 1) end
-                elseif isAsk then
-                    row.onAmount = function(v) FP.Outgoing:SetAsked(e.recipient, e.sender, id, v) end
-                    if not row.amount:HasFocus() then row.amount:SetText(e.qty) end
-                    row.amount:SetTextColor(1, 0.82, 0)
-                end
-                row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-                row.name:SetPoint("RIGHT", row.owns, "LEFT", -4, 0)
-                row.icon:SetTexture(C_Item.GetItemIconByID(id))
-                row.name:SetText(FP.ItemName(id))
-                if isGear then
-                    -- The exact piece: its link carries its quality color and random enchantment.
-                    row.link = e.gear.link
-                    row.name:SetText(e.gear.link)
-                    row.qty:SetText(e.sender == me and L["Send %d"]:format(1) or "1")
-                    row.qty:SetTextColor(1, 1, 1)
-                elseif kind == "send" then
-                    row.name:SetTextColor(0.92, 0.92, 0.92)
-                    row.qty:SetText(L["Send %d"]:format(e.item.qty))
-                    -- Gold when some of it was asked for by hand (the tooltip splits it).
-                    if e.item.asked > 0 then row.qty:SetTextColor(1, 0.82, 0) else row.qty:SetTextColor(1, 1, 1) end
-                    row.owns:SetText(FP.Planner:HeldInAll(nil, id))
-                elseif isAsk then
-                    row.name:SetTextColor(0.92, 0.92, 0.92)
-                    row.owns:SetText(FP.Planner:HeldInAll(e.sender, id))
-                elseif kind == "item" then
-                    local opt = e.o.opt
-                    if opt.transfer > 0 then row.name:SetTextColor(0.92, 0.92, 0.92) else row.name:SetTextColor(0.55, 0.55, 0.55) end
-                    row.owns:SetText(opt.owns)
-                elseif kind == "bank" then
-                    local c = UI.STATUS_COLORS.bank
-                    row.name:SetTextColor(0.92, 0.92, 0.92)
-                    row.qty:SetText(L["Take %d"]:format(e.it.qty))
-                    row.qty:SetTextColor(c[1], c[2], c[3])
-                    row.owns:SetText(L["%d in bank"]:format(e.it.bank))
-                elseif kind == "mail" then
-                    local c = UI.MAIL_COLOR
-                    row.name:SetTextColor(0.92, 0.92, 0.92)
-                    if e.it.either then row.name:SetText(FP.ItemName(id) .. "  |cff999999" .. L["(or)"] .. "|r") end
-                    row.qty:SetText(L["Take %d"]:format(e.it.qty))
-                    row.qty:SetTextColor(c[1], c[2], c[3])
-                    row.owns:SetText(L["%d in mail"]:format(e.it.mail))
-                else
-                    local c = UI.STATUS_COLORS.missing
-                    row.name:SetTextColor(c[1], c[2], c[3])
-                    row.qty:SetText(L["Short %d"]:format(e.it.stillMissing))
-                    row.qty:SetTextColor(c[1], c[2], c[3])
-                    row.owns:SetText(L["Of %d Needed"]:format(e.it.need))
-                end
-            elseif kind == "sendto" then
-                row.mail:SetActive(MailFrame:IsShown())
-                row.name:SetPoint("LEFT", 8, 0)
-                row.name:SetPoint("RIGHT", row.mail, "LEFT", -6, 0)
-                row.name:SetText(L["Send to %s"]:format(Alts:Label(e.p)))
-                row.name:SetTextColor(Alts:ClassColor(e.p.class))
-            elseif kind == "char" or kind == "askfrom" or kind == "mhead" then
-                local c = kind == "askfrom" and e.r or e.c
-                local mailTo = kind == "char" and c.mailTo or e.mailTo
-                local me = kind == "char" and c.me or e.me
-                row.name:SetPoint("LEFT", 8, 0)
-                if mailTo then
-                    row.mail:SetActive(MailFrame:IsShown())
-                    row.name:SetPoint("RIGHT", row.mail, "LEFT", -6, 0)
-                else
-                    row.name:SetPoint("RIGHT", -8, 0)
-                end
-                local name = me and L["%s (you)"]:format(Alts:Label(c)) or Alts:Label(c)
-                if kind == "mhead" and not e.from then name = L["Send to %s"]:format(name) end
-                row.name:SetText(name .. (c.usesBank and ("  |cff33ccee" .. L["bank"] .. "|r") or "")
-                    .. (c.usesMail and ("  " .. UI.Hex(UI.MAIL_COLOR) .. L["mail"] .. "|r") or ""))
-                row.name:SetTextColor(Alts:ClassColor(c.class))
-            else
-                row.name:SetPoint("LEFT", 8, 0)
-                row.name:SetPoint("RIGHT", -8, 0)
-                row.name:SetText(e.text)
-                row.name:SetTextColor(1, 0.82, 0)
-            end
+        if e then
+            FillRow(row, e, view, me)
             row:Show()
+        else
+            row:Hide()
         end
     end
 
@@ -241,20 +268,138 @@ function Transfer:SetView(v)
     f.titleText:SetText(manual and L["Manual Transfers"] or L["Transfer Planner"])
     f.form:SetShown(manual)
     for _, w in ipairs({ f.summary, f.refresh, f.collect }) do w:SetShown(not manual) end
-    FP.UI.SetPanelListBottom(f, manual and MANUAL_BOTTOM or PLAN_BOTTOM)
+    UI.SetPanelListBottom(f, manual and MANUAL_BOTTOM or PLAN_BOTTOM)
     self:Update()
 end
 
-function Transfer:Create()
-    local UI = FP.UI
-    local f = UI:CreateSidePanel({ name = "ProfessionsForeverTransferFrame", key = "transfer", title = L["Transfer Planner"],
-        width = 460, height = 460, onShow = function()
-            FP.Queue:ResetViewUnless(FP.Queue.frame)
-            Transfer:Update()
-        end })
-    self.frame = f
-    FP.Queue:AddViewPicker(f)
-    -- Switches to the Manual Transfers view and back.
+-- A click on a list row. Right: removes a manual transfer, or hands an amount chosen by hand back to the planner.
+-- Left: drops the item held on the cursor, links the row's item to chat, or loads it into the Manual Transfers form.
+local function RowClick(s, button)
+    local f = Transfer.frame
+    local e = s.entry
+    if button == "RightButton" then
+        -- Removes a manual transfer, or lets the planner decide an amount chosen by hand again.
+        if RemoveManual(e) then
+            return
+        elseif s.manual and s.charKey then
+            FP.Alts:SetTake(s.charKey, s.itemID, nil, FP.Queue:ViewKey())
+        end
+    elseif f.dropItem() then
+        return -- an item held on the cursor was dropped on the list
+    elseif s.link then
+        UI.LinkToChat(s.link)
+    elseif not UI.LinkItemToChat(s.linkID) and e then
+        -- A request made by hand goes back into the request row to change its amount; any other send row's
+        -- item and recipient go there to add to it.
+        local me = FP.Alts:GetCharacterKey()
+        if e.kind == "send" then
+            if e.item.asked > 0 then
+                f.loadItem(e.item.itemID, { mode = "send", sender = me, recipient = e.p.key, itemID = e.item.itemID,
+                    qty = e.item.asked })
+            else
+                Transfer.pick = e.p.key
+                f.requestPick:Sync()
+                f.loadItem(e.item.itemID)
+            end
+        elseif e.kind == "mitem" or e.kind == "mgold" then
+            -- Sent by the plan's character, it is that character's Send; otherwise its Ask.
+            local load = { mode = e.sender == (FP.Queue:ViewKey() or me) and "send" or "ask", sender = e.sender,
+                recipient = e.recipient, itemID = e.itemID, qty = e.qty, gold = e.gold }
+            if e.gold then f.loadGold(load) else f.loadItem(e.itemID, load) end
+        end
+    end
+end
+
+-- A row's own widgets: the Mail and X buttons, icon, tick box, the amount box with its stepper, and the texts.
+local function BuildRow(row)
+    -- On a "Send to" row: attaches what to send that character to a mail at the open mailbox.
+    -- Also on your own character row in another character's plan, to mail it your share, and on your own row
+    -- among what that character asked for.
+    local function MailTo()
+        local e = row.entry
+        return e and (e.kind == "sendto" and e.p or e.kind == "char" and e.c.mailTo
+            or (e.kind == "askfrom" or e.kind == "mhead") and e.mailTo) or nil
+    end
+    row.mail = UI:Button(row, L["Mail"], 56, ROW_H - 4, function()
+        local p = MailTo()
+        if p then FP.Outgoing:Attach(p) end
+    end)
+    row.mail:SetPoint("RIGHT", -4, 0)
+    row.mail:Hide()
+    UI:Tooltip(row.mail, function(tip)
+        local p = MailTo()
+        if not p then return false end
+        tip:AddLine(L["Mail to %s"]:format(FP.Alts:Label(p)), 1, 1, 1)
+        tip:AddLine(L["Attaches everything to a new mail and fills in their name. Review it and press Send."], 0.8, 0.8, 0.8, true)
+        if not MailFrame:IsShown() then tip:AddLine(L["Open a mailbox first."], 1, 0.6, 0.2, true) end
+    end)
+    row.remove = UI:Button(row, "X", 18, 18, function() RemoveManual(row.entry) end)
+    row.remove:SetPoint("LEFT", 4, 0)
+    row.remove:Hide()
+    UI:Tooltip(row.remove, function(tip)
+        tip:AddLine(L["Remove Manual Transfer"], 1, 1, 1)
+    end)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(ROW_H - 4, ROW_H - 4)
+    row.icon:SetPoint("LEFT", 30, 0)
+    UI.TrimIcon(row.icon)
+    row.check = UI:CheckBox(row)
+    row.check:SetSize(22, 22)
+    row.check:SetPoint("LEFT", 2, 0)
+    row.check:SetScript("OnClick", function(s)
+        if not (row.charKey and row.itemID) then return end
+        FP.Alts:SetTake(row.charKey, row.itemID, s:GetChecked() and row.takeDefault or 0, FP.Queue:ViewKey())
+    end)
+    UI:Tooltip(row.check, function(tip)
+        tip:AddLine(L["Take from This Character"], 1, 1, 1)
+        tip:AddLine(L["When off, this material is not taken from this character."], 0.8, 0.8, 0.8, true)
+    end)
+    row.qty = UI:Text(row, 0, "RIGHT")
+    row.qty:SetPoint("RIGHT", -6, 0)
+    row.qty:SetWidth(64)
+    row.take = CreateFrame("Frame", nil, row)
+    row.take:SetSize(150, ROW_H)
+    row.take:SetPoint("RIGHT", -4, 0)
+    row.amount = CreateFrame("EditBox", nil, row.take, "InputBoxTemplate")
+    row.amount:SetSize(44, 20)
+    row.amount:SetPoint("RIGHT", -23, 0)
+    UI:SkinInput(row.amount, "numbox")
+    row.amount:SetAutoFocus(false)
+    row.amount:SetNumeric(true)
+    row.amount:SetMaxLetters(5)
+    row.amount:SetScript("OnTextChanged", function(s, user) if user then s.dirty = true end end)
+    row.amount:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    row.amount:SetScript("OnEscapePressed", function(s)
+        s.dirty = false
+        s:ClearFocus()
+        Transfer:Update()
+    end)
+    row.amount:SetScript("OnEditFocusLost", function(s)
+        if not s.dirty then return end
+        s.dirty = false
+        if row.onAmount then row.onAmount(tonumber(s:GetText()) or 0) end
+    end)
+    UI:Stepper(row.amount, 0, math.huge, function(v)
+        if row.onAmount then row.onAmount(v) end
+    end)
+    row.takeLabel = UI:Text(row.take, -1, "RIGHT")
+    row.takeLabel:SetPoint("RIGHT", row.amount.minus, "LEFT", -4, 0)
+    row.takeLabel:SetText(L["Take"])
+    row.takeLabel:SetTextColor(0.6, 0.6, 0.6)
+    row.owns = UI:Text(row, -1, "RIGHT")
+    row.owns:SetPoint("RIGHT", row.qty, "LEFT", -6, 0)
+    row.owns:SetWidth(64)
+    row.owns:SetTextColor(0.6, 0.6, 0.6)
+    row.hasLabel = UI:Text(row, -1, "LEFT")
+    row.hasLabel:SetPoint("LEFT", row.owns, "LEFT")
+    row.hasLabel:SetText(L["Has"])
+    row.hasLabel:SetTextColor(0.6, 0.6, 0.6)
+    row.name = UI:Text(row, 0)
+    row.name:SetWordWrap(false)
+end
+
+-- The title bar's button that switches to the Manual Transfers view and back.
+local function BuildManualButton(f)
     f.manualBtn = UI:Button(f, "", 22, 20, function()
         Transfer:SetView(Transfer.view == "manual" and "plan" or "manual")
     end)
@@ -272,141 +417,10 @@ function Transfer:Create()
         tip:AddLine(L["Manual Transfers"], 1, 1, 1)
         tip:AddLine(L["Optional. The planner already works out what to mail for your queued crafts. Use this to send or ask for anything else, items or gold."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_BOTTOM")
+end
 
-    f.banner = UI:Text(f, -1)
-    f.banner:SetPoint("TOPLEFT", 14, -36)
-    f.banner:SetPoint("RIGHT", -14, 0)
-    f.banner:SetJustifyH("LEFT")
-    f.banner:SetWordWrap(false)
-    f.banner:SetTextColor(unpack(UI.ALT_COLOR))
-
-    UI:AddPanelList(f, { name = "ProfessionsForeverTransferScroll", top = 54, bottom = PLAN_BOTTOM, rows = ROWS, rowH = ROW_H,
-        update = function() Transfer:Update() end, rowBg = true, tooltip = RowTooltip, rightClick = true,
-        onClick = function(s, button)
-            local e = s.entry
-            if button == "RightButton" then
-                -- Removes a manual transfer, or lets the planner decide an amount chosen by hand again.
-                if RemoveManual(e) then
-                    return
-                elseif s.manual and s.charKey then
-                    FP.Alts:SetTake(s.charKey, s.itemID, nil, FP.Queue:ViewKey())
-                end
-            elseif f.dropItem() then
-                return -- an item held on the cursor was dropped on the list
-            elseif s.link then
-                UI.LinkToChat(s.link)
-            elseif not UI.LinkItemToChat(s.linkID) and e then
-                -- A request made by hand goes back into the request row to change its amount; any other send row's
-                -- item and recipient go there to add to it.
-                local me = FP.Alts:GetCharacterKey()
-                if e.kind == "send" then
-                    if e.item.asked > 0 then
-                        f.loadItem(e.item.itemID, { mode = "send", sender = me, recipient = e.p.key, itemID = e.item.itemID,
-                            qty = e.item.asked })
-                    else
-                        Transfer.pick = e.p.key
-                        f.requestPick:Sync()
-                        f.loadItem(e.item.itemID)
-                    end
-                elseif e.kind == "mitem" or e.kind == "mgold" then
-                    -- Sent by the plan's character, it is that character's Send; otherwise its Ask.
-                    local load = { mode = e.sender == (FP.Queue:ViewKey() or me) and "send" or "ask", sender = e.sender,
-                        recipient = e.recipient, itemID = e.itemID, qty = e.qty, gold = e.gold }
-                    if e.gold then f.loadGold(load) else f.loadItem(e.itemID, load) end
-                end
-            end
-        end,
-        build = function(row)
-            -- On a "Send to" row: attaches what to send that character to a mail at the open mailbox.
-            -- Also on your own character row in another character's plan, to mail it your share, and on your own row
-            -- among what that character asked for.
-            local function MailTo()
-                local e = row.entry
-                return e and (e.kind == "sendto" and e.p or e.kind == "char" and e.c.mailTo
-                    or (e.kind == "askfrom" or e.kind == "mhead") and e.mailTo) or nil
-            end
-            row.mail = UI:Button(row, L["Mail"], 56, ROW_H - 4, function()
-                local p = MailTo()
-                if p then FP.Outgoing:Attach(p) end
-            end)
-            row.mail:SetPoint("RIGHT", -4, 0)
-            row.mail:Hide()
-            UI:Tooltip(row.mail, function(tip)
-                local p = MailTo()
-                if not p then return false end
-                tip:AddLine(L["Mail to %s"]:format(FP.Alts:Label(p)), 1, 1, 1)
-                tip:AddLine(L["Attaches everything to a new mail and fills in their name. Review it and press Send."], 0.8, 0.8, 0.8, true)
-                if not MailFrame:IsShown() then tip:AddLine(L["Open a mailbox first."], 1, 0.6, 0.2, true) end
-            end)
-            row.remove = UI:Button(row, "X", 18, 18, function() RemoveManual(row.entry) end)
-            row.remove:SetPoint("LEFT", 4, 0)
-            row.remove:Hide()
-            UI:Tooltip(row.remove, function(tip)
-                tip:AddLine(L["Remove Manual Transfer"], 1, 1, 1)
-            end)
-            row.icon = row:CreateTexture(nil, "ARTWORK")
-            row.icon:SetSize(ROW_H - 4, ROW_H - 4)
-            row.icon:SetPoint("LEFT", 30, 0)
-            UI.TrimIcon(row.icon)
-            row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-            FP.UI:EUIWidget(row.check, "check")
-            row.check:SetSize(22, 22)
-            row.check:SetPoint("LEFT", 2, 0)
-            row.check:SetScript("OnClick", function(s)
-                if not (row.charKey and row.itemID) then return end
-                FP.Alts:SetTake(row.charKey, row.itemID, s:GetChecked() and row.takeDefault or 0, FP.Queue:ViewKey())
-            end)
-            UI:Tooltip(row.check, function(tip)
-                tip:AddLine(L["Take from This Character"], 1, 1, 1)
-                tip:AddLine(L["When off, this material is not taken from this character."], 0.8, 0.8, 0.8, true)
-            end)
-            row.qty = UI:Text(row, 0, "RIGHT")
-            row.qty:SetPoint("RIGHT", -6, 0)
-            row.qty:SetWidth(64)
-            row.take = CreateFrame("Frame", nil, row)
-            row.take:SetSize(150, ROW_H)
-            row.take:SetPoint("RIGHT", -4, 0)
-            row.amount = CreateFrame("EditBox", nil, row.take, "InputBoxTemplate")
-            row.amount:SetSize(44, 20)
-            row.amount:SetPoint("RIGHT", -23, 0)
-            UI:EUIWidget(row.amount, "numbox")
-            row.amount:SetAutoFocus(false)
-            row.amount:SetNumeric(true)
-            row.amount:SetMaxLetters(5)
-            row.amount:SetScript("OnTextChanged", function(s, user) if user then s.dirty = true end end)
-            row.amount:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-            row.amount:SetScript("OnEscapePressed", function(s)
-                s.dirty = false
-                s:ClearFocus()
-                Transfer:Update()
-            end)
-            row.amount:SetScript("OnEditFocusLost", function(s)
-                if not s.dirty then return end
-                s.dirty = false
-                if row.onAmount then row.onAmount(tonumber(s:GetText()) or 0) end
-            end)
-            UI:Stepper(row.amount, 0, math.huge, function(v)
-                if row.onAmount then row.onAmount(v) end
-            end)
-            row.takeLabel = UI:Text(row.take, -1, "RIGHT")
-            row.takeLabel:SetPoint("RIGHT", row.amount.minus, "LEFT", -4, 0)
-            row.takeLabel:SetText(L["Take"])
-            row.takeLabel:SetTextColor(0.6, 0.6, 0.6)
-            row.owns = UI:Text(row, -1, "RIGHT")
-            row.owns:SetPoint("RIGHT", row.qty, "LEFT", -6, 0)
-            row.owns:SetWidth(64)
-            row.owns:SetTextColor(0.6, 0.6, 0.6)
-            row.hasLabel = UI:Text(row, -1, "LEFT")
-            row.hasLabel:SetPoint("LEFT", row.owns, "LEFT")
-            row.hasLabel:SetText(L["Has"])
-            row.hasLabel:SetTextColor(0.6, 0.6, 0.6)
-            row.name = UI:Text(row, 0)
-            row.name:SetWordWrap(false)
-        end })
-
-    f.empty = UI:Text(f, 0, "CENTER")
-    f.empty:SetPoint("CENTER", 0, 20)
-
+-- The status line, the window buttons, and Refresh, Withdraw from Bank and Collect from Mailbox.
+local function BuildButtons(f)
     -- Laid out like the crafting queue: a status line, the window buttons, then this window's actions. The Manual
     -- Transfers view puts its form in their place (Panels/TransferForm.lua).
     f.summary = UI:Text(f, -1)
@@ -449,7 +463,33 @@ function Transfer:Create()
             tip:AddLine(MailFrame:IsShown() and L["Nothing to collect."] or L["Open a mailbox to collect."], 0.8, 0.8, 0.8, true)
         end
     end, "ANCHOR_TOP")
+end
 
+function Transfer:Create()
+    local f = UI:CreateSidePanel({ name = "ProfessionsForeverTransferFrame", key = "transfer", title = L["Transfer Planner"],
+        width = 460, height = 460, onShow = function()
+            FP.Queue:ResetViewUnless(FP.Queue.frame)
+            Transfer:Update()
+        end })
+    self.frame = f
+    FP.Queue:AddViewPicker(f)
+    BuildManualButton(f)
+
+    f.banner = UI:Text(f, -1)
+    f.banner:SetPoint("TOPLEFT", 14, -36)
+    f.banner:SetPoint("RIGHT", -14, 0)
+    f.banner:SetJustifyH("LEFT")
+    f.banner:SetWordWrap(false)
+    f.banner:SetTextColor(unpack(UI.ALT_COLOR))
+
+    UI:AddPanelList(f, { name = "ProfessionsForeverTransferScroll", top = 54, bottom = PLAN_BOTTOM, rows = ROWS, rowH = ROW_H,
+        update = function() Transfer:Update() end, rowBg = true, tooltip = RowTooltip, rightClick = true,
+        onClick = RowClick, build = BuildRow })
+
+    f.empty = UI:Text(f, 0, "CENTER")
+    f.empty:SetPoint("CENTER", 0, 20)
+
+    BuildButtons(f)
     Transfer.BuildManualForm(f)
     self:SetView(self.view or "plan")
 end

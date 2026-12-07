@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local Alts = {}
 FP.Alts = Alts
 
@@ -327,7 +328,7 @@ end
 -- Every character saves the unbound uncommon-or-better weapons and armor in its bags and bank as { guid, link },
 -- whether or not Syndicator is in use, since only this addon's own scan (Core/Inventory.lua) knows the items' GUIDs.
 -- Each part is replaced by its next scan: the bags whenever they change, the bank at each visit.
--- Its mailbox's gear is saved too, as { link } (an attachment has no GUID), at each mailbox visit (Alts/Outgoing.lua).
+-- Its mailbox's gear is saved too, as { link } (an attachment has no GUID), at each mailbox visit (Alts/Mailbox.lua).
 -- With Syndicator in use its record of the mailbox is used instead, as it also knows what was mailed since.
 function Alts:SetGear(where, gear)
     local rec = self:Current()
@@ -372,7 +373,7 @@ end
 -- Mail: the third place a character's items can be, beside its bags and bank
 ---------------------------------------------------------------------------
 -- What waits in a mailbox belongs to that character but can't be crafted with until collected. It is known two ways:
--- the character's own inbox, read while its mailbox is open (Alts/Outgoing.lua), and what your other characters have
+-- the character's own inbox, read while its mailbox is open (Alts/Mailbox.lua), and what your other characters have
 -- mailed it since, added as they send. The first replaces the second at its next mailbox visit. With Syndicator
 -- active its record of every character's mailbox is used instead, the current character's included (see Own).
 
@@ -604,7 +605,7 @@ end
 function Alts:CharacterName(key)
     local rec = FP.db.characters[key]
     local name = self:Label(rec)
-    if key == self:GetCharacterKey() then name = FP.L["%s (you)"]:format(name) end
+    if key == self:GetCharacterKey() then name = L["%s (you)"]:format(name) end
     return self:Colored(rec.class, name)
 end
 

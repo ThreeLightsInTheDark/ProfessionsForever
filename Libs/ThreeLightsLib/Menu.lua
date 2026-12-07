@@ -126,7 +126,7 @@ function UI:OpenMenu(owner, items, width)
     menu:SetScale(owner:GetEffectiveScale() / UIParent:GetEffectiveScale())
     local height = menu.visible * MENU_ROW + 6
     menu:ClearAllPoints()
-    if owner.libList then
+    if owner.libRowMenus then
         -- A list row's menu opens at the mouse, as wide as it needs, not under the whole list.
         menu:SetSize(width or 180, height)
         local x, y = GetCursorPosition()
@@ -157,9 +157,8 @@ function UI:OpenMenu(owner, items, width)
 end
 
 function UI:Dropdown(parent, w, h, getLabel, getItems)
-    local b = UI:Button(parent, "", w, h)
-    b.libBoxed = true -- a choice, not an action: a box under the game's art, where push buttons are red
-    UI:Reskin(b)
+    -- A choice, not an action: a box under the Forever skin, where push buttons are red.
+    local b = UI:SetLook(UI:Button(parent, "", w, h), "box")
     b.text:SetJustifyH("LEFT")
     -- The down arrow.
     b.arrow = b:CreateTexture(nil, "OVERLAY")

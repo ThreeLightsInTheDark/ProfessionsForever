@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Shop = FP.Shop
 
 -- On-screen tracker for the shopping list. The game's objective tracker takes no custom entries from addons
@@ -18,7 +19,6 @@ function Shop:PlaceTracker()
 end
 
 function Shop:CreateTracker()
-    local UI = FP.UI
     local t = CreateFrame("Frame", "ProfessionsForeverTracker", UIParent, "BackdropTemplate")
     self.tracker = t
     t:SetWidth(TRACKER_W)
@@ -38,7 +38,7 @@ function Shop:CreateTracker()
     t:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(L["Shopping List"], 1, 1, 1)
-        GameTooltip:AddLine(L["Drag to move. Right-click to open the shopping list."], 0.5, 0.8, 1, true)
+        UI.AddHint(GameTooltip, L["Drag to move. Right-click to open the shopping list."], true)
         GameTooltip:Show()
     end)
     t:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -104,7 +104,7 @@ function Shop:UpdateTracker(data)
         t = self.tracker
     end
     local shown = math.min(#list, TRACKER_ROWS)
-    local colors = FP.UI.STATUS_COLORS
+    local colors = UI.STATUS_COLORS
     for i = 1, TRACKER_ROWS do
         local row, e = t.rows[i], list[i]
         if e and i <= shown then

@@ -94,14 +94,10 @@ function AltProfs:Stop()
 end
 
 -- Dying, releasing and coming back to life change what the cards, tabs and keys do (UI:SetProfessionOpener). Alive
--- again, a profession shown from its saved recipes is opened for real; where the game won't open it without a click,
--- the saved recipes stay and the profession's tab opens it.
+-- again, a profession shown from its saved recipes stays so until its tab is clicked, which opens it for real: opening
+-- it from this event is a protected call the game blocks (ADDON_ACTION_BLOCKED), pcall or not.
 local function LifeChanged()
     FP.UI:QueueRefresh()
-    local viewing = AltProfs.viewing
-    if not (viewing and viewing.dead) or UnitIsDeadOrGhost("player") or InCombatLockdown() then return end
-    local ok, opened = pcall(C_TradeSkillUI.OpenTradeSkill, viewing.skillLine) -- as FP:OpenProfession calls it
-    if ok and opened then AltProfs:Stop() end
 end
 FP:RegisterEvent("PLAYER_DEAD", LifeChanged)
 FP:RegisterEvent("PLAYER_ALIVE", LifeChanged)

@@ -100,11 +100,15 @@ end
 -- Crafts from bags, the extra the bank adds, and the extra enabled alts add: the same split as the detail tiles.
 local function Craftable(recipeID)
     local ev = FP.Recipes:Evaluate(recipeID)
-    local withAlts = ev.craftTotal
-    if #ev.reagents > 0 and FP.Planner:Mode() ~= "never" then
-        withAlts = math.max(ev.craftTotal, FP.Planner:MaxCrafts(ev.reagents, FP.Recipes:Crafter()))
+    -- Kept on the evaluation, which lasts until the next refresh: the list asks again on every scroll step.
+    local version = FP.Planner:Version()
+    if ev.listAltsAt ~= version then
+        ev.listAltsAt, ev.listWithAlts = version, ev.craftTotal
+        if #ev.reagents > 0 and FP.Planner:Mode() ~= "never" then
+            ev.listWithAlts = math.max(ev.craftTotal, FP.Planner:MaxCrafts(ev.reagents, FP.Recipes:Crafter()))
+        end
     end
-    return ev, ev.craftBags, ev.craftTotal - ev.craftBags, withAlts - ev.craftTotal
+    return ev, ev.craftBags, ev.craftTotal - ev.craftBags, ev.listWithAlts - ev.craftTotal
 end
 
 -- A recipe row's tooltip, on GameTooltip or on `tip` (the options' previewer). `pv` stands in for what needs the
@@ -155,7 +159,7 @@ function UI.FillRecipeTooltip(e, tip, pv)
         tip:AddDoubleLine(L["Total Craftable"], bags + bank + alts, 1, 1, 1, 1, 1, 1)
         tip:AddDoubleLine(L["Reagents in Stock"], satisfied .. " / " .. reagents, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     end
-    if not pv and PreviewLink(e.id) then tip:AddLine(L["Ctrl-click: preview"], 0.5, 0.8, 1) end
+    if not pv and PreviewLink(e.id) then UI.AddHint(tip, L["Ctrl-click: preview"]) end
 end
 
 -- The skill up chance of a learned recipe, in its difficulty color; nothing once it is gray or when the option is off.
@@ -212,37 +216,55 @@ local function DockCompareTooltips(left)
 end
 
 -- The row under the mouse. With the tooltip shown only while the detail key is held, the key going down or up
--- Under the game's art (the Forever skin) a category row has the game's own gold list header behind it
--- (ListHeaderVisualTemplate: "Options_ListExpand" in three pieces, 26 high), scaled to the row and indented with it.
-local function CategoryBar(row, on, depth, open)
-    on = on and UI:UsesGameArt()
-    local bar = row.categoryBar
-    if not bar then
-        if not on then return end
-        bar = { row:CreateTexture(nil, "BACKGROUND"), row:CreateTexture(nil, "BACKGROUND"), row:CreateTexture(nil, "BACKGROUND") }
-        bar[1]:SetAtlas("Options_ListExpand_Left")
-        bar[2]:SetAtlas("Options_ListExpand_Right")
-        bar[3]:SetAtlas("_Options_ListExpand_Middle")
-        bar[3]:SetPoint("TOPLEFT", bar[1], "TOPRIGHT")
-        bar[3]:SetPoint("BOTTOMRIGHT", bar[2], "BOTTOMLEFT")
-        row.categoryBar = bar
-    end
-    for _, tex in ipairs(bar) do tex:SetShown(on) end
-    if not on then return end
-    local h = row:GetHeight()
-    local k = h / 26
-    bar[1]:SetSize(C_Texture.GetAtlasInfo("Options_ListExpand_Left").width * k, h)
-    bar[2]:SetSize(C_Texture.GetAtlasInfo("Options_ListExpand_Right").width * k, h)
-    bar[1]:SetPoint("TOPLEFT", depth * 10, 0)
-    bar[2]:SetPoint("TOPRIGHT", 0, 0)
-    bar[2]:SetAtlas(open and "Options_ListExpand_Right_Expanded" or "Options_ListExpand_Right") -- its - or +
-end
-
 -- shows or hides it without the mouse moving.
 local hovered
 FP:RegisterEvent("MODIFIER_STATE_CHANGED", function()
     if hovered and FP.db.tipRecipeShow == "shift" then hovered:GetScript("OnEnter")(hovered) end
 end)
+
+-- A row's clicks. Right: a waypoint to where a recipe not learned yet is learned. Left: a category header opens or
+-- closes; a recipe is linked, tracked, previewed or selected.
+local function RowClick(s, btn)
+if btn == "RightButton" then
+    -- A recipe not learned yet: a waypoint to where it is learned. Nothing else takes a right-click here.
+    local e = s.recipeID and FP.Recipes.byID[s.recipeID]
+    if e and not e.learned and FP.Waypoint:Available(e.id) then FP.Waypoint:ForRecipe(e.id) end
+    return
+end
+if s.categoryID then
+    local collapsed = FP.db.collapsedCategories
+    collapsed[s.categoryID] = (not collapsed[s.categoryID]) or nil
+    UI:RefreshFilter()
+    UI:UpdateList()
+    return
+end
+if not s.recipeID then return end
+local e = FP.Recipes.byID[s.recipeID]
+if UI.LinkOrTrack(C_TradeSkillUI.GetRecipeLink(s.recipeID), e) then return end
+if IsControlKeyDown() and e and UI.PreviewRecipe(e.id) then return end
+UI:Select(s.recipeID)
+end
+
+-- A row's tooltip, at the row or docked outside the window (Options, Tooltips, Recipes).
+local function RowEnter(s)
+hovered = s
+local e = s.recipeID and FP.Recipes.byID[s.recipeID]
+if not e then return end
+if FP.db.tipRecipeShow == "shift" and not FP.Tooltips:DetailDown() then return GameTooltip:Hide() end
+local docked = FP.db.tipRecipePlace ~= "row"
+GameTooltip:SetOwner(s, docked and "ANCHOR_NONE" or "ANCHOR_RIGHT")
+if docked then DockRowTooltip(s) end
+UI.FillRecipeTooltip(e)
+GameTooltip:Show()
+-- Again, now that its width says which side has room.
+if docked then DockCompareTooltips(DockRowTooltip(s)) end
+UI:ShowTooltipIcon(e.icon)
+end
+
+local function RowLeave()
+hovered = nil
+GameTooltip:Hide()
+end
 
 function UI:EnsureRows(n)
     local f = self.frame
@@ -281,46 +303,14 @@ function UI:EnsureRows(n)
         row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
         row.name:SetWordWrap(false)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        row:SetScript("OnClick", function(s, btn)
-            if btn == "RightButton" then
-                -- A recipe not learned yet: a waypoint to where it is learned. Nothing else takes a right-click here.
-                local e = s.recipeID and FP.Recipes.byID[s.recipeID]
-                if e and not e.learned and FP.Waypoint:Available(e.id) then FP.Waypoint:ForRecipe(e.id) end
-                return
-            end
-            if s.categoryID then
-                local collapsed = FP.db.collapsedCategories
-                collapsed[s.categoryID] = (not collapsed[s.categoryID]) or nil
-                UI:RefreshFilter()
-                UI:UpdateList()
-                return
-            end
-            if not s.recipeID then return end
-            local e = FP.Recipes.byID[s.recipeID]
-            if UI.LinkOrTrack(C_TradeSkillUI.GetRecipeLink(s.recipeID), e) then return end
-            if IsControlKeyDown() and e and UI.PreviewRecipe(e.id) then return end
-            UI:Select(s.recipeID)
-        end)
-        row:SetScript("OnEnter", function(s)
-            hovered = s
-            local e = s.recipeID and FP.Recipes.byID[s.recipeID]
-            if not e then return end
-            if FP.db.tipRecipeShow == "shift" and not FP.Tooltips:DetailDown() then return GameTooltip:Hide() end
-            local docked = FP.db.tipRecipePlace ~= "row"
-            GameTooltip:SetOwner(s, docked and "ANCHOR_NONE" or "ANCHOR_RIGHT")
-            if docked then DockRowTooltip(s) end
-            UI.FillRecipeTooltip(e)
-            GameTooltip:Show()
-            -- Again, now that its width says which side has room.
-            if docked then DockCompareTooltips(DockRowTooltip(s)) end
-            UI:ShowTooltipIcon(e.icon)
-        end)
-        row:SetScript("OnLeave", function()
-            hovered = nil
-            GameTooltip:Hide()
-        end)
+        row:SetScript("OnClick", RowClick)
+        row:SetScript("OnEnter", RowEnter)
+        row:SetScript("OnLeave", RowLeave)
         self.rows[i] = row
     end
+    -- The rows are placed by the row spacing: again only after it changed, not on every scroll step.
+    if self.rowsHeight == rowHeight then return end
+    self.rowsHeight = rowHeight
     for i, row in ipairs(self.rows) do
         row:SetHeight(rowHeight)
         row:ClearAllPoints()
@@ -329,6 +319,66 @@ function UI:EnsureRows(n)
         row.bar:SetSize(4, rowHeight - 4)
         row.icon:SetSize(rowHeight - 4, rowHeight - 4)
     end
+end
+
+-- A category header's row: its name and count, with the game's gold header under its art.
+local function FillCategoryRow(row, item, a, art)
+    local category = item.category
+row.recipeID, row.categoryID = nil, category.id
+row.icon:Hide()
+row.fav:Hide()
+row.forever:Hide() -- a row reused from a recipe kept its mark
+row.bar:Hide()
+row.mats:SetText("")
+if art then
+    -- The game's header carries its own - or + at the right; the name stands in its gold.
+    row.name:SetPoint("LEFT", 10 + item.depth * 10, 0)
+    row.name:SetPoint("RIGHT", -26, 0)
+    row.name:SetTextColor(1, 0.82, 0)
+    row.name:SetText(category.name .. " (" .. item.count .. ")")
+    row.sel:SetColorTexture(0, 0, 0, 0)
+else
+    row.name:SetPoint("LEFT", 6 + item.depth * 10, 0)
+    row.name:SetPoint("RIGHT", -4, 0)
+    row.name:SetTextColor(a[1], a[2], a[3])
+    row.name:SetText((item.open and "- " or "+ ") .. category.name .. " (" .. item.count .. ")")
+    row.sel:SetColorTexture(1, 1, 1, 0.06)
+end
+end
+
+-- A recipe's row: icon, marks, name in its skill up color, and at the right its chance, cooldown and craftable counts.
+local function FillRecipeRow(row, item, a, art, skill)
+    local e = item.recipe
+row.categoryID = nil
+row.icon:Show()
+row.fav:SetShown(e.favorite)
+local forever = UI.ForeverIcon(e.id)
+row.forever:SetTexture(forever)
+row.forever:SetShown(forever ~= nil)
+row.bar:Show()
+row.icon:ClearAllPoints()
+row.icon:SetPoint("LEFT", 10 + item.depth * 6, 0)
+row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
+local ev, bags, bank, alts = Craftable(e.id)
+local c = STATUS_COLORS[ev.status]
+-- Not craftable from your own stock, but alts could cover at least one craft.
+if (ev.status == "partial" or ev.status == "missing") and alts > 0 then c = UI.ALT_COLOR end
+row.recipeID = e.id
+row.icon:SetTexture(e.icon)
+row.bar:SetColorTexture(c[1], c[2], c[3], 1)
+local dc = e.learned and (not FP.Recipes:SkillUpsHidden(skill) and DIFF_COLORS[e.difficulty] or WHITE_RGB) or GRAY_RGB
+row.name:SetTextColor(dc[1], dc[2], dc[3])
+row.name:SetText(e.learned and e.name or (e.name .. " *"))
+row.mats:SetText(ChanceText(e, skill) .. FP.Cooldowns:RowText(e.id) .. (#ev.reagents > 0 and CraftableText(ev, bags, bank, alts) or ""))
+row.mats:SetTextColor(1, 1, 1)
+if e.id ~= FP.selected then
+    row.sel:SetColorTexture(0, 0, 0, 0)
+elseif art then
+    row.sel:SetAtlas("Professions_Recipe_Active") -- the game's gold band on the selected recipe
+else
+    row.sel:SetColorTexture(a[1], a[2], a[3], 0.25)
+end
 end
 
 function UI:UpdateList()
@@ -350,62 +400,13 @@ function UI:UpdateList()
         row.name:ClearAllPoints()
         -- Under the mouse: the game's own hover band under its art, a faint white wash elsewhere.
         if art then row.hl:SetAtlas("Professions_Recipe_Hover") else row.hl:SetColorTexture(1, 1, 1, 0.08) end
-        CategoryBar(row, category ~= nil, item and item.depth or 0, item and item.open)
+        -- A category row has the game's own gold list header behind it under its art, indented with the row.
+        UI:GroupBar(row, category ~= nil, (item and item.depth or 0) * 10, item and item.open)
         if category then
-            ---@cast item -?
-            row.recipeID, row.categoryID = nil, category.id
-            row.icon:Hide()
-            row.fav:Hide()
-            row.forever:Hide() -- a row reused from a recipe kept its mark
-            row.bar:Hide()
-            row.mats:SetText("")
-            if art then
-                -- The game's header carries its own - or + at the right; the name stands in its gold.
-                row.name:SetPoint("LEFT", 10 + item.depth * 10, 0)
-                row.name:SetPoint("RIGHT", -26, 0)
-                row.name:SetTextColor(1, 0.82, 0)
-                row.name:SetText(category.name .. " (" .. item.count .. ")")
-                row.sel:SetColorTexture(0, 0, 0, 0)
-            else
-                row.name:SetPoint("LEFT", 6 + item.depth * 10, 0)
-                row.name:SetPoint("RIGHT", -4, 0)
-                row.name:SetTextColor(a[1], a[2], a[3])
-                row.name:SetText((item.open and "- " or "+ ") .. category.name .. " (" .. item.count .. ")")
-                row.sel:SetColorTexture(1, 1, 1, 0.06)
-            end
+            FillCategoryRow(row, item, a, art)
             row:Show()
         elseif e then
-            ---@cast item -?
-            row.categoryID = nil
-            row.icon:Show()
-            row.fav:SetShown(e.favorite)
-            local forever = UI.ForeverIcon(e.id)
-            row.forever:SetTexture(forever)
-            row.forever:SetShown(forever ~= nil)
-            row.bar:Show()
-            row.icon:ClearAllPoints()
-            row.icon:SetPoint("LEFT", 10 + item.depth * 6, 0)
-            row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-            row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
-            local ev, bags, bank, alts = Craftable(e.id)
-            local c = STATUS_COLORS[ev.status]
-            -- Not craftable from your own stock, but alts could cover at least one craft.
-            if (ev.status == "partial" or ev.status == "missing") and alts > 0 then c = UI.ALT_COLOR end
-            row.recipeID = e.id
-            row.icon:SetTexture(e.icon)
-            row.bar:SetColorTexture(c[1], c[2], c[3], 1)
-            local dc = e.learned and (not FP.Recipes:SkillUpsHidden(skill) and DIFF_COLORS[e.difficulty] or WHITE_RGB) or GRAY_RGB
-            row.name:SetTextColor(dc[1], dc[2], dc[3])
-            row.name:SetText(e.learned and e.name or (e.name .. " *"))
-            row.mats:SetText(ChanceText(e, skill) .. FP.Cooldowns:RowText(e.id) .. (#ev.reagents > 0 and CraftableText(ev, bags, bank, alts) or ""))
-            row.mats:SetTextColor(1, 1, 1)
-            if e.id ~= FP.selected then
-                row.sel:SetColorTexture(0, 0, 0, 0)
-            elseif art then
-                row.sel:SetAtlas("Professions_Recipe_Active") -- the game's gold band on the selected recipe
-            else
-                row.sel:SetColorTexture(a[1], a[2], a[3], 0.25)
-            end
+            FillRecipeRow(row, item, a, art, skill)
             row:Show()
         else
             row.recipeID, row.categoryID = nil, nil

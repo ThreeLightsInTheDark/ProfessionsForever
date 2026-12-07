@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local W = FP.Waypoint
 
 -- Recipe Scout: on entering a zone, the recipes this character hasn't learned that a vendor, a trainer or a
@@ -79,12 +80,14 @@ end
 -- (chance: W.DropChance's, nil where it is not known). A creature
 -- on your side is left out, and so are the recipes this character ignored here unless Show Ignored is on.
 local lineDrops = {} -- [skill line] = { [creature] = { recipe, ... } }
+local NO_DROPS = {}
 function Zone:DropsFrom(npcId)
-    local out, scope = {}, FP.db.zoneDropScope
-    local creature = FP.DropCreatures[npcId]
-    if scope == "none" or not creature then return out end
+    -- Asked for every creature under the mouse, and nearly none of them drops a recipe: nothing is built for those.
+    local scope, creature = FP.db.zoneDropScope, FP.DropCreatures[npcId]
+    if scope == "none" or not creature then return NO_DROPS end
     local _, side = strsplit("^", creature)
-    if side:find(UnitFactionGroup("player") == "Alliance" and "A" or "H") then return out end
+    if side:find(UnitFactionGroup("player") == "Alliance" and "A" or "H") then return NO_DROPS end
+    local out = {}
     local here = self:Here()
     local ignoredHere = FP.chardb.zoneIgnored[here.key] or {}
     for _, p in ipairs(FP:GetProfessions()) do
@@ -92,11 +95,11 @@ function Zone:DropsFrom(npcId)
         if not index then
             index = {}
             lineDrops[p.skillLine] = index
-            for v in (FP.RecipeLines[p.skillLine] or ""):gmatch("%d+") do
-                for c in (W.SourceIds(tonumber(v), "D") or ""):gmatch("%d+") do
+            for _, id in ipairs(FP.LineRecipes(p.skillLine)) do
+                for c in (W.SourceIds(id, "D") or ""):gmatch("%d+") do
                     c = tonumber(c)
                     index[c] = index[c] or {}
-                    tinsert(index[c], tonumber(v))
+                    tinsert(index[c], id)
                 end
             end
         end
@@ -117,14 +120,14 @@ local SCOPES = { { "all", "All Drops" }, { "zone", "Zone Drops Only" }, { "none"
 
 function Zone:DropScopeLabel()
     for _, s in ipairs(SCOPES) do
-        if s[1] == FP.db.zoneDropScope then return FP.L[s[2]] end
+        if s[1] == FP.db.zoneDropScope then return L[s[2]] end
     end
 end
 
 function Zone:DropScopeItems()
     local items = {}
     for i, s in ipairs(SCOPES) do
-        items[i] = { text = FP.L[s[2]], checked = FP.db.zoneDropScope == s[1], onSelect = function()
+        items[i] = { text = L[s[2]], checked = FP.db.zoneDropScope == s[1], onSelect = function()
             FP.db.zoneDropScope = s[1]
             self:Refresh()
             FP.Options:Refresh()
@@ -168,8 +171,7 @@ function Zone:Find(here)
     local ignoredHere = FP.chardb.zoneIgnored[here.key] or {}
     for _, p in ipairs(FP:GetProfessions()) do
         local first = #out + 1
-        for v in (FP.RecipeLines[p.skillLine] or ""):gmatch("%d+") do -- gathering professions have no recipes
-            local id = tonumber(v)
+        for _, id in ipairs(FP.LineRecipes(p.skillLine)) do -- gathering professions have no recipes
             local spec = FP.RecipeSpecialization[id] -- a Goblin Engineer's recipe is no use to a Gnomish Engineer
             if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and not FP.RecipeHidden(id) and not FP.RecipeOtherFaction(id) then
                 local kind, npc, spot, need = Source(id, here, p.rank)
@@ -218,7 +220,7 @@ function Zone:Show()
     local here = self:Here()
     local found, hidden = self:Find(here)
     -- Ignored recipes still open it, or there would be no way back to them.
-    if #found == 0 and hidden == 0 and not FP.db.zonePinned then return FP:Print(FP.L["No recipes to learn in this zone."]) end
+    if #found == 0 and hidden == 0 and not FP.db.zonePinned then return FP:Print(L["No recipes to learn in this zone."]) end
     Open(here, found)
 end
 
@@ -270,11 +272,16 @@ FP:RegisterEvent("ZONE_CHANGED_NEW_AREA", Check)
 FP:RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, Check) end) -- the map needs a moment
 -- The event alone missed zones on flight paths (reported 2026-12-01): it is not tied to the map you are on, which
 -- can change a moment after it or without it. So the map is also looked at each second, and a change is checked.
+-- Zone:Here's key alone, without building anything: this runs every second for the whole session.
+local function HereKey()
+    if IsInInstance() then return "d" .. select(8, GetInstanceInfo()) end
+    return C_Map.GetBestMapForUnit("player")
+end
+
 local lastKey
 FP:RegisterEvent("PLAYER_LOGIN", function()
     C_Timer.NewTicker(1, function()
-        local here = Zone:Here()
-        local key = here and here.key
+        local key = HereKey()
         if key and key ~= lastKey then
             lastKey = key
             Check()

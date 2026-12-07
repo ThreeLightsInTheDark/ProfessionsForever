@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Panel = {}
 FP.GuidePanel = Panel
 
@@ -91,7 +92,6 @@ function Panel:Invalidate()
     subjects = nil
     wipe(routes)
     self:Update()
-    local UI = FP.UI
     if UI.frame and UI.frame:IsShown() then UI:RefreshFooter() end
 end
 
@@ -120,7 +120,6 @@ local function SkillChanged()
         end
     end
     Panel:Update()
-    local UI = FP.UI
     if UI.frame and UI.frame:IsShown() then UI:RefreshFooter() end
 end
 
@@ -162,8 +161,8 @@ function Panel:Summary()
     end
 end
 
-function Panel:Open() FP.UI:ShowSidePanel(self) end
-Panel.Toggle = FP.UI.ToggleSidePanel
+function Panel:Open() UI:ShowSidePanel(self) end
+Panel.Toggle = UI.ToggleSidePanel
 
 ---------------------------------------------------------------------------
 -- Rows
@@ -172,13 +171,13 @@ local function Money(copper) return FP.Prices:Format(copper) end
 
 -- A cost that can be a gain (Most Profit): what is left to pay, or in green with a plus what comes back.
 local function Net(copper)
-    if copper < 0 then return "|cff33e633+" .. Money(-copper) .. "|r" end
+    if copper < 0 then return FP.CODE.good .. "+" .. Money(-copper) .. "|r" end
     return Money(copper)
 end
 
 -- "Profit" in green or "Loss" in red with the amount, at the right of a tooltip line.
 local function AddProfit(tip, copper)
-    local c = copper >= 0 and FP.UI.STATUS_COLORS.full or FP.UI.STATUS_COLORS.missing
+    local c = copper >= 0 and UI.STATUS_COLORS.full or UI.STATUS_COLORS.missing
     tip:AddDoubleLine(L[copper >= 0 and "Profit" or "Loss"], Money(math.abs(copper)), 1, 0.82, 0, c[1], c[2], c[3])
 end
 
@@ -213,11 +212,11 @@ end
 -- the skill it starts at; a part made only for the next step (s.extra) gives none and is plain.
 local PLAIN = { 0.92, 0.92, 0.92 }
 local function StepColor(s)
-    local colors = FP.UI.STATUS_COLORS
+    local colors = UI.STATUS_COLORS
     if s.kind == "rank" then return s.blocked and colors.missing or colors.partial end
     if s.kind == "gap" then return colors.none end
     if s.extra then return PLAIN end
-    return FP.UI.DIFF_COLORS[FP.Recipes:DifficultyAt(s.recipeID, s.from)] or FP.UI.WHITE_RGB
+    return UI.DIFF_COLORS[FP.Recipes:DifficultyAt(s.recipeID, s.from)] or UI.WHITE_RGB
 end
 
 
@@ -228,11 +227,11 @@ local function StepTooltip(tip, route, s)
     if s.kind == "rank" then
         tip:AddLine(L["Can be trained from skill %d."]:format(s.skill), 0.8, 0.8, 0.8, true)
         if s.level > 0 then
-            local c = route.who.key and GRAY or s.blocked and FP.UI.STATUS_COLORS.missing or FP.UI.STATUS_COLORS.full
+            local c = route.who.key and GRAY or s.blocked and UI.STATUS_COLORS.missing or UI.STATUS_COLORS.full
             tip:AddLine(L["Requires Level %d"]:format(s.level), c[1], c[2], c[3])
             if s.blocked then tip:AddLine(L["You are level %d. A trainer won't teach this rank until then, so the route stops at skill %d."]:format(Level(), s.bracket), 0.8, 0.8, 0.8, true) end
         end
-        if not route.who.key then tip:AddLine(L["Right-click: waypoint to where it is trained"], 0.5, 0.8, 1) end
+        if not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is trained"]) end
         return
     end
     if s.kind == "gap" then
@@ -242,7 +241,7 @@ local function StepTooltip(tip, route, s)
     if s.kind == "buy" then
         tip:AddLine(L["A tool the steps after it need. A vendor sells it."], 0.8, 0.8, 0.8, true)
         if route.priced then tip:AddDoubleLine(L["Cost"], Money(s.price), 1, 0.82, 0, 1, 1, 1) end
-        if not route.who.key then tip:AddLine(L["Right-click: waypoint to a vendor that sells it"], 0.5, 0.8, 1) end
+        if not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to a vendor that sells it"]) end
         return
     end
     if s.tool and s.extra then
@@ -280,7 +279,7 @@ local function StepTooltip(tip, route, s)
                 local value = s.sale[line[1]]
                 if value then
                     local best = s.sale.best == line[1]
-                    local c = best and FP.UI.STATUS_COLORS.full or { 0.8, 0.8, 0.8 }
+                    local c = best and UI.STATUS_COLORS.full or { 0.8, 0.8, 0.8 }
                     tip:AddDoubleLine("    " .. L[line[2]] .. (best and ("  " .. L["(Best)"]) or ""), Money(value), c[1], c[2], c[3], 1, 1, 1)
                 end
             end
@@ -288,9 +287,9 @@ local function StepTooltip(tip, route, s)
         end
     end
     tip:AddLine(" ")
-    if IsOwn(route.who) then tip:AddLine(L["Click: open this recipe"], 0.5, 0.8, 1) end
-    tip:AddLine(L["Shift-click: queue this step"], 0.5, 0.8, 1)
-    if s.learn and not route.who.key then tip:AddLine(L["Right-click: waypoint to where it is learned"], 0.5, 0.8, 1) end
+    if IsOwn(route.who) then UI.AddHint(tip, L["Click: open this recipe"]) end
+    UI.AddHint(tip, L["Shift-click: queue this step"])
+    if s.learn and not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is learned"]) end
 end
 
 local function RowTooltip(row)
@@ -381,7 +380,7 @@ local function RowClick(row, button)
         elseif IsShiftKeyDown() then
             QueueSteps(WithMakers(route, s))
         elseif IsOwn(who) then
-            FP.UI:OpenRecipe(s.recipeID, who.skillLine)
+            UI:OpenRecipe(s.recipeID, who.skillLine)
         end
     end
 end
@@ -396,7 +395,7 @@ local function RowIcon(e)
 end
 
 local function PaintRow(row, e)
-    local colors = FP.UI.STATUS_COLORS
+    local colors = UI.STATUS_COLORS
     local kind = e.kind
     row.bg:SetShown(kind == "head")
     local icon = kind ~= "head" and RowIcon(e)
@@ -438,10 +437,7 @@ end
 local function Paint()
     local f = Panel.frame
     local rows = Panel.rows or {}
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #rows, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #rows - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #rows, ROW_H)
     for i, row in ipairs(f.rows) do
         local e = i <= shown and rows[offset + i] or nil
         row.entry = e
@@ -524,7 +520,6 @@ local function SubjectLabel(who)
 end
 
 function Panel:Create()
-    local UI = FP.UI
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverSkillUpFrame", key = "skillup", title = L["Skill Up Route"],
         width = 480, height = 520, onShow = function()
             DropStale()

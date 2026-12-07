@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.10.9
+## Version: 0.11.0
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
@@ -23,6 +23,7 @@ Core\Inventory.lua
 Alts\AltInventory.lua
 Alts\TransferPlanner.lua
 Alts\Outgoing.lua
+Alts\Mailbox.lua
 Alts\AltProfessions.lua
 Core\Prices.lua
 Core\NeutralPrices.lua
@@ -48,6 +49,8 @@ Data\Orders.lua
 Core\Orders.lua
 UI\Host.lua
 Libs\ThreeLightsLib\Skin.lua
+Libs\ThreeLightsLib\SkinEllesmere.lua
+Libs\ThreeLightsLib\SkinForever.lua
 Libs\ThreeLightsLib\Scrollbar.lua
 Libs\ThreeLightsLib\Controls.lua
 Libs\ThreeLightsLib\Menu.lua
@@ -73,6 +76,7 @@ UI\SkillStrip.lua
 UI\Footer.lua
 UI\UI.lua
 UI\Redraw.lua
+UI\SkillBarArt.lua
 UI\ProfessionBar.lua
 UI\RecipeInfo.lua
 UI\RecipeList.lua
@@ -81,6 +85,8 @@ UI\Profit.lua
 UI\ReagentCards.lua
 UI\Detail.lua
 UI\DisenchantMode.lua
+UI\DisenchantList.lua
+UI\DisenchantDetail.lua
 Tooltips\Tooltips.lua
 Tooltips\QueueNeeds.lua
 Tooltips\Disenchant.lua
@@ -109,6 +115,7 @@ Data\Npcs.lua
 Waypoints\Waypoint.lua
 Waypoints\WaypointRecord.lua
 Waypoints\WaypointVendors.lua
+Waypoints\WaypointSources.lua
 Waypoints\WaypointTrainers.lua
 Waypoints\WaypointBankers.lua
 Core\ZoneRecipes.lua
@@ -122,6 +129,7 @@ UI\Options\OptionsAbout.lua
 UI\Options\Options.lua
 UI\Minimap.lua
 UI\Launcher.lua
+UI\LauncherBind.lua
 UI\WhatsNew.lua
 #@do-not-package@
 Core\Debug.lua

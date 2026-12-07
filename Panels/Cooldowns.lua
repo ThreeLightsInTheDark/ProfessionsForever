@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Panel = {}
 FP.CooldownPanel = Panel
 
@@ -18,8 +19,8 @@ local function BuildRows(groups)
     return rows
 end
 
-function Panel:Open() FP.UI:ShowSidePanel(self) end
-Panel.Toggle = FP.UI.ToggleSidePanel
+function Panel:Open() UI:ShowSidePanel(self) end
+Panel.Toggle = UI.ToggleSidePanel
 
 local function RowTooltip(row)
     local e = row.entry
@@ -35,14 +36,14 @@ local function RowTooltip(row)
     elseif c.ignored then
         tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6)
     elseif c.remaining == 0 then
-        local full = FP.UI.STATUS_COLORS.full
+        local full = UI.STATUS_COLORS.full
         tip:AddLine(L["Cooldown ready"], full[1], full[2], full[3])
     else
         tip:AddLine(L["Ready in %s"]:format(FP.Cooldowns.Format(c.remaining)), 0.9, 0.2, 0.2)
         tip:AddLine(L["Ready at %s"]:format(date("%Y-%m-%d %H:%M", c.readyAt)), 0.6, 0.6, 0.6)
     end
-    if e.g.key == FP.Alts:GetCharacterKey() and FP.Cooldowns.SkillLine(c) then tip:AddLine(L["Click: open this recipe"], 0.5, 0.8, 1) end
-    tip:AddLine(c.ignored and L["Right-click: stop ignoring this cooldown"] or L["Right-click: ignore this cooldown"], 0.5, 0.8, 1)
+    if e.g.key == FP.Alts:GetCharacterKey() and FP.Cooldowns.SkillLine(c) then UI.AddHint(tip, L["Click: open this recipe"]) end
+    UI.AddHint(tip, c.ignored and L["Right-click: stop ignoring this cooldown"] or L["Right-click: ignore this cooldown"])
 end
 
 local function RowClick(row, button)
@@ -51,23 +52,20 @@ local function RowClick(row, button)
     if button == "RightButton" then return FP.Cooldowns:SetIgnored(e.g.key, e.c.id, not e.c.ignored, e.c) end
     if e.g.key == FP.Alts:GetCharacterKey() then
         local line = FP.Cooldowns.SkillLine(e.c)
-        if line then FP.UI:OpenRecipe(e.c.id, line) end
+        if line then UI:OpenRecipe(e.c.id, line) end
     end
 end
 
 function Panel:Update()
     local f = self.frame
     if not f or not f:IsShown() then return end
-    local UI, Alts = FP.UI, FP.Alts
+    local Alts = FP.Alts
     local groups = FP.Cooldowns:List()
     f.showIgnored:SetChecked(FP.db.showIgnoredCooldowns)
     local list = BuildRows(groups)
     local colors = UI.STATUS_COLORS
 
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #list, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #list - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #list, ROW_H)
     f.empty:SetShown(#list == 0)
 
     for i, row in ipairs(f.rows) do
@@ -119,7 +117,6 @@ function Panel:Update()
 end
 
 function Panel:Create()
-    local UI = FP.UI
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverCooldownFrame", key = "cooldowns", title = L["Cooldowns"],
         width = 460, height = 460,
         onShow = function(s)
@@ -158,9 +155,7 @@ function Panel:Create()
     f.summary:SetPoint("BOTTOMLEFT", 14, 14)
     f.summary:SetTextColor(0.7, 0.7, 0.7)
 
-    local showIgnored = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    FP.UI:EUIWidget(showIgnored, "check")
-    showIgnored:SetSize(24, 24)
+    local showIgnored = UI:CheckBox(f)
     showIgnored:SetPoint("BOTTOMRIGHT", -100, 8)
     showIgnored:SetChecked(FP.db.showIgnoredCooldowns)
     showIgnored:SetScript("OnClick", function(s)

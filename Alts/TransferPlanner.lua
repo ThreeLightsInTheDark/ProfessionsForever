@@ -29,6 +29,7 @@ function Planner:Version() return version end
 -- Requirement changes (queue contents, craft quantity) need no call because the requirements are part of the cache key.
 function Planner:Invalidate()
     version = version + 1
+    FP:Touch()
     if cacheSize > 0 then wipe(cached) cacheSize = 0 end
 end
 

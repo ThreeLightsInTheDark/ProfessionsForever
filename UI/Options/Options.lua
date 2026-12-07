@@ -97,6 +97,9 @@ local function ResetSkillBars()
     UI:RefreshSkillBars()
 end
 
+-- The Shopping List at the auction house (db.ahShopping): its choices' labels.
+local AH_SHOPPING = { always = "Always", buy = "When Something Needs Buying", never = "Never" }
+
 local function BuildShopping(page)
     local db = FP.db
     O.Section(page, L["Shopping List"])
@@ -109,10 +112,21 @@ local function BuildShopping(page)
         db.confirmVendorBuy = v
     end)
     UI:Tooltip(confirm, L["The Buy List button on a vendor's window asks first, listing what it will buy and the total."])
+    local ah = O.DropList(page, L["Open at the Auction House"], function() return L[AH_SHOPPING[db.ahShopping] or "Always"] end, function()
+        local items = {}
+        for _, mode in ipairs({ "always", "buy", "never" }) do
+            items[#items + 1] = { text = L[AH_SHOPPING[mode]], checked = db.ahShopping == mode, onSelect = function()
+                db.ahShopping = mode
+                O:Refresh()
+            end }
+        end
+        return items
+    end)
+    UI:Tooltip(ah, L["Whether the list opens beside the auction house, and closes with it. Always: whenever anything is on the list, even items you already have. When Something Needs Buying: only when the Buy column has something in it. Opened by hand or pinned, it stays open."])
 end
 
 local function ResetShopping()
-    O.ResetKeys("shoppingScope", "confirmVendorBuy")
+    O.ResetKeys("shoppingScope", "confirmVendorBuy", "ahShopping")
     FP:Changed("shop")
 end
 
@@ -202,7 +216,7 @@ local function ResetZone()
     for _, c in ipairs(ZONE_CHECKS) do O.ResetKeys(c[1]) end
     O.ResetKeys("zoneDropScope", "zoneShowIgnored", "zonePos") -- the window goes back above the middle of the screen
     wipe(FP.chardb.zoneIgnored) -- this character's ignored recipes are listed again
-    FP.UI:RefreshZonePin()
+    UI:RefreshZonePin()
     FP.ZoneRecipes:Refresh()
 end
 
@@ -378,9 +392,8 @@ Page({ key = "notifications", parent = "general", label = "Notifications", build
     desc = "Ready cooldowns at login, and opening the Transfer Planner at your bank or a mailbox." })
 Page({ key = "zone", parent = "general", label = "Recipe Scout", build = BuildZone, reset = ResetZone,
     desc = "The window that lists the recipes you can learn in the zone you enter, and which kinds it lists." })
-O:AddAppearancePages()
-Page({ key = "skillbars", parent = "appearance", label = "Skill Bars", build = BuildSkillBars, reset = ResetSkillBars,
-    desc = "The game's animated fill in the skill bars of the main window." })
+O:AddAppearancePages({ build = BuildSkillBars, reset = ResetSkillBars,
+    desc = L["Skin, font, accent color and animated skill bars."] })
 Page({ key = "quickbuttons", label = "Quick Buttons", cat = true })
 Page({ key = "quick", parent = "quickbuttons", label = "Buttons", build = O.BuildQuick, reset = O.ResetQuick,
     desc = "The movable bar of buttons for the queue, shopping list, transfer planner, cooldowns and professions." })

@@ -154,7 +154,7 @@ for _, k in ipairs({
     "Shopping list reset to what the queues need.", "Needed by Crafting Queues", "Your Change", "Shopping list is empty", "Shopping List Export",
     "Undoes your changes to the items the queues need, including ones you removed. Anything you added yourself stays on the list.",
     "Open the auction house to search for items.",
-    "Buy List", "Buy from the Shopping List", "Buy these items from this vendor?", "%d x %s", "Total: %s", "Confirm Before Buy List Buys",
+    "Buy List", "Buy from the Shopping List", "Buy these items from this vendor?", "%d x %s", "Total: %s", "Confirm Before Buy List Buys", "Open at the Auction House", "When Something Needs Buying", "Whether the list opens beside the auction house, and closes with it. Always: whenever anything is on the list, even items you already have. When Something Needs Buying: only when the Buy column has something in it. Opened by hand or pinned, it stays open.",
     "The Buy List button on a vendor's window asks first, listing what it will buy and the total.", "Missing materials:", "%d queued recipe(s) lack materials.",
     "Missing requirements:",
 
@@ -422,7 +422,7 @@ for _, k in ipairs({
     "The Skill Up Route cell along the bottom of the main window, with your next leveling step. Off: the window still opens from its quick button or /pf route.",
     "Show Skill Up Route Button", "Show Recipe Scout Button", "Opens Recipe Scout for the zone you are in.",
     "Skill Up Chance: %d%%", "Show Skill Up Chance in the Recipe List and Queue", "Hide Skill Ups at 300",
-    "Animated Skill Bars", "Skill Bars", "The game's animated fill in the skill bars of the main window.",
+    "Animated Skill Bars", "Skill Bars", "Skin, font, accent color and animated skill bars.",
     "The skill bar at the top of the main window and the bars on the Overview's profession cards are filled with the game's animated profession art.",
     "A profession at 300 shows no skill up colors, chances or counts: recipe names are white in the recipe list, the recipe panel and the Crafting Queue.", "Mark Recipes New or Changed in Forever",
     "Show the Auctionator Search Button",

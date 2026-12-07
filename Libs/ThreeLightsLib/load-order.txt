@@ -1,4 +1,6 @@
 Skin.lua
+SkinEllesmere.lua
+SkinForever.lua
 Scrollbar.lua
 Controls.lua
 Menu.lua

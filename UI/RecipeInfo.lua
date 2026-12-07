@@ -112,7 +112,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     local hasSrc = src and src ~= ""
     local trainer = trainers[1]
     local tag = not pv and UI.ForeverTagText(recipeID)
-    if tag then tip:AddLine(tag, 0.5, 0.8, 1, true) end
+    if tag then UI.AddHint(tip, tag, true) end
     if src and hasSrc then tip:AddLine(src, 1, 0.82, 0, true) end
     -- One trainer on one line; more under a "Trained by" line, in W:TrainersFor's order: the ones that train you at your skill first, each part nearest first.
     if #trainers == 1 then
@@ -157,7 +157,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
         end
     end
     if not learned and FP.Waypoint:Available(recipeID) and (trainer or sold or quests[1] or dropped or found) then
-        tip:AddLine(L["Right-click: set a waypoint"], 0.5, 0.8, 1)
+        UI.AddHint(tip, L["Right-click: set a waypoint"])
     end
 end
 

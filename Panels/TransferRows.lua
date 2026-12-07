@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Transfer = {}
 FP.Transfer = Transfer
 
@@ -151,7 +152,7 @@ function Transfer.RowTooltip(row)
             tip:AddLine(L["Some of these items are in this character's bank."], 0.2, 0.8, 0.9, true)
         end
         if c.usesMail then
-            tip:AddLine(L["Some of these items are in this character's mailbox."], unpack(FP.UI.MAIL_COLOR))
+            tip:AddLine(L["Some of these items are in this character's mailbox."], unpack(UI.MAIL_COLOR))
         end
     elseif e.kind == "send" then
         local item = e.item
@@ -201,7 +202,7 @@ function Transfer.RowTooltip(row)
             tip:AddDoubleLine(L["In the Bank"], o.fromBank, 0.2, 0.8, 0.9, 0.2, 0.8, 0.9)
         end
         if o.fromMail > 0 then
-            local c = FP.UI.MAIL_COLOR
+            local c = UI.MAIL_COLOR
             tip:AddDoubleLine(L["In the Mailbox"], o.fromMail, c[1], c[2], c[3], c[1], c[2], c[3])
         end
         if o.off then
@@ -216,7 +217,7 @@ function Transfer.RowTooltip(row)
         tip:AddDoubleLine(L["Take"], e.it.qty, 0.8, 0.8, 0.8, 1, 1, 1)
         tip:AddDoubleLine(L["In the Bank"], e.it.bank, 0.2, 0.8, 0.9, 0.2, 0.8, 0.9)
     elseif e.kind == "mail" then
-        local c = FP.UI.MAIL_COLOR
+        local c = UI.MAIL_COLOR
         tip:SetItemByID(e.it.itemID)
         tip:AddLine(" ")
         tip:AddDoubleLine(L["Take"], e.it.qty, 0.8, 0.8, 0.8, 1, 1, 1)
@@ -229,7 +230,7 @@ function Transfer.RowTooltip(row)
         tip:AddLine(" ")
         tip:AddDoubleLine(L["Need"], e.it.need, 0.8, 0.8, 0.8, 1, 1, 1)
         tip:AddDoubleLine(L["Still Missing"], e.it.stillMissing, 0.8, 0.8, 0.8, 0.9, 0.2, 0.2)
-        FP.UI:AddAltLines(tip, e.it, true)
+        UI:AddAltLines(tip, e.it, true)
     else
         return false
     end

@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local P = {}
 FP.Prices = P
 
@@ -55,14 +56,14 @@ function P:AddUnitLine(tip, itemID, unit)
     if mode == "auto" and not kept and A and A.Config and A.Config.Get(A.Config.Options.AUCTION_TOOLTIPS) then return end
     unit = unit or self:Unit(itemID)
     if not unit then return end
-    if kept then return tip:AddDoubleLine(FP.L["Home Auction Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
-    tip:AddDoubleLine(FP.L["Auction Price"], self:Format(unit) .. self:AgeNote(itemID), 1, 0.82, 0, 1, 1, 1)
+    if kept then return tip:AddDoubleLine(L["Home Auction Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
+    tip:AddDoubleLine(L["Auction Price"], self:Format(unit) .. self:AgeNote(itemID), 1, 0.82, 0, 1, 1, 1)
 end
 
 ---------------------------------------------------------------------------
 -- How old the prices are (Options, Integrations, Auctionator: Show How Old Auction Prices Are)
 ---------------------------------------------------------------------------
-local OLD, FRESH = "|cffe63333", "|cff999999"
+local OLD, FRESH = FP.CODE.bad, FP.CODE.dim
 
 -- Seconds since Auctionator's last full scan of the auction house; nil when it has run none, or the option is off.
 -- The times are Auctionator's own saved state, not part of its API (it keeps one per kind of full scan, by game
@@ -80,7 +81,7 @@ function P:ScanText()
     local age = self:ScanAge()
     if not age then return end
     return (age >= FP.db.priceStaleHours * 3600 and OLD or FRESH)
-        .. FP.L["Auction Scan: %s Ago"]:format(FP.Cooldowns.Format(age)) .. "|r"
+        .. L["Auction Scan: %s Ago"]:format(FP.Cooldowns.Format(age)) .. "|r"
 end
 
 -- Days since Auctionator last saw the item at auction (a search counts, not just a full scan), when that makes its
@@ -96,7 +97,7 @@ end
 function P:AgeNote(itemID)
     local days = self:OldDays(itemID)
     if not days then return "" end
-    return " " .. OLD .. (days == 1 and FP.L["(1 Day Old)"] or FP.L["(%d Days Old)"]:format(days)) .. "|r"
+    return " " .. OLD .. (days == 1 and L["(1 Day Old)"] or L["(%d Days Old)"]:format(days)) .. "|r"
 end
 
 function P:VendorUnit(itemID)
@@ -119,7 +120,7 @@ end
 function P:AddVendorLine(tip, itemID)
     if not FP.db.tipVendorPrice then return end
     local unit = self:VendorUnit(itemID)
-    if unit then tip:AddDoubleLine(FP.L["Vendor Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
+    if unit then tip:AddDoubleLine(L["Vendor Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
 end
 
 -- Crafted reagents inside crafted reagents are followed at most this deep (Bolt of Silk Cloth in a robe is depth 1).
@@ -276,8 +277,6 @@ P.CUT, P.NEUTRAL_CUT = 0.05, 0.15
 -- A faction auction house's deposit by listing hours, as a share of the vendor price. Refunded on a sale.
 P.DEPOSIT = { [2] = 0.05, [8] = 0.20, [24] = 0.60 }
 
-local BIND_PICKUP, BIND_QUEST = 1, 4
-
 -- What crafting `made` items (itemID is nil when the craft makes none, such as an enchant) is worth against `cost`
 -- copper of reagents. status: "ok", "loading", "noItem", "soulbound" or "noPrice". The break-even price is per item.
 function P:Profit(itemID, made, cost)
@@ -293,7 +292,7 @@ function P:Profit(itemID, made, cost)
     end
     r.vendor = (sellPrice or 0) * made
     r.vendorProfit = r.vendor - cost
-    if bindType == BIND_PICKUP or bindType == BIND_QUEST then r.status = "soulbound" return r end
+    if bindType == FP.BIND_PICKUP or bindType == FP.BIND_QUEST then r.status = "soulbound" return r end
     r.unit = P:Unit(itemID)
     if not r.unit then r.status = "noPrice" return r end
     local gross = r.unit * made

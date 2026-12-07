@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local DE = {}
 FP.Disenchant = DE
 
@@ -196,6 +197,18 @@ function DE:Scan()
     return out
 end
 
+-- How many pieces DE:Scan finds in the bags, the bank and the mailbox, for the footer cell: { bags, bank, mail } of
+-- all of them, and of the unbound ones (what could be mailed to an enchanter).
+DE.Counts = FP.Cached(function(self)
+    local all, unbound = { bags = 0, bank = 0, mail = 0 }, { bags = 0, bank = 0, mail = 0 }
+    for _, it in ipairs(self:Scan()) do
+        local place = it.inBank and "bank" or it.inMail and "mail" or "bags"
+        all[place] = all[place] + 1
+        if not it.bound then unbound[place] = unbound[place] + 1 end
+    end
+    return all, unbound
+end)
+
 -- The disenchantable gear your other characters could mail to this one: their unbound gear as last saved
 -- (Alts:Gear), from the characters that may supply materials (same faction, not turned off on the Alt Inventory
 -- page), in name order. Each is an entry as above without bag or slot (it can't be acted on from here), plus
@@ -251,7 +264,7 @@ function DE:MainEnchanterLabel()
     for _, e in ipairs(self:Enchanters()) do
         if e.key == FP.db.mainEnchanter then return FP.Alts:Label(e.rec) end
     end
-    return FP.L["Automatic (Highest Skill)"]
+    return L["Automatic (Highest Skill)"]
 end
 
 -- Your other characters with Enchanting, for a character without it, best first: the ones gear can be mailed to,
@@ -273,7 +286,5 @@ end
 -- button cast it to open Enchanting in Disenchanting Mode.
 function DE:OwnEnchanting()
     if not IsPlayerSpell(DE.SPELL) then return end
-    for _, p in ipairs(FP:GetProfessions()) do
-        if p.skillLine == FP.ENCHANTING then return p end
-    end
+    return FP:Profession(FP.ENCHANTING)
 end

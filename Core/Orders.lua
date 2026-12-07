@@ -373,14 +373,14 @@ end
 
 -- Counts only, for the footer cell and the quick button: crates and writs held (this character's and what the other
 -- characters would send), and Sealed crates and Notarized Shipping Containers this character can hand in.
-function Orders:Counts()
+Orders.Counts = FP.Cached(function()
     local Alts = FP.Alts
     local crates, writs, ready = 0, 0, C_Item.GetItemCount(FP.OrderItems.container, true)
     for id in pairs(FP.Crates) do crates = crates + C_Item.GetItemCount(id, true) + Alts:GetEnabledAltTotal(id) end
     for id in pairs(FP.Writs) do writs = writs + C_Item.GetItemCount(id, true) + Alts:GetEnabledAltTotal(id) end
     for id in pairs(FP.SealedCrates) do ready = ready + C_Item.GetItemCount(id, true) end
     return crates, writs, ready
-end
+end)
 
 ---------------------------------------------------------------------------
 -- What is worth buying at the auction house

@@ -1,5 +1,6 @@
 local addonName, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Shop = FP.Shop
 local ACTION_BUTTON_H = Shop.ACTION_BUTTON_H
 
@@ -25,9 +26,9 @@ function Shop:ShowExport()
         f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        FP.UI:Skin(f, "window")
+        UI:Skin(f, "window")
         tinsert(UISpecialFrames, "ProfessionsForeverExportFrame")
-        local t = FP.UI:Text(f, 2)
+        local t = UI:Text(f, 2)
         t:SetPoint("TOPLEFT", 12, -10)
         t:SetText(L["Shopping List Export"])
         local sf = CreateFrame("ScrollFrame", "ProfessionsForeverExportScroll", f, "UIPanelScrollFrameTemplate")
@@ -42,10 +43,10 @@ function Shop:ShowExport()
         eb:SetScript("OnEscapePressed", function() f:Hide() end)
         sf:SetScrollChild(eb)
         sf:HookScript("OnSizeChanged", function(_, w) eb:SetWidth(w) end)
-        FP.UI:AttachScrollbar(sf, scrollBar, f, { top = 34, bottom = 40 }, eb)
+        UI:AttachScrollbar(sf, scrollBar, f, { top = 34, bottom = 40 }, eb)
         sf:SetPoint("BOTTOMRIGHT", -16, 40) -- the thin bar needs no gutter
         f.edit = eb
-        local close = FP.UI:Button(f, L["Close"], 80, ACTION_BUTTON_H, function() f:Hide() end)
+        local close = UI:Button(f, L["Close"], 80, ACTION_BUTTON_H, function() f:Hide() end)
         close:SetPoint("BOTTOM", 0, 10)
         self.exportFrame = f
     end

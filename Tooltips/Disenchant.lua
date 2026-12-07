@@ -36,9 +36,7 @@ local function Money(c) return P:Format(c) end
 
 local function KnowsEnchanting(scope)
     if scope == "none" then return true end
-    for _, p in ipairs(FP:GetProfessions()) do
-        if p.skillLine == ENCHANTING then return true end
-    end
+    if FP:Profession(ENCHANTING) then return true end
     if scope == "self" then return false end
     for _, rec in pairs(FP.db.characters) do
         if rec.professions and rec.professions[ENCHANTING] then return true end

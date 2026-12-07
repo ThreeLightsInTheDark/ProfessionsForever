@@ -36,12 +36,18 @@ end
 
 -- A recipe's shipped sources of the given kinds (Data/RecipeSources.lua: "T" trainers, "VL" vendors) as one "id,id"
 -- list, whichever database each id comes from; nil when it has none.
+local sourceIds = {} -- [kinds][recipe ID] = the list, false for none: the shipped data never changes
 function W.SourceIds(recipeID, kinds)
-    local out
-    for kind, ids in (FP.RecipeSources[recipeID] or ""):gmatch("(%u)%l:([%d,]+)") do
-        if kinds:find(kind, 1, true) then out = out and (out .. "," .. ids) or ids end
+    local byRecipe = sourceIds[kinds]
+    if not byRecipe then byRecipe = {} sourceIds[kinds] = byRecipe end
+    local out = byRecipe[recipeID]
+    if out == nil then
+        for kind, ids in (FP.RecipeSources[recipeID] or ""):gmatch("(%u)%l:([%d,]+)") do
+            if kinds:find(kind, 1, true) then out = out and (out .. "," .. ids) or ids end
+        end
+        byRecipe[recipeID] = out or false
     end
-    return out
+    return out or nil
 end
 
 -- A trainer's window names each recipe by what it makes ("Steel Bar" for Smelt Steel), or by its own name when it

@@ -40,21 +40,27 @@ function Tips:Space(tip)
     if FP.db.tipSpacing then tip:AddLine(" ") end
 end
 
--- The blocks in their chosen order: { "queue", "disenchant", "alts" }.
+-- The blocks' chosen order, read from the saved text once each time it changes: the list, and [block] = its place.
+-- Every item tooltip in the game goes by it, so nothing is built per tooltip.
+local orderText, orderList, orderRank
+local function ReadOrder()
+    local text = FP.db.tipOrder
+    if text ~= orderText then
+        orderText, orderList, orderRank = text, {}, {}
+        for key in text:gmatch("[^,]+") do
+            orderList[#orderList + 1] = key
+            orderRank[key] = #orderList
+        end
+    end
+    return orderList, orderRank
+end
+
+-- The blocks in their chosen order: { "queue", "disenchant", "alts" }. The caller's own copy.
 function Tips:Order()
-    local order = {}
-    for key in FP.db.tipOrder:gmatch("[^,]+") do order[#order + 1] = key end
-    return order
+    return { unpack((ReadOrder())) }
 end
 
 function Tips:SetOrder(order) FP.db.tipOrder = table.concat(order, ",") end
-
-local function Rank(key)
-    for i, k in ipairs(Tips:Order()) do
-        if k == key then return i end
-    end
-    return 99
-end
 
 ---------------------------------------------------------------------------
 -- Providers
@@ -65,6 +71,19 @@ end
 -- `changed()`, if given, drops what the provider worked out, when the queue, shopping list, bags or plan change.
 function Tips:Register(block, add, changed)
     providers[#providers + 1] = { block = block, add = add, changed = changed }
+end
+
+-- The providers in the blocks' order, sorted again only after the order changed or one registered.
+local sortedFor, sortedCount
+local function ByRank(a, b) return a.rank < b.rank end
+local function Providers()
+    local list, rank = ReadOrder()
+    if sortedFor ~= list or sortedCount ~= #providers then
+        sortedFor, sortedCount = list, #providers
+        for _, p in ipairs(providers) do p.rank = rank[p.block] or 99 end
+        table.sort(providers, ByRank)
+    end
+    return providers
 end
 
 -- Set by the last item tooltip drawn: whether a provider held back detail. A window's own tooltip reads it after
@@ -84,9 +103,8 @@ local function Run(tip, data)
     -- Checked before anything tests the id: even its truth test errors while it is secret.
     if issecretvalue(itemID) then return end
     if not itemID then return end
-    table.sort(providers, function(a, b) return Rank(a.block) < Rank(b.block) end)
     local added, hidden
-    for _, p in ipairs(providers) do
+    for _, p in ipairs(Providers()) do
         local a, h = p.add(tip, data, itemID)
         added, hidden = added or a, hidden or h
     end

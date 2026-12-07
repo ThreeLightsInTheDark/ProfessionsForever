@@ -64,6 +64,12 @@ function FP:IsOwnProfession()
     return not self:IsReadOnly()
 end
 
+-- Whether your own profession `skillLine` is the one open in the game now, with its recipes ready.
+function FP:ProfessionOpen(skillLine)
+    local base = C_TradeSkillUI.GetBaseProfessionInfo()
+    return base ~= nil and base.professionID == skillLine and C_TradeSkillUI.IsTradeSkillReady() and not self:IsReadOnly()
+end
+
 ---------------------------------------------------------------------------
 -- Professions
 ---------------------------------------------------------------------------
@@ -76,13 +82,43 @@ FP.ENCHANTING = 333 -- the skill line whose spells include Disenchant (Core/Dise
 local isSecondary = {}
 for _, id in ipairs(SECONDARY_SKILLS) do isSecondary[id] = true end
 
+-- Forever has four ranks, Apprentice to Artisan; each raises a profession's skill cap by 75, up to 300. The names
+-- are the game's own (localized) globals, by rank: _G[FP.RANK_GLOBALS[cap / FP.RANK_STEP]].
+FP.MAX_SKILL, FP.RANK_STEP = 300, 75
+FP.RANK_GLOBALS = { "APPRENTICE", "JOURNEYMAN", "EXPERT", "ARTISAN" }
+
+-- An item's bindType (C_Item.GetItemInfo) when it binds as it is picked up, or is a quest item: neither can be sold.
+FP.BIND_PICKUP, FP.BIND_QUEST = 1, 4
+
+-- Every recipe of a profession as spell IDs, in the data's order, from the game data (FP.RecipeLines, a "id,id" text per
+-- skill line), read once. Empty for a profession without recipes. Treat the list as read-only.
+local lineRecipes = {}
+function FP.LineRecipes(skillLine)
+    local ids = lineRecipes[skillLine]
+    if not ids then
+        ids = {}
+        for id in (FP.RecipeLines[skillLine] or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
+        lineRecipes[skillLine] = ids
+    end
+    return ids
+end
+
 function FP:IsSecondary(skillLine) return isSecondary[skillLine] == true end
 
 -- The learned professions, built once and kept until a skill line changes (SKILL_LINES_CHANGED, which also fires on
 -- every skill up), since many places read it on each refresh. Treat the result as read-only.
-local professions
+local professions, byLine
 
-function FP:ForgetProfessions() professions = nil end
+function FP:ForgetProfessions() professions, byLine = nil, nil end
+
+-- The learned profession with this skill line (an entry of FP:GetProfessions), or nil when the character lacks it.
+function FP:Profession(skillLine)
+    if not byLine then
+        byLine = {}
+        for _, p in ipairs(self:GetProfessions()) do byLine[p.skillLine] = p end
+    end
+    return byLine[skillLine]
+end
 
 function FP:GetProfessions()
     if professions then return professions end

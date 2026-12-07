@@ -36,8 +36,8 @@ function UI:CreateDetailPanel(f)
     self:CreateDetailActions(d, c)
 end
 
--- Icon, craftable-count tiles, favorite star, name, source line and description.
-function UI:CreateDetailHeader(d, c)
+-- The recipe's icon: its tooltip, and the clicks that link, track or preview what it makes.
+local function CreateIcon(d, c)
     d.icon = c:CreateTexture(nil, "ARTWORK")
     d.icon:SetSize(40, 40)
     d.icon:SetPoint("TOPLEFT", 12, -12)
@@ -46,7 +46,7 @@ function UI:CreateDetailHeader(d, c)
     d.iconHit:SetFrameLevel(c:GetFrameLevel() + 2)
     d.iconHit:EnableMouse(true)
     -- How many items one craft makes ("2", or "2-4" for a range), in the icon's corner as in Blizzard's window.
-    d.iconCount = self:Text(d.iconHit, 1, "RIGHT")
+    d.iconCount = UI:Text(d.iconHit, 1, "RIGHT")
     d.iconCount:SetPoint("BOTTOMRIGHT", d.icon, "BOTTOMRIGHT", -2, 2)
     d.iconHit:SetScript("OnEnter", function(s)
         local recipe = SelectedRecipe()
@@ -57,7 +57,7 @@ function UI:CreateDetailHeader(d, c)
         elseif output and output.itemID then GameTooltip:SetItemByID(output.itemID)
         else GameTooltip:AddLine(recipe.name, 1, 1, 1) end
         GameTooltip:AddLine(recipe.name, 1, 0.82, 0)
-        if PreviewLink(recipe.id) then GameTooltip:AddLine(L["Ctrl-click: preview"], 0.5, 0.8, 1) end
+        if PreviewLink(recipe.id) then UI.AddHint(GameTooltip, L["Ctrl-click: preview"]) end
         GameTooltip:Show()
         UI:ShowTooltipIcon(recipe.icon)
     end)
@@ -68,27 +68,30 @@ function UI:CreateDetailHeader(d, c)
         if IsControlKeyDown() then UI.PreviewRecipe(FP.selected) end
     end)
     d.iconHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
 
+-- The three craftable-count tiles at the top right.
+local function CreateTiles(d, c)
     -- Craftable-count tiles, top right: how many crafts the bags alone / bags plus bank / the other characters' stock can cover.
     local function Tile(label, tipText)
         local t = CreateFrame("Frame", nil, c, "BackdropTemplate")
         t:SetSize(TILE_W, TILE_H)
-        self:Skin(t, "button")
+        UI:Skin(t, "button")
         t:EnableMouse(true)
-        t.num = self:Text(t, 1, "CENTER")
+        t.num = UI:Text(t, 1, "CENTER")
         t.num:SetPoint("TOP", 0, -5)
-        t.label = self:Text(t, -3, "CENTER")
+        t.label = UI:Text(t, -3, "CENTER")
         t.label:SetPoint("BOTTOM", 0, 2)
         t.label:SetText(label)
         t.label:SetTextColor(0.7, 0.7, 0.7)
-        self:Tooltip(t, function(tip, s)
+        UI:Tooltip(t, function(tip, s)
             if type(tipText) == "function" then return tipText(tip, s) end
             tip:AddLine(tipText, 1, 1, 1, true)
             if s.isBank and FP.chardb.bankTime then
                 tip:AddLine(L["Bank contents last scanned %s"]:format(date("%Y-%m-%d %H:%M", FP.chardb.bankTime)), 0.6, 0.6, 0.6)
             end
             if s.isBank and FP.Waypoint:NavAvailable() then
-                tip:AddLine(L["Right-click: waypoint to the nearest banker"], 0.5, 0.8, 1)
+                UI.AddHint(tip, L["Right-click: waypoint to the nearest banker"])
             end
         end, "ANCHOR_BOTTOM")
         return t
@@ -104,7 +107,10 @@ function UI:CreateDetailHeader(d, c)
     d.statBags = Tile(L["From Bags"], L["Crafts you can make with materials in your bags."])
     d.statBags:SetPoint("RIGHT", d.statBank, "LEFT", -TILE_GAP, 0)
     d.tiles = { d.statBags, d.statBank, d.statAlts }
+end
 
+-- The favorite star and the Forever mark, both placed beside the name on each update.
+local function CreateMarks(d, c)
     -- Favorite toggle; UpdateDetail places it just after the recipe name.
     d.fav = CreateFrame("Button", nil, c)
     d.fav:SetSize(18, 18)
@@ -121,7 +127,7 @@ function UI:CreateDetailHeader(d, c)
         UI:UpdateList()
         UI:UpdateDetail()
     end)
-    self:Tooltip(d.fav, function(tip)
+    UI:Tooltip(d.fav, function(tip)
         local recipe = SelectedRecipe()
         tip:AddLine(recipe and recipe.favorite and L["Remove from Favorites"] or L["Set as Favorite"], 1, 1, 1)
     end, "ANCHOR_BOTTOM")
@@ -131,27 +137,30 @@ function UI:CreateDetailHeader(d, c)
     d.forever:EnableMouse(true)
     d.forever.icon = d.forever:CreateTexture(nil, "ARTWORK")
     d.forever.icon:SetAllPoints()
-    self:Tooltip(d.forever, function(tip)
-        tip:AddLine(UI.ForeverTagText(SelectedRecipe().id), 0.5, 0.8, 1)
+    UI:Tooltip(d.forever, function(tip)
+        UI.AddHint(tip, UI.ForeverTagText(SelectedRecipe().id))
     end, "ANCHOR_BOTTOM")
+end
 
-    d.name = self:Text(c, 4)
+-- The header's lines of text: name, status, skill up strip, source, tools, cooldown and description.
+local function CreateHeaderText(d, c)
+    d.name = UI:Text(c, 4)
     d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 8, -2)
     d.name:SetWordWrap(true)
     d.name:SetMaxLines(2)
-    d.sub = self:Text(c, -1)
+    d.sub = UI:Text(c, -1)
     d.sub:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -4)
     d.sub:SetPoint("RIGHT", d.statBags, "LEFT", -8, 0)
     d.sub:SetWordWrap(false)
 
     -- The recipe's skill up colors by skill (UI/SkillStrip.lua); UpdateDetailHeader shows it and moves the lines
     -- below it down. Like them it ends left of the tiles, a little closer.
-    d.skillStrip = self:CreateSkillStrip(c)
+    d.skillStrip = UI:CreateSkillStrip(c)
     d.skillStrip:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -3)
     d.skillStrip:SetPoint("RIGHT", d.statBags, "LEFT", -9, 0)
 
     -- Where the recipe is learned from (a learned one too with the Tooltips option on); hover for the details.
-    d.source = self:Text(c, -1)
+    d.source = UI:Text(c, -1)
     d.source:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
     d.source:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.source:SetJustifyH("LEFT")
@@ -160,7 +169,7 @@ function UI:CreateDetailHeader(d, c)
     d.sourceHit:SetAllPoints(d.source)
     d.sourceHit:SetFrameLevel(c:GetFrameLevel() + 2)
     d.sourceHit:EnableMouse(true)
-    self:Tooltip(d.sourceHit, function()
+    UI:Tooltip(d.sourceHit, function()
         local recipe = SelectedRecipe()
         if not (recipe and UI.ShowsSource(recipe)) then return false end
         UI.AddSourceLines(recipe.id, recipe.learned)
@@ -174,7 +183,7 @@ function UI:CreateDetailHeader(d, c)
     end)
 
     -- Tools the recipe needs, colored by where they are.
-    d.tools = self:Text(c, -1)
+    d.tools = UI:Text(c, -1)
     d.tools:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -2)
     d.tools:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.tools:SetJustifyH("LEFT")
@@ -182,7 +191,7 @@ function UI:CreateDetailHeader(d, c)
     d.tools:SetMaxLines(2)
 
     -- Recipe cooldown, above the description.
-    d.cooldown = self:Text(c, 0)
+    d.cooldown = UI:Text(c, 0)
     d.cooldown:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -4)
     d.cooldown:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.cooldown:SetJustifyH("LEFT")
@@ -190,7 +199,7 @@ function UI:CreateDetailHeader(d, c)
 
     -- What the craft makes or does ("Craft a ...", the enchant's effect), as in Blizzard's window. The reagent cards
     -- start under it and set how many lines it may take (LayoutReagentCards).
-    d.desc = self:Text(c, 0)
+    d.desc = UI:Text(c, 0)
     d.desc:SetPoint("TOPLEFT", d.cooldown, "BOTTOMLEFT", 0, -6)
     d.desc:SetPoint("RIGHT", c, "RIGHT", -12, 0)
     d.desc:SetJustifyH("LEFT")
@@ -200,10 +209,18 @@ function UI:CreateDetailHeader(d, c)
     d.desc:SetTextColor(1, 1, 1)
 end
 
--- Banner, requirements, cost, quantity, craft buttons and the enchant target.
-function UI:CreateDetailActions(d, c)
-    d.banner = self:Text(c, 1)
-    d.cost = self:Text(c, -1)
+-- Icon, craftable-count tiles, favorite star, name, source line and description.
+function UI:CreateDetailHeader(d, c)
+    CreateIcon(d, c)
+    CreateTiles(d, c)
+    CreateMarks(d, c)
+    CreateHeaderText(d, c)
+end
+
+-- The cost and profit lines with their tooltips, and the banner under them.
+local function CreateCostLines(d, c)
+    d.banner = UI:Text(c, 1)
+    d.cost = UI:Text(c, -1)
     d.cost:SetPoint("BOTTOMLEFT", 12, 116)
     d.cost:SetPoint("RIGHT", -12, 0)
     d.cost:SetWordWrap(false)
@@ -211,25 +228,28 @@ function UI:CreateDetailActions(d, c)
     d.costHit = CreateFrame("Frame", nil, c)
     d.costHit:SetAllPoints(d.cost)
     d.costHit:EnableMouse(true)
-    self:Tooltip(d.costHit, function(tip)
+    UI:Tooltip(d.costHit, function(tip)
         if not d.costInfo then return false end
         FillCostTip(tip, d.costInfo)
     end, "ANCHOR_TOP")
-    d.profit = self:Text(c, -1)
+    d.profit = UI:Text(c, -1)
     d.profit:SetPoint("BOTTOMLEFT", 12, 100)
     d.profit:SetPoint("RIGHT", -12, 0)
     d.profit:SetWordWrap(false)
     d.profitHit = CreateFrame("Frame", nil, c)
     d.profitHit:SetAllPoints(d.profit)
     d.profitHit:EnableMouse(true)
-    self:Tooltip(d.profitHit, function(tip)
+    UI:Tooltip(d.profitHit, function(tip)
         if not d.profitInfo then return false end
         FillProfitTip(tip, d.profitInfo)
     end, "ANCHOR_TOP")
     d.banner:SetPoint("BOTTOMLEFT", 12, 80)
     d.banner:SetPoint("RIGHT", -12, 0)
+end
 
-    local ql = self:Text(c, 0)
+-- The quantity box, the craft buttons, and the line that takes their place on someone else's profession.
+local function CreateCraftButtons(d, c)
+    local ql = UI:Text(c, 0)
     d.qtyLabel = ql
     ql:SetPoint("BOTTOMLEFT", 12, 18)
     ql:SetText(L["Qty:"])
@@ -237,7 +257,7 @@ function UI:CreateDetailActions(d, c)
     d.qty = CreateFrame("EditBox", nil, c, "InputBoxTemplate")
     d.qty:SetSize(36, 20)
     d.qty:SetPoint("LEFT", ql, "RIGHT", 34, 0)
-    self:EUIWidget(d.qty, "numbox")
+    UI:SkinInput(d.qty, "numbox")
     d.qty:SetAutoFocus(false)
     d.qty:SetNumeric(true)
     d.qty:SetMaxLetters(3)
@@ -245,18 +265,18 @@ function UI:CreateDetailActions(d, c)
     d.qty:SetScript("OnTextChanged", function() UI:UpdateDetail() end)
     d.qty:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
     d.qty:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-    self:Stepper(d.qty, 1, 999)
+    UI:Stepper(d.qty, 1, 999)
 
-    d.craft = self:Button(c, L["Craft"], 90, 24, function() UI.DoCraft(UI:GetCount()) end)
+    d.craft = UI:Button(c, L["Craft"], 90, 24, function() UI.DoCraft(UI:GetCount()) end)
     d.craft:SetPoint("LEFT", d.qty.plus, "RIGHT", 12, 0)
-    d.craftAll = self:Button(c, L["Craft All"], 90, 24, function() UI.DoCraft(math.huge) end)
+    d.craftAll = UI:Button(c, L["Craft All"], 90, 24, function() UI.DoCraft(math.huge) end)
     d.craftAll:SetPoint("LEFT", d.craft, "RIGHT", 6, 0)
     -- Enchanting applies one enchant to the chosen item, so it replaces the craft buttons; the quantity is for Queue.
-    d.enchantBtn = self:Button(c, L["Enchant"], 120, 24, function() UI.DoCraft(1) end)
+    d.enchantBtn = UI:Button(c, L["Enchant"], 120, 24, function() UI.DoCraft(1) end)
     d.enchantBtn:SetPoint("LEFT", d.qty.plus, "RIGHT", 12, 0)
     d.enchantBtn:Hide()
     -- In their place for another player's or character's profession: why it can't be crafted here.
-    d.readOnly = self:Text(c, 0)
+    d.readOnly = UI:Text(c, 0)
     d.readOnly:SetPoint("BOTTOMLEFT", 12, 23)
     d.readOnly:SetPoint("RIGHT", -12, 0)
     d.readOnly:SetJustifyH("LEFT")
@@ -264,11 +284,15 @@ function UI:CreateDetailActions(d, c)
     d.readOnly:SetTextColor(0.75, 0.75, 0.75)
     d.readOnly:Hide()
     for _, b in ipairs({ d.craft, d.craftAll, d.enchantBtn }) do
-        self:Tooltip(b, function(tip)
+        UI:Tooltip(b, function(tip)
             if not d.craftBlock then return false end
             tip:AddLine(d.craftBlock, 1, 0.3, 0.3, true)
         end, "ANCHOR_TOP")
     end
+end
+
+-- Queue, Shop for Reagents, Queue All and Queue Needed, and the banner's click.
+local function CreateQueueButtons(d, c)
     -- Queueing opens the queue, and the transfer planner too when other characters hold materials it needs.
     local function Queue(add)
         FP.Queue:Open()
@@ -288,13 +312,13 @@ function UI:CreateDetailActions(d, c)
             Queue(function() FP.Queue:AddWithPrerequisites(FP.selected, count) end)
         end
     end
-    d.addQueue = self:Button(c, L["Queue"], 80, 24, function()
+    d.addQueue = UI:Button(c, L["Queue"], 80, 24, function()
         if not FP.selected then return end
         AddSelected(UI:GetCount())
         d.qty:SetText("1")
     end)
     d.addQueue:SetPoint("BOTTOMLEFT", 12, 46)
-    self:Tooltip(d.addQueue, function(tip)
+    UI:Tooltip(d.addQueue, function(tip)
         local e = SelectedRecipe()
         if not e then return false end
         local enchant = FP.Recipes:IsEnchant(e.id)
@@ -311,7 +335,7 @@ function UI:CreateDetailActions(d, c)
     -- Shop for Reagents takes Queue's place where a recipe can't be queued: one the character whose profession this is
     -- hasn't learned, or another player's. It adds the reagents for the quantity's crafts to the shopping list as items
     -- you added; the list itself takes off what your characters already hold.
-    d.shop = self:Button(c, L["Shop for Reagents"], 130, 24, function()
+    d.shop = UI:Button(c, L["Shop for Reagents"], 130, 24, function()
         local reagents = d.shopReagents
         if not reagents then return end
         for _, r in ipairs(reagents) do FP.Shop:Add(r.itemID, r.need) end
@@ -320,7 +344,7 @@ function UI:CreateDetailActions(d, c)
         d.qty:SetText("1")
     end)
     d.shop:SetPoint("BOTTOMLEFT", 12, 46)
-    self:Tooltip(d.shop, function(tip)
+    UI:Tooltip(d.shop, function(tip)
         local reagents = d.shopReagents
         if not reagents then return false end
         tip:AddLine(L["Shop for Reagents"], 1, 1, 1)
@@ -338,19 +362,19 @@ function UI:CreateDetailActions(d, c)
         tip:AddLine(L["They stay on the list until you remove them, even if you learn the recipe or change your mind."],
             0.6, 0.6, 0.6, true)
     end, "ANCHOR_TOP")
-    d.queueAll = self:Button(c, L["Queue All"], 80, 24, function()
+    d.queueAll = UI:Button(c, L["Queue All"], 80, 24, function()
         if FP.selected and d.queueAllCount > 0 then Queue(function() FP.Queue:Add(FP.selected, d.queueAllCount) end) end
     end)
     d.queueAll:SetPoint("LEFT", d.addQueue, "RIGHT", 6, 0)
     d.queueAllCount = 0
-    self:Tooltip(d.queueAll, L["Queues as many crafts as your bags can supply."], "ANCHOR_TOP")
+    UI:Tooltip(d.queueAll, L["Queues as many crafts as your bags can supply."], "ANCHOR_TOP")
 
     -- Queue Needed: queues the crafts that make what the queues still need of this recipe's item (the shopping list's
     -- queue part, net of what other queues make), so 441 Bronze Bar queues 221 Smelt Bronze, not 441.
-    d.forQueues = self:Button(c, L["Queue Needed (%d)"], 80, 24, function()
+    d.forQueues = UI:Button(c, L["Queue Needed (%d)"], 80, 24, function()
         if FP.selected and d.forQueuesInfo then AddSelected(math.min(999, d.forQueuesInfo.crafts)) end
     end)
-    self:Tooltip(d.forQueues, function(tip)
+    UI:Tooltip(d.forQueues, function(tip)
         local info = d.forQueuesInfo
         if not info then return false end
         tip:AddLine(L["Queue Needed (%d)"]:format(info.crafts), 1, 1, 1)
@@ -360,11 +384,14 @@ function UI:CreateDetailActions(d, c)
         FP.Tooltips:AddQueueRecipeLines(tip, info.itemID)
     end, "ANCHOR_TOP")
     d.forQueues:Hide()
+end
 
+-- The track check box.
+local function CreateTrack(d, c)
     -- The track check box at the panel's lower right, level with the queue buttons (UpdateDetailActions labels and
     -- ticks it). A learned recipe: Track Recipe, ticked while its reagents are in the objective tracker. One that
     -- isn't learned: Track Location, ticked while our waypoint leads to where it is learned; unticking clears it.
-    d.track = self:Check(c, L["Track Recipe"], function(on)
+    d.track = UI:Check(c, L["Track Recipe"], function(on)
         local e = SelectedRecipe()
         if not e then return end
         if e.learned then
@@ -379,23 +406,35 @@ function UI:CreateDetailActions(d, c)
     d.track.label:ClearAllPoints()
     d.track.label:SetPoint("RIGHT", c, "BOTTOMRIGHT", -12, 58)
     d.track:SetPoint("RIGHT", d.track.label, "LEFT", -2, 0)
-    self:Tooltip(d.track, function(tip)
+    UI:Tooltip(d.track, function(tip)
         local e = SelectedRecipe()
         if not e or e.learned then return false end
         tip:AddLine(L["Set a waypoint to where this recipe is learned"], 1, 1, 1)
         if not FP.Waypoint:NavAvailable() then tip:AddLine(L["Polestar or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true) end
     end, "ANCHOR_TOP")
-    self:CreateEnchantTarget(d, c)
+end
 
+-- The Search button, for Auctionator at the auction house.
+local function CreateSearch(d, c)
     -- Search: Auctionator's own button on Blizzard's profession window, which this window replaces. While the auction
     -- house is open it fills Auctionator's Shopping tab with what the recipe makes and each of its reagents.
-    d.search = self:Button(c, L["Search"], 80, 24, function() UI.SearchReagents(FP.selected, UI:GetCount()) end)
+    d.search = UI:Button(c, L["Search"], 80, 24, function() UI.SearchReagents(FP.selected, UI:GetCount()) end)
     d.search:SetPoint("BOTTOMRIGHT", -12, 18)
-    self:Tooltip(d.search, function(tip)
+    UI:Tooltip(d.search, function(tip)
         tip:AddLine(L["Search the Auction House"], 1, 1, 1)
         tip:AddLine(L["Searches Auctionator's Shopping tab for what this recipe makes and each of its reagents, with how many the crafts in Qty use."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_TOP")
     d.search:Hide()
+end
+
+-- Banner, requirements, cost, quantity, craft buttons and the enchant target.
+function UI:CreateDetailActions(d, c)
+    CreateCostLines(d, c)
+    CreateCraftButtons(d, c)
+    CreateQueueButtons(d, c)
+    CreateTrack(d, c)
+    self:CreateEnchantTarget(d, c)
+    CreateSearch(d, c)
 end
 
 local function AuctionHouseOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end

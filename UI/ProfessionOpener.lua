@@ -1,13 +1,11 @@
 local _, FP = ...
+local L = FP.L
 local UI = FP.UI
 
 -- Cards and tabs open a profession the way Blizzard's profession book does: a secure button casts its spell, which
 -- works where C_TradeSkillUI.OpenTradeSkill doesn't (it needs a click of its own and is refused in some states).
 
-local function Loaded(skillLine)
-    local base = C_TradeSkillUI.GetBaseProfessionInfo()
-    return base and base.professionID == skillLine and C_TradeSkillUI.IsTradeSkillReady() and not FP:IsReadOnly()
-end
+local function Loaded(skillLine) return FP:ProfessionOpen(skillLine) end
 
 -- Where the profession's spells are in the spellbook now: offset and count. Read from the game each time, not from
 -- FP:GetProfessions(), which is kept until a skill line changes: the slots move when the character learns a class
@@ -97,8 +95,7 @@ function UI:DragSlot(p)
     for _, spell in ipairs(self:ExtraSpells(p.skillLine)) do extra[spell.id] = true end -- they have their own buttons
     for _, spell in ipairs(SpellEntries(p)) do
         if not C_Spell.IsSpellPassive(spell.id) then
-            local ok, opensWindow = pcall(C_TradeSkillUI.CanTradeSkillShowCraftingUI, spell.id)
-            if ok and opensWindow then opener = opener or spell.slot
+            if OpensWindow(spell.id) then opener = opener or spell.slot
             elseif not extra[spell.id] then other = other or spell.slot end
         end
     end
@@ -145,7 +142,7 @@ function UI.OnProfessionOpenerClick(button, btn)
     end
     UI.TabSound()
     if OpensSaved(button.skillLine) then
-        if not FP.AltProfs:ViewWhileDead(button.skillLine) then FP:Print(FP.L["Could not open %s."]:format(button.profName)) end
+        if not FP.AltProfs:ViewWhileDead(button.skillLine) then FP:Print(L["Could not open %s."]:format(button.profName)) end
         return
     end
     -- A cast opens the window's recipe page itself, through TRADE_SKILL_SHOW.

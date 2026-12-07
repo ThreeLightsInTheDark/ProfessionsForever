@@ -149,6 +149,7 @@ function Queue:AddInfo(info, qty, key, from, auto)
     end
     if from then entry.from, entry.fromQty = from, (entry.fromQty or 0) + added end
     if auto then entry.auto = (entry.auto or 0) + added end
+    FP:Touch() -- callers read the plan again before they say the queue changed
     return added
 end
 
@@ -171,6 +172,7 @@ function Queue:SetGuide(info, qty, untilSkill, key)
         entry = data[#data]
     end
     entry.untilSkill = untilSkill
+    FP:Touch()
     return added
 end
 
@@ -396,7 +398,7 @@ end
 -- What every queue of this faction makes beyond its own use (the current character's included), with who makes it:
 -- [itemID] = { made, by = { [key] = { qty, recipes = { { name, crafts } } } } }. Another faction's crafts can't be
 -- mailed across, so they cover nothing.
-function Queue:Cover()
+Queue.Cover = FP.Cached(function(self)
     local me, out = FP.Alts:GetCharacterKey(), {}
     for key, rec in pairs(FP.db.characters) do
         if key == me or (rec.queue and #rec.queue > 0 and not FP.Alts:IsOtherFaction(rec)) then
@@ -416,13 +418,18 @@ function Queue:Cover()
         end
     end
     return out
-end
+end)
 
 -- Totals reagents across all queued recipes of `key` (the current character without it) so shared materials are
 -- counted once against stock. A changed queue drops the amounts chosen in the Transfer Planner for materials it no
 -- longer needs.
 local requirementsSig = {}
+local requirements, requirementsAt = {}, nil -- [key or ""] = the list, for the data as it stands at requirementsAt
 function Queue:Requirements(key)
+    local version = FP.dataVersion
+    if requirementsAt ~= version then requirementsAt = version wipe(requirements) end
+    local kept = requirements[key or ""]
+    if kept then return kept end
     local order, byItem, sig = {}, {}, {}
     for _, q in ipairs(self:Data(key)) do
         sig[#sig + 1] = q.id .. "x" .. q.qty
@@ -448,6 +455,8 @@ function Queue:Requirements(key)
         requirementsSig[key or ""] = s
         FP.Alts:KeepTakes(byItem, key)
     end
+    -- Not kept when KeepTakes just changed the plan's inputs: that counted as a change of the data.
+    if FP.dataVersion == version then requirements[key or ""] = needed end
     return needed
 end
 
@@ -482,7 +491,7 @@ end
 
 -- Per queue entry, the reagents it cannot get: entries are served in queue order from what the plan supplies
 -- (bags, bank, mailbox, and alts when they count). Entries with nothing missing are absent.
-function Queue:EntryShortages()
+Queue.EntryShortages = FP.Cached(function(self)
     local byItem = self:TransferNeeds().byItem
     local supply, out = {}, {}
     -- A craft just counted off whose output hasn't reached the bags yet is added once (Incoming), so the entries
@@ -520,13 +529,13 @@ function Queue:EntryShortages()
         end
     end
     return out
-end
+end)
 
 -- Per queue entry, the reagents that have to be fetched first: entries are served in queue order from the bags (plus
 -- what earlier entries make), then the bank, then the mailbox. Returns three maps, what to take from the bank, what
 -- to collect from the mailbox, and what this character doesn't hold at all (another character may send it, or it is
 -- missing: Queue:EntryShortages says which); entries with nothing to fetch are absent from all three.
-function Queue:EntryFetch()
+Queue.EntryFetch = FP.Cached(function(self)
     local bags, bank, mail, fromBank, fromMail, notHeld = {}, {}, {}, {}, {}, {}
     -- A craft counted off whose output hasn't reached the bags yet counts once (Incoming), as in
     -- Queue:EntryShortages, so the entries using it don't flash up as needing a fetch in between.
@@ -564,7 +573,7 @@ function Queue:EntryFetch()
         end
     end
     return fromBank, fromMail, notHeld
-end
+end)
 
 -- Recipes queued, total crafts, and how many reagents are still short.
 function Queue:Summary()

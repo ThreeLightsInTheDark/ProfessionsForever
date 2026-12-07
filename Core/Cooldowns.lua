@@ -18,20 +18,29 @@ local SCAN_INTERVAL = 5 -- seconds before the same profession is scanned again
 local CLOCK = "|TInterface\\Icons\\INV_Misc_PocketWatch_01:12|t"
 local lastScan = {}
 
--- Seconds left on a recipe's cooldown, or nil when it has none. The recipe call needs the profession open; the spell
--- cooldown is the fallback for a recipe cast from a macro with the window closed.
+-- A reading longer than the recipe's own cooldown is wrong (the game reported about 49 days when it was handing out
+-- secret values), so it is thrown away like a secret one.
+local function Plausible(recipeID, left)
+    local d = Data[recipeID]
+    if d and left > d[1] then return false end
+    return left
+end
+
+-- Seconds left on a recipe's cooldown, nil when it has none, or false when the game won't say right now: secret values
+-- or a reading that can't be right. False leaves what is stored alone; the next scan or cast reads it again. The recipe
+-- call needs the profession open; the spell cooldown is the fallback for a recipe cast from a macro with the window closed.
 local function ReadRemaining(recipeID)
     local ok, cooldown, _, charges = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
+    if ok and (issecretvalue(cooldown) or issecretvalue(charges)) then return false end
     if ok and cooldown then
         if (charges or 0) > 0 then return nil end -- a charge is available
-        return cooldown
+        return Plausible(recipeID, cooldown)
     end
     local info = C_Spell.GetSpellCooldown(recipeID)
-    -- Some states hand addon code secret values, which can't be compared; the next scan reads them again.
-    if info and issecretvalue(info.duration) then return end
+    if info and (issecretvalue(info.duration) or issecretvalue(info.startTime)) then return false end
     if info and (info.duration or 0) > MIN_SPELL_COOLDOWN then
         local left = info.startTime + info.duration - GetTime()
-        if left > 0 then return left end
+        if left > 0 then return Plausible(recipeID, left) end
     end
 end
 
@@ -60,8 +69,10 @@ local function Active(recipeID)
 end
 
 -- Stores what was read for a recipe: a cooldown starts tracking it, no cooldown marks a tracked one ready, and a
--- recipe with a known cooldown length is tracked as ready. `src` supplies name and icon. Returns whether anything changed.
+-- recipe with a known cooldown length is tracked as ready, and an unreadable cooldown (false) changes nothing. `src`
+-- supplies name and icon. Returns whether anything changed.
 local function Observe(mine, recipeID, src, remaining, prof)
+    if remaining == false then return end
     local c = mine[recipeID]
     if remaining then
         c = c or {}
@@ -128,15 +139,15 @@ function Cooldowns:DetailText(recipeID)
     if not (length or left) then return "" end
     local e = FP.Recipes.byID[recipeID]
     if left == nil and e and not e.learned then
-        return "|cff999999" .. L["Cooldown: %s"]:format(self.Format(length)) .. "|r"
+        return FP.CODE.dim .. L["Cooldown: %s"]:format(self.Format(length)) .. "|r"
     end
     left = left or 0
     if left == 0 then
-        return "|cff33e633" .. (length and L["Cooldown: %s - ready"]:format(self.Format(length)) or L["Cooldown ready"]) .. "|r"
+        return FP.CODE.good .. (length and L["Cooldown: %s - ready"]:format(self.Format(length)) or L["Cooldown ready"]) .. "|r"
     end
     local text = length and L["Cooldown: %s - %s left"]:format(self.Format(length), self.Format(left))
         or L["Cooldown: %s left"]:format(self.Format(left))
-    return "|cffe63333" .. text .. "|r"
+    return FP.CODE.bad .. text .. "|r"
 end
 
 -- Clock and time for a recipe-list row; only while the recipe is on cooldown.
@@ -144,7 +155,7 @@ function Cooldowns:RowText(recipeID)
     if FP:IsReadOnly() then return "" end -- someone else's recipes: your cooldowns say nothing about them
     local left = self:Remaining(recipeID)
     if not left or left == 0 then return "" end
-    return CLOCK .. " |cffe63333" .. self.Format(left) .. "|r  "
+    return CLOCK .. " " .. FP.CODE.bad .. self.Format(left) .. "|r  "
 end
 
 ---------------------------------------------------------------------------
@@ -196,11 +207,21 @@ function Cooldowns:OnCast(spellID)
 end
 
 -- Tracks the cooldown recipes this character knows without opening their professions, so alts show up from the first
--- login. Only adds or extends: with the profession closed, "no cooldown" can't be trusted.
+-- login. Only adds or extends: with the profession closed, "no cooldown" can't be trusted. First, a stored time further
+-- off than the recipe's own cooldown (the 49 days saved before readings were checked) is reset to ready; the reading
+-- below puts a cooldown that is really running back at once.
 function Cooldowns:Probe()
     local mine = Mine()
     if not mine then return end
     local changed
+    local now = GetServerTime()
+    for id, c in pairs(mine) do
+        local d = Data[id]
+        if d and c.readyAt > now + d[1] then
+            c.readyAt = 0
+            changed = true
+        end
+    end
     for id, d in pairs(Data) do
         local info = IsPlayerSpell(id) and C_Spell.GetSpellInfo(id)
         if info and info.name then
@@ -233,8 +254,13 @@ end
 -- { id, name, icon, prof, readyAt, remaining }, ready ones first, then soonest. `ready` counts recipes sharing a
 -- cooldown category once, and `readyNames` names those groups ("Transmute (9)"). The current character also lists every other recipe of its own professions in the data, last,
 -- flagged `unknown` (not seen yet), so no cooldown of theirs is ever missing from the tracker.
+-- Kept for as long as the data, the second and Show Ignored stand: the footer, the quick buttons and the window ask
+-- for it in the same redraw. Treat it as read-only.
+local listed, listedAt, listedNow, listedIgnored
 function Cooldowns:List()
     local now, me = GetServerTime(), FP.Alts:GetCharacterKey()
+    local version, ignored = FP.dataVersion, FP.db.showIgnoredCooldowns
+    if listed and listedAt == version and listedNow == now and listedIgnored == ignored then return listed end
     local out = {}
     for key, rec in pairs(FP.db.characters) do
         if (rec.cooldowns and next(rec.cooldowns)) or key == me then
@@ -257,10 +283,8 @@ function Cooldowns:List()
                 end
             end
             if key == me then
-                local mine = {}
-                for _, p in ipairs(FP:GetProfessions()) do mine[p.skillLine] = true end
                 for id, d in pairs(Data) do
-                    if mine[d[2]] and not (rec.cooldowns and rec.cooldowns[id]) then
+                    if FP:Profession(d[2]) and not (rec.cooldowns and rec.cooldowns[id]) then
                         local info = C_Spell.GetSpellInfo(id)
                         if info and info.name then
                             entries[#entries + 1] = { id = id, name = info.name, icon = info.iconID, unknown = true,
@@ -292,6 +316,7 @@ function Cooldowns:List()
         if na ~= nb then return na < nb end
         return a.key < b.key
     end)
+    listed, listedAt, listedNow, listedIgnored = out, version, now, ignored
     return out
 end
 

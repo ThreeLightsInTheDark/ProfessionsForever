@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Shop = FP.Shop
 
 -- "Buy List" button on the merchant window: buys what the open vendor sells of the items still to buy.
@@ -59,7 +60,7 @@ local function OnClick()
     for _, o in ipairs(orders) do lines[#lines + 1] = L["%d x %s"]:format(o.qty, o.name) end
     lines[#lines + 1] = ""
     lines[#lines + 1] = L["Total: %s"]:format(FP.Prices:Format(total))
-    FP.UI:Confirm(L["Buy from the Shopping List"], table.concat(lines, "\n"), Buy)
+    UI:Confirm(L["Buy from the Shopping List"], table.concat(lines, "\n"), Buy)
 end
 
 local function FillTooltip(tip)
@@ -81,7 +82,7 @@ local function Place()
     if moved then
         button:SetPoint("TOPRIGHT", MerchantFrame, "BOTTOMRIGHT", 0, -4)
         -- Painted as EllesmereUI's own buttons are, whichever skin our windows use: it is on EllesmereUI's window.
-        local S = FP.UI.eui
+        local S = UI.eui
         if S and S.IsEnabled() and not button.painted then
             button.painted = true
             S.Button(button)
@@ -97,7 +98,7 @@ local function Create()
     button:SetSize(BUTTON_W, BUTTON_H)
     button:SetText(L["Buy List"])
     button:SetScript("OnClick", OnClick)
-    FP.UI:Tooltip(button, FillTooltip)
+    UI:Tooltip(button, FillTooltip)
     -- The buyback tab hides the list's items.
     hooksecurefunc("MerchantFrame_Update", function()
         Place()

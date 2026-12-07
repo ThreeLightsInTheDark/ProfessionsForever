@@ -15,7 +15,9 @@ FP.LibHost = {
     textWraps = true,
     -- The appearance options (skin, font, fontSize, opacity, accent, scale, locked) live in the account-wide table.
     options = function() return FP.db end,
-    print = function(msg) FP:Print(msg) end,
+    -- A new install starts on the Forever skin (the game's own art), and a skin that isn't available falls back to it.
+    defaultSkin = "forever",
+    print =function(msg) FP:Print(msg) end,
     optionsTitle = "ProfessionsForever",
     optionsWidth = 654,
     resetAll = function() FP:ResetOptions() end,

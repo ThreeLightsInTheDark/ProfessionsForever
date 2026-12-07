@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Panel = {}
 FP.OrdersPanel = Panel
 
@@ -10,12 +11,11 @@ FP.OrdersPanel = Panel
 --     reputation.
 local ROWS, ROW_H = 18, 22
 local LIST_TOP = 86
-local GRAY, WHITE, GREEN, GOLD, BLUE = { 0.6, 0.6, 0.6 }, { 0.92, 0.92, 0.92 }, { 0.2, 0.9, 0.2 }, { 1, 0.82, 0 }, { 0.5, 0.8, 1 }
+local GRAY, WHITE, GREEN, GOLD, BLUE = { 0.6, 0.6, 0.6 }, { 0.92, 0.92, 0.92 }, { 0.2, 0.9, 0.2 }, { 1, 0.82, 0 }, UI.HINT_COLOR
 local GROUP_NAMES = { handin = "Ready to Hand In", crates = "Crates", writs = "Writs", unopened = "Not Opened Yet",
     alts = "On Other Characters", market = "Crates to Buy and Fill", sealedwrits = "Sealed Writs (Average)",
     writmarket = "Writs to Buy and Deliver", receipt = "Reputation From a Crate" }
--- The views (db.orderTab) in button order, and the groups of each in list order.
-local TABS = { "held", "crates", "writs" }
+-- The groups of each view (db.orderTab: "held", "crates" or "writs") in list order.
 local GROUPS = {
     held = { "handin", "crates", "writs", "unopened", "alts" },
     crates = { "market" },
@@ -67,8 +67,8 @@ local fills = {}
 
 local function Collapsed(group) return FP.db.orderCollapsed[group] end
 
-function Panel:Open() FP.UI:ShowSidePanel(self) end
-Panel.Toggle = FP.UI.ToggleSidePanel
+function Panel:Open() UI:ShowSidePanel(self) end
+Panel.Toggle = UI.ToggleSidePanel
 
 ---------------------------------------------------------------------------
 -- The list
@@ -172,7 +172,7 @@ local function Describe(e, buy)
         local action = Orders:FetchState(e.best)
         -- Nothing left to fetch and one crate's worth is in the bags: the button fills it.
         if not action and e.count > 0 and C_Item.GetItemCount(e.best.itemID) >= e.best.need / e.copies then action = "fill" end
-        if e.count == 0 then return detail, HolderText(e), FP.UI.ALT_COLOR, action end
+        if e.count == 0 then return detail, HolderText(e), UI.ALT_COLOR, action end
         local inHand = e.best.missing == 0 and e.best.alts == 0
         if not e.expected and e.cost then return detail, Money(e.cost), inHand and GREEN or WHITE, action end
         local text, c = Rate(e.perFavor, e.best, "%s per Favor")
@@ -184,7 +184,7 @@ local function Describe(e, buy)
         if buy and e.done then return detail, delivered, GRAY end
         if buy and not e.qtyKnown then return detail, L["Checking Quantity"], GRAY end
         if buy then return detail, Rate(e.perRep, nil, "%s per Rep") end
-        if e.count == 0 then return detail, HolderText(e), FP.UI.ALT_COLOR end
+        if e.count == 0 then return detail, HolderText(e), UI.ALT_COLOR end
         if e.done then return detail, delivered, GRAY end
         if not e.qtyKnown then return detail, L["Checking Quantity"], GRAY end -- the game answers within a moment
         local action = Orders:FetchState(e.get) or (e.customer and "go")
@@ -316,10 +316,10 @@ local function RowTooltip(row)
         hints[#hints + 1] = HINT_WAY
     end
     for _, h in ipairs(e.holders or {}) do
-        tip:AddLine(L["%s has %d"]:format(FP.Alts:Label(h), h.count), FP.UI.ALT_COLOR[1], FP.UI.ALT_COLOR[2], FP.UI.ALT_COLOR[3])
+        tip:AddLine(L["%s has %d"]:format(FP.Alts:Label(h), h.count), UI.ALT_COLOR[1], UI.ALT_COLOR[2], UI.ALT_COLOR[3])
     end
     for i, h in ipairs(hints) do hints[i] = { L[h[1]], L[h[2]] } end
-    FP.UI:AddHints(tip, hints, false, BLUE)
+    UI:AddHints(tip, hints, false, BLUE)
 end
 
 local function RowClick(row, button)
@@ -332,7 +332,7 @@ local function RowClick(row, button)
     if button == "RightButton" then
         if e.kind ~= "unopened" and e.kind ~= "sealedWrit" then Waypoint(e) end
     elseif IsModifiedClick("CHATLINK") then
-        FP.UI.LinkItemToChat(e.id)
+        UI.LinkItemToChat(e.id)
     elseif IsControlKeyDown() then
         FP.Shop:SearchAuctionHouse(e.id)
     end
@@ -372,12 +372,94 @@ local function SummaryText(standing, repHeld)
     return table.concat(parts, "    ")
 end
 
+-- A group header's row: its name with - or + and how many it holds.
+local function FillGroup(row, e)
+    row.name:SetPoint("LEFT", 8, 0)
+    row.name:SetPoint("RIGHT", row.status, "LEFT", -4, 0)
+    row.name:SetText((Collapsed(e.group) and "+ " or "- ") .. L[GROUP_NAMES[e.group]])
+    row.name:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    row.status:SetText(e.count)
+    row.status:SetTextColor(0.8, 0.8, 0.8)
+    row.status:SetPoint("RIGHT", -6, 0)
+end
+
+-- A crate's or a writ's row: what filling it takes and costs, what it pays, and the button that acts on it. `fill`
+-- is the row's secure Fill button, which uses the crate on its fill; `several`: the row has its number box.
+local function FillEntry(row, e, view, several, fill)
+    local detail, status, color, action = Describe(e, view ~= "held")
+    -- In the Buy views the button puts the crate or writ itself on the shopping list.
+    if view ~= "held" and BOUGHT[e.kind] then action = FP.Shop:Quantity(e.id) > 0 and "listed" or "buy" end
+    row.icon:SetTexture(C_Item.GetItemIconByID(e.id))
+    -- A Forged Delivery Receipt's icon before the name: this crate is better used with one.
+    row.name:SetPoint("LEFT", e.receipt and row.mark or row.icon, "RIGHT", 4, 0)
+    row.name:SetPoint("RIGHT", row.detail, "LEFT", -4, 0)
+    if several then
+        if not row.qty:HasFocus() then row.qty:SetText(e.copies) end
+        row.of:SetText(L["of %d"]:format(e.count))
+    end
+    local pays, payColor = Pays(e)
+    row.pay:SetText(pays)
+    row.pay:SetTextColor(payColor[1], payColor[2], payColor[3])
+    row.name:SetText(Count(e) .. ShortName(e.id))
+    -- The item's own quality color (a green crate pays double), grayed once a writ is delivered today.
+    local q = ITEM_QUALITY_COLORS[C_Item.GetItemQualityByID(e.id) or 1]
+    if e.kind == "writ" and e.done then
+        row.name:SetTextColor(0.55, 0.55, 0.55)
+    else
+        row.name:SetTextColor(q.r, q.g, q.b)
+    end
+    row.detail:SetText(detail)
+    -- A fill the player chose over the cheapest one is gold.
+    local chose = e.kind == "crate" and e.best ~= e.bundles[1] and GOLD or GRAY
+    row.detail:SetTextColor(chose[1], chose[2], chose[3])
+    row.status:SetText(status)
+    row.status:SetTextColor(color[1], color[2], color[3])
+    row.status:SetPoint("RIGHT", -192, 0) -- left of the number box and the button, there or not: the columns line up
+    if action == "fill" and not InCombatLockdown() then
+        -- Uses the crate, then hands the game's item picker the fill.
+        local bag, slot = FillStack(e.best.itemID, e.best.need / e.copies)
+        -- Enough only between several stacks: the button puts them together instead, and uses nothing.
+        fill.crate = e.id
+        fill.merge = not slot and e.best.itemID or nil
+        fill.text:SetText(L[slot and "Fill" or "Stack"])
+        fill:SetAttribute("item", slot and "item:" .. e.id or nil)
+        fill:SetAttribute("target-bag", bag)
+        fill:SetAttribute("target-slot", slot)
+        fill.action = action
+        fill:Show()
+    elseif action then
+        row.action.action = action
+        row.action.text:SetText(L[BUTTONS[action]])
+        row.action:SetActive(action ~= "queued" and action ~= "listed" and action ~= "fill") -- Fill in combat: off
+        row.action:Show()
+    end
+end
+
+-- Sets one row up for its entry: which of its widgets show, then its texts.
+local function FillRow(row, e, view, fill)
+local isGroup = e.kind == "group"
+row.bg:SetShown(isGroup)
+row.icon:SetShown(not isGroup)
+row.name:ClearAllPoints()
+row.detail:SetText("")
+row.mark:SetShown(e.receipt ~= nil)
+row.pay:SetText("")
+-- The number box, on a crate this character holds several of.
+local several = e.kind == "crate" and view == "held" and e.count > 1
+row.qty:SetShown(several)
+row.qty.minus:SetShown(several)
+row.qty.plus:SetShown(several)
+row.of:SetShown(several)
+row.pick:SetShown(e.kind == "crate" and view == "held" and #e.bundles > 1)
+    if isGroup then FillGroup(row, e) else FillEntry(row, e, view, several, fill) end
+end
+
 function Panel:Update()
     local f = self.frame
     if not f or not f:IsShown() then return end
     local db = FP.db
     local view = db.orderTab
-    for _, key in ipairs(TABS) do FP.UI.SetSelected(f.tabs[key], view == key) end
+    f.tabs:Select(view)
 
     local groups, standing, repHeld
     if view == "held" then groups, standing, repHeld = HeldGroups() else groups, standing = BuyGroups(view) end
@@ -391,10 +473,7 @@ function Panel:Update()
             or L["Nothing here has an auction price yet. Scan the auction house with Auctionator."])
     end
 
-    local shown = FP.UI.PanelRows(f)
-    FauxScrollFrame_Update(f.scroll, #list, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #list - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #list, ROW_H)
 
     for i, row in ipairs(f.rows) do
         local e = i <= shown and list[offset + i] or nil
@@ -404,107 +483,104 @@ function Panel:Update()
         if not e then
             row:Hide()
         else
-            local isGroup = e.kind == "group"
-            row.bg:SetShown(isGroup)
-            row.icon:SetShown(not isGroup)
-            row.name:ClearAllPoints()
-            row.detail:SetText("")
-            row.mark:SetShown(e.receipt ~= nil)
-            row.pay:SetText("")
-            -- The number box, on a crate this character holds several of.
-            local several = e.kind == "crate" and view == "held" and e.count > 1
-            row.qty:SetShown(several)
-            row.qty.minus:SetShown(several)
-            row.qty.plus:SetShown(several)
-            row.of:SetShown(several)
-            row.pick:SetShown(e.kind == "crate" and view == "held" and #e.bundles > 1)
-            if isGroup then
-                row.name:SetPoint("LEFT", 8, 0)
-                row.name:SetPoint("RIGHT", row.status, "LEFT", -4, 0)
-                row.name:SetText((Collapsed(e.group) and "+ " or "- ") .. L[GROUP_NAMES[e.group]])
-                row.name:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-                row.status:SetText(e.count)
-                row.status:SetTextColor(0.8, 0.8, 0.8)
-                row.status:SetPoint("RIGHT", -6, 0)
-            else
-                local detail, status, color, action = Describe(e, view ~= "held")
-                -- In the Buy views the button puts the crate or writ itself on the shopping list.
-                if view ~= "held" and BOUGHT[e.kind] then action = FP.Shop:Quantity(e.id) > 0 and "listed" or "buy" end
-                row.icon:SetTexture(C_Item.GetItemIconByID(e.id))
-                -- A Forged Delivery Receipt's icon before the name: this crate is better used with one.
-                row.name:SetPoint("LEFT", e.receipt and row.mark or row.icon, "RIGHT", 4, 0)
-                row.name:SetPoint("RIGHT", row.detail, "LEFT", -4, 0)
-                if several then
-                    if not row.qty:HasFocus() then row.qty:SetText(e.copies) end
-                    row.of:SetText(L["of %d"]:format(e.count))
-                end
-                local pays, payColor = Pays(e)
-                row.pay:SetText(pays)
-                row.pay:SetTextColor(payColor[1], payColor[2], payColor[3])
-                row.name:SetText(Count(e) .. ShortName(e.id))
-                -- The item's own quality color (a green crate pays double), grayed once a writ is delivered today.
-                local q = ITEM_QUALITY_COLORS[C_Item.GetItemQualityByID(e.id) or 1]
-                if e.kind == "writ" and e.done then
-                    row.name:SetTextColor(0.55, 0.55, 0.55)
-                else
-                    row.name:SetTextColor(q.r, q.g, q.b)
-                end
-                row.detail:SetText(detail)
-                -- A fill the player chose over the cheapest one is gold.
-                local chose = e.kind == "crate" and e.best ~= e.bundles[1] and GOLD or GRAY
-                row.detail:SetTextColor(chose[1], chose[2], chose[3])
-                row.status:SetText(status)
-                row.status:SetTextColor(color[1], color[2], color[3])
-                row.status:SetPoint("RIGHT", -192, 0) -- left of the number box and the button, there or not: the columns line up
-                if action == "fill" and not InCombatLockdown() then
-                    -- Uses the crate, then hands the game's item picker the fill.
-                    local fill = f.fills[i]
-                    local bag, slot = FillStack(e.best.itemID, e.best.need / e.copies)
-                    -- Enough only between several stacks: the button puts them together instead, and uses nothing.
-                    fill.crate = e.id
-                    fill.merge = not slot and e.best.itemID or nil
-                    fill.text:SetText(L[slot and "Fill" or "Stack"])
-                    fill:SetAttribute("item", slot and "item:" .. e.id or nil)
-                    fill:SetAttribute("target-bag", bag)
-                    fill:SetAttribute("target-slot", slot)
-                    fill.action = action
-                    fill:Show()
-                elseif action then
-                    row.action.action = action
-                    row.action.text:SetText(L[BUTTONS[action]])
-                    row.action:SetActive(action ~= "queued" and action ~= "listed" and action ~= "fill") -- Fill in combat: off
-                    row.action:Show()
-                end
-            end
+            FillRow(row, e, view, f.fills[i])
             row:Show()
         end
     end
 end
 
+-- A row's own widgets: icon, receipt mark, the action button, the status, pay and fill columns, the fill picker,
+-- and the number box for a crate held several times over.
+local function BuildRow(row)
+    row.orderRow, row.ownHints = true, true -- Tooltips/Orders.lua leaves its lines to RowTooltip
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(ROW_H - 4, ROW_H - 4)
+    row.icon:SetPoint("LEFT", 14, 0)
+    UI.TrimIcon(row.icon)
+    row.mark = row:CreateTexture(nil, "ARTWORK")
+    row.mark:SetSize(ROW_H - 8, ROW_H - 8)
+    row.mark:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    UI.TrimIcon(row.mark)
+    row.mark:SetTexture(C_Item.GetItemIconByID(FP.OrderItems.receipt))
+    row.action = UI:Button(row, "", 66, ROW_H - 2, ActionClick)
+    row.action:SetPoint("RIGHT", -2, 0)
+    UI:Tooltip(row.action, function(tip, b) tip:AddLine(L[ACTION_TIPS[b.action]], 1, 1, 1, true) end)
+    row.status = UI:Text(row, 0, "RIGHT")
+    row.status:SetPoint("RIGHT", -6, 0)
+    row.status:SetWidth(126)
+    row.status:SetWordWrap(false)
+    row.pay = UI:Text(row, 0, "RIGHT")
+    row.pay:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
+    row.pay:SetWidth(66)
+    row.pay:SetWordWrap(false)
+    row.detail = UI:Text(row, -1, "RIGHT")
+    row.detail:SetPoint("RIGHT", row.pay, "LEFT", -6, 0)
+    row.detail:SetWidth(170)
+    row.detail:SetWordWrap(false)
+    row.detail:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
+    -- Over a crate's fill: a click lists the crate's fills to choose from, cheapest first.
+    -- A box around it shows it opens a list; brighter under the mouse.
+    row.pick = CreateFrame("Button", nil, row, "BackdropTemplate")
+    row.pick:SetPoint("TOPLEFT", row.detail, "TOPLEFT", -4, 3)
+    row.pick:SetPoint("BOTTOMRIGHT", row.detail, "BOTTOMRIGHT", 3, -3)
+    row.pick:SetBackdrop({ edgeFile = UI.WHITE, edgeSize = 1 })
+    row.pick:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+    row.pick:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(0.8, 0.8, 0.8, 1) end)
+    row.pick:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(0.4, 0.4, 0.4, 1) end)
+    row.pick:SetScript("OnClick", function(s)
+        local e, OT, items = row.entry, FP.OrderTips, {}
+        for i, g in ipairs(e.bundles) do
+            items[i] = { text = ("%s: %s"):format(OT.Amount(g), (OT.Describe(g))), checked = g == e.best, onSelect = function()
+                fills[e.id] = i > 1 and g.itemID or nil
+                Panel:Update()
+            end }
+        end
+        UI:OpenMenu(s, items, 340)
+    end)
+    UI:Tooltip(row.pick, L["Click to choose what to fill this crate with, for one fill. The cheapest is first."])
+    -- How many of a crate held several times over to fill, beside the button that acts on it: "- [3] + of 5".
+    row.of = UI:Text(row, -1)
+    row.of:SetPoint("RIGHT", row.action, "LEFT", -6, 0)
+    row.of:SetWidth(30)
+    row.of:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
+    local function Pick(v)
+        local e = row.entry
+        picked[e.id] = math.max(1, math.min(e.count, v))
+        Panel:Update()
+    end
+    row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
+    row.qty:SetSize(30, 20)
+    row.qty:SetPoint("RIGHT", row.of, "LEFT", -25, 0)
+    UI:SkinInput(row.qty, "numbox")
+    row.qty:SetAutoFocus(false)
+    row.qty:SetNumeric(true)
+    row.qty:SetMaxLetters(3)
+    row.qty:SetScript("OnTextChanged", function(s, user) if user then Pick(tonumber(s:GetText()) or 1) end end)
+    row.qty:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    row.qty:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    row.qty:SetScript("OnEditFocusLost", function() Panel:Update() end)
+    UI:Stepper(row.qty, 1, 999, Pick)
+    row.name = UI:Text(row, 0)
+    row.name:SetWordWrap(false)
+end
+
 function Panel:Create()
-    local UI, db = FP.UI, FP.db
+    local db = FP.db
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverOrdersFrame", key = "orders", title = L["Crates and Writs"],
         width = 790, height = 480, onShow = function() Panel:Update() end })
     self.frame = f
 
-    local labels = {
-        held = { L["Held"], L["The crates and writs your characters hold, with the cheapest way to fill each."] },
-        crates = { L["Buy Crates"], L["What buying a crate at the auction house and filling it would cost you per Merchant's Favor. Needs Auctionator's prices."] },
-        writs = { L["Buy Writs"], L["What buying a writ at the auction house and getting its item would cost you per reputation. Needs Auctionator's prices."] },
-    }
-    f.tabs = {}
-    for i, key in ipairs(TABS) do
-        local b = UI:Button(f, labels[key][1], 110, 22, function()
-            db.orderTab = key
-            f.scroll.barScrollTo(0)
-            Panel:Update()
-        end)
-        UI:Tooltip(b, labels[key][2])
-        b.libTab = true -- they switch what the window lists: the game's tab art under the Forever skin
-        UI:Reskin(b)
-        if i == 1 then b:SetPoint("TOPLEFT", 12, -34) else b:SetPoint("LEFT", f.tabs[TABS[i - 1]], "RIGHT", 6, 0) end
-        f.tabs[key] = b
-    end
+    -- The tabs switch what the window lists.
+    f.tabs = UI:Tabs(f, {
+        { "held", L["Held"], L["The crates and writs your characters hold, with the cheapest way to fill each."] },
+        { "crates", L["Buy Crates"], L["What buying a crate at the auction house and filling it would cost you per Merchant's Favor. Needs Auctionator's prices."] },
+        { "writs", L["Buy Writs"], L["What buying a writ at the auction house and getting its item would cost you per reputation. Needs Auctionator's prices."] },
+    }, 110, 22, 6, function(key)
+        db.orderTab = key
+        f.scroll.barScrollTo(0)
+        Panel:Update()
+    end)
+    f.tabs.first:SetPoint("TOPLEFT", 12, -34)
     -- The box the tabs stand on under the game's art: from their bottoms, 56 below the window's top, to its foot.
     local box = UI:TabBox(f)
     UI.BoxPanel(f) -- the list and its scroll bar keep inside the box
@@ -519,78 +595,7 @@ function Panel:Create()
 
     UI:AddPanelList(f, { name = "ProfessionsForeverOrdersScroll", top = LIST_TOP, bottom = 14, rows = ROWS, rowH = ROW_H,
         update = function() Panel:Update() end, rowBg = true, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
-        build = function(row)
-            row.orderRow, row.ownHints = true, true -- Tooltips/Orders.lua leaves its lines to RowTooltip
-            row.icon = row:CreateTexture(nil, "ARTWORK")
-            row.icon:SetSize(ROW_H - 4, ROW_H - 4)
-            row.icon:SetPoint("LEFT", 14, 0)
-            UI.TrimIcon(row.icon)
-            row.mark = row:CreateTexture(nil, "ARTWORK")
-            row.mark:SetSize(ROW_H - 8, ROW_H - 8)
-            row.mark:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-            UI.TrimIcon(row.mark)
-            row.mark:SetTexture(C_Item.GetItemIconByID(FP.OrderItems.receipt))
-            row.action = UI:Button(row, "", 66, ROW_H - 2, ActionClick)
-            row.action:SetPoint("RIGHT", -2, 0)
-            UI:Tooltip(row.action, function(tip, b) tip:AddLine(L[ACTION_TIPS[b.action]], 1, 1, 1, true) end)
-            row.status = UI:Text(row, 0, "RIGHT")
-            row.status:SetPoint("RIGHT", -6, 0)
-            row.status:SetWidth(126)
-            row.status:SetWordWrap(false)
-            row.pay = UI:Text(row, 0, "RIGHT")
-            row.pay:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
-            row.pay:SetWidth(66)
-            row.pay:SetWordWrap(false)
-            row.detail = UI:Text(row, -1, "RIGHT")
-            row.detail:SetPoint("RIGHT", row.pay, "LEFT", -6, 0)
-            row.detail:SetWidth(170)
-            row.detail:SetWordWrap(false)
-            row.detail:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
-            -- Over a crate's fill: a click lists the crate's fills to choose from, cheapest first.
-            -- A box around it shows it opens a list; brighter under the mouse.
-            row.pick = CreateFrame("Button", nil, row, "BackdropTemplate")
-            row.pick:SetPoint("TOPLEFT", row.detail, "TOPLEFT", -4, 3)
-            row.pick:SetPoint("BOTTOMRIGHT", row.detail, "BOTTOMRIGHT", 3, -3)
-            row.pick:SetBackdrop({ edgeFile = UI.WHITE, edgeSize = 1 })
-            row.pick:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
-            row.pick:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(0.8, 0.8, 0.8, 1) end)
-            row.pick:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(0.4, 0.4, 0.4, 1) end)
-            row.pick:SetScript("OnClick", function(s)
-                local e, OT, items = row.entry, FP.OrderTips, {}
-                for i, g in ipairs(e.bundles) do
-                    items[i] = { text = ("%s: %s"):format(OT.Amount(g), (OT.Describe(g))), checked = g == e.best, onSelect = function()
-                        fills[e.id] = i > 1 and g.itemID or nil
-                        Panel:Update()
-                    end }
-                end
-                UI:OpenMenu(s, items, 340)
-            end)
-            UI:Tooltip(row.pick, L["Click to choose what to fill this crate with, for one fill. The cheapest is first."])
-            -- How many of a crate held several times over to fill, beside the button that acts on it: "- [3] + of 5".
-            row.of = UI:Text(row, -1)
-            row.of:SetPoint("RIGHT", row.action, "LEFT", -6, 0)
-            row.of:SetWidth(30)
-            row.of:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
-            local function Pick(v)
-                local e = row.entry
-                picked[e.id] = math.max(1, math.min(e.count, v))
-                Panel:Update()
-            end
-            row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
-            row.qty:SetSize(30, 20)
-            row.qty:SetPoint("RIGHT", row.of, "LEFT", -25, 0)
-            UI:EUIWidget(row.qty, "numbox")
-            row.qty:SetAutoFocus(false)
-            row.qty:SetNumeric(true)
-            row.qty:SetMaxLetters(3)
-            row.qty:SetScript("OnTextChanged", function(s, user) if user then Pick(tonumber(s:GetText()) or 1) end end)
-            row.qty:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-            row.qty:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-            row.qty:SetScript("OnEditFocusLost", function() Panel:Update() end)
-            UI:Stepper(row.qty, 1, 999, Pick)
-            row.name = UI:Text(row, 0)
-            row.name:SetWordWrap(false)
-        end })
+        build = BuildRow })
 
     -- The Fill buttons, one over each row's button. They use an item, so they are secure buttons; as children of the
     -- window and anchored to it, not to the rows, they leave the rows free to change in combat.

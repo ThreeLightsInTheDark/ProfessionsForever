@@ -23,6 +23,67 @@ local ART_W, ARROW_W, ARROW_H, ARROW_GAP = 8, 10, 9, 2
 local THUMB = "minimal-scrollbar-small-thumb-"
 local allBars = {}
 
+-- A piece of the bar's art on `parent`, ART_W wide and as tall as its atlas makes it at that width.
+local function Piece(parent, layer, atlas)
+    local t = parent:CreateTexture(nil, layer)
+    t:SetAtlas(atlas)
+    local w, h = UI.AtlasSize(atlas)
+    t:SetSize(ART_W, ART_W * h / w)
+    return t
+end
+
+-- An arrow button above (dir 1) or below (-1) the track, which scrolls a step that way.
+local function ArrowButton(track, dir)
+    local atlas = "minimal-scrollbar-arrow-" .. (dir == 1 and "top" or "bottom")
+    local b = CreateFrame("Button", nil, track)
+    b:SetSize(ARROW_W, ARROW_H)
+    if dir == 1 then b:SetPoint("BOTTOM", track, "TOP", 0, ARROW_GAP) else b:SetPoint("TOP", track, "BOTTOM", 0, -ARROW_GAP) end
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    b.tex:SetAtlas(atlas)
+    b:SetScript("OnEnter", function(s) if s.live then s.tex:SetAtlas(atlas .. "-over") end end)
+    b:SetScript("OnLeave", function(s) s.tex:SetAtlas(atlas) end)
+    b:SetScript("OnMouseDown", function(s) if s.live then s.tex:SetAtlas(atlas .. "-down") end end)
+    b:SetScript("OnMouseUp", function(s) s.tex:SetAtlas(s.live and s:IsMouseOver() and atlas .. "-over" or atlas) end)
+    b:SetScript("OnClick", function(s) if s.live and track.step then track.step(dir) end end)
+    -- Gray while there is nothing further that way, as the game's are.
+    b.SetLive = function(s, live)
+        s.live = live
+        s.tex:SetDesaturated(not live)
+        s.tex:SetAlpha(live and 1 or 0.45)
+        if not live then s.tex:SetAtlas(atlas) end
+    end
+    b:SetLive(false)
+    return b
+end
+
+-- The game's bar on a track, made the first time the art is on: the rail (an end piece at the top and the bottom
+-- with the middle between), the thumb in three pieces, and the two arrow buttons.
+local function BuildArt(track)
+    local thumb = track.thumb
+    local top, bottom = Piece(track, "BACKGROUND", "minimal-scrollbar-track-top"), Piece(track, "BACKGROUND", "minimal-scrollbar-track-bottom")
+    local middle = Piece(track, "BACKGROUND", "!minimal-scrollbar-track-middle")
+    top:SetPoint("TOP")
+    bottom:SetPoint("BOTTOM")
+    middle:SetPoint("TOPLEFT", top, "BOTTOMLEFT")
+    middle:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
+    track.rail = { top, middle, bottom }
+    thumb.caps = {}
+    for i, name in ipairs({ "top", "middle", "bottom" }) do
+        thumb.caps[i] = Piece(thumb, "ARTWORK", THUMB .. name)
+        thumb.caps[i].name = name
+    end
+    top, middle, bottom = unpack(thumb.caps)
+    top:SetPoint("TOPRIGHT")
+    bottom:SetPoint("BOTTOMRIGHT")
+    middle:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT")
+    middle:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
+    thumb.Paint = function(state)
+        for _, t in ipairs(thumb.caps) do t:SetAtlas(THUMB .. t.name .. state) end
+    end
+    track.up, track.down = ArrowButton(track, 1), ArrowButton(track, -1)
+end
+
 local function Restyle(track)
     local art = UI:UsesGameArt()
     local thumb, pad = track.thumb, art and ARROW_H + ARROW_GAP or 0
@@ -35,69 +96,10 @@ local function Restyle(track)
     track:SetPoint("BOTTOMRIGHT", track.host, "BOTTOMRIGHT", -inset, track.bottom + pad)
     track.bg:SetColorTexture(1, 1, 1, 0.02)
     track.bg:SetShown(not art)
-    -- The game's rail: an end piece at the top and the bottom with the middle between.
-    if art and not track.rail then
-        local function Rail(atlas)
-            local t = track:CreateTexture(nil, "BACKGROUND")
-            t:SetAtlas(atlas)
-            t:SetWidth(ART_W)
-            local info = C_Texture.GetAtlasInfo(atlas)
-            t:SetHeight(ART_W * info.height / info.width)
-            return t
-        end
-        local top, bottom = Rail("minimal-scrollbar-track-top"), Rail("minimal-scrollbar-track-bottom")
-        local middle = Rail("!minimal-scrollbar-track-middle")
-        top:SetPoint("TOP")
-        bottom:SetPoint("BOTTOM")
-        middle:SetPoint("TOPLEFT", top, "BOTTOMLEFT")
-        middle:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
-        track.rail = { top, middle, bottom }
-    end
-    for _, t in ipairs(track.rail or {}) do t:SetShown(art) end
     thumb.grip:SetShown(not art)
-    if art and not thumb.caps then
-        local function Piece(name)
-            local t = thumb:CreateTexture(nil, "ARTWORK")
-            t:SetWidth(ART_W)
-            local info = C_Texture.GetAtlasInfo(THUMB .. name)
-            t:SetHeight(ART_W * info.height / info.width)
-            t.name = name
-            return t
-        end
-        local top, bottom, middle = Piece("top"), Piece("bottom"), Piece("middle")
-        top:SetPoint("TOPRIGHT")
-        bottom:SetPoint("BOTTOMRIGHT")
-        middle:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT")
-        middle:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
-        thumb.caps = { top, middle, bottom }
-        thumb.Paint = function(state)
-            for _, t in ipairs(thumb.caps) do t:SetAtlas(THUMB .. t.name .. state) end
-        end
-        for dir, name in pairs({ [1] = "top", [-1] = "bottom" }) do
-            local b = CreateFrame("Button", nil, track)
-            b:SetSize(ARROW_W, ARROW_H)
-            if dir == 1 then b:SetPoint("BOTTOM", track, "TOP", 0, ARROW_GAP) else b:SetPoint("TOP", track, "BOTTOM", 0, -ARROW_GAP) end
-            b.tex = b:CreateTexture(nil, "ARTWORK")
-            b.tex:SetAllPoints()
-            local atlas = "minimal-scrollbar-arrow-" .. name
-            b.tex:SetAtlas(atlas)
-            b:SetScript("OnEnter", function(s) if s.live then s.tex:SetAtlas(atlas .. "-over") end end)
-            b:SetScript("OnLeave", function(s) s.tex:SetAtlas(atlas) end)
-            b:SetScript("OnMouseDown", function(s) if s.live then s.tex:SetAtlas(atlas .. "-down") end end)
-            b:SetScript("OnMouseUp", function(s) s.tex:SetAtlas(s.live and s:IsMouseOver() and atlas .. "-over" or atlas) end)
-            b:SetScript("OnClick", function(s) if s.live and track.step then track.step(dir) end end)
-            -- Gray while there is nothing further that way, as the game's are.
-            b.SetLive = function(s, live)
-                s.live = live
-                s.tex:SetDesaturated(not live)
-                s.tex:SetAlpha(live and 1 or 0.45)
-                if not live then s.tex:SetAtlas(atlas) end
-            end
-            b:SetLive(false)
-            track[dir == 1 and "up" or "down"] = b
-        end
-    end
-    if thumb.caps then
+    if art and not track.rail then BuildArt(track) end
+    if track.rail then
+        for _, t in ipairs(track.rail) do t:SetShown(art) end
         for _, t in ipairs(thumb.caps) do t:SetShown(art) end
         track.up:SetShown(art)
         track.down:SetShown(art)

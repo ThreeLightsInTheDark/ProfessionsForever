@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local P = FP.Prices
 
 -- Home and neutral auction prices kept apart. Auctionator keeps one price per item for the whole faction, so a search
@@ -87,7 +88,7 @@ function P:AddNeutralLine(tip, itemID, r, g, b, home)
     if home and Blackwater and Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_TOOLTIPS) then return end
     r, g, b = r or 1, g or 0.82, b or 0
     local kept = home and self:KeptHome(itemID) or 0
-    if kept > 0 then tip:AddDoubleLine(FP.L["Home Auction Price"], self:Format(kept), r, g, b, 1, 1, 1) end
+    if kept > 0 then tip:AddDoubleLine(L["Home Auction Price"], self:Format(kept), r, g, b, 1, 1, 1) end
     local unit = self:NeutralUnit(itemID)
-    if unit then tip:AddDoubleLine(FP.L["Neutral Auction Price"], self:Format(unit), r, g, b, 1, 1, 1) end
+    if unit then tip:AddDoubleLine(L["Neutral Auction Price"], self:Format(unit), r, g, b, 1, 1, 1) end
 end

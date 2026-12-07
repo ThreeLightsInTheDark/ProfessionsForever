@@ -46,7 +46,7 @@ local function CreateButton(parent, size)
         tip:AddLine(name)
         tip:AddLine(button.spell.needsItem and L["Click to cast %s, then click an item."]:format(name)
             or L["Click to cast %s."]:format(name), 0.7, 0.7, 0.7, true)
-        tip:AddLine(L["Drag to an action bar for direct access"], 0.5, 0.8, 1)
+        UI.AddHint(tip, L["Drag to an action bar for direct access"])
     end)
     -- A spell that opens the profession's window clicks like the profession's card (UI/ProfessionOpener.lua).
     button:SetScript("PostClick", function(s, btn, down)
@@ -61,9 +61,8 @@ local function SetButton(button, spell, skillLine)
     button.spell, button.spellName = spell, name
     button:SetAttribute("type", "macro")
     if spell.opens then
-        for _, p in ipairs(FP:GetProfessions()) do
-            if p.skillLine == skillLine then UI:SetProfessionOpener(button, p) end
-        end
+        local p = FP:Profession(skillLine)
+        if p then UI:SetProfessionOpener(button, p) end
     else
         button:SetAttribute("macrotext1", nil) -- the button may have held an opener before
         button:SetAttribute("macrotext", "/cast " .. name)

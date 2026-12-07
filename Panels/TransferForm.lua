@@ -73,10 +73,10 @@ function Transfer.BuildManualForm(f)
     local item = CreateFrame("EditBox", nil, form, "InputBoxTemplate")
     item:SetHeight(20)
     item:SetAutoFocus(false)
-    UI:EUIWidget(item, "editbox")
+    UI:SkinInput(item, "editbox")
     local qty = CreateFrame("EditBox", nil, form, "InputBoxTemplate")
     qty:SetSize(40, 20)
-    UI:EUIWidget(qty, "numbox")
+    UI:SkinInput(qty, "numbox")
     qty:SetAutoFocus(false)
     qty:SetNumeric(true)
     qty:SetMaxLetters(4)
@@ -104,10 +104,8 @@ function Transfer.BuildManualForm(f)
     qty:SetPoint("BOTTOMRIGHT", -14 - 18 - 3, LINE_ITEM) -- room for the stepper's plus
     UI:Stepper(qty, 1, 9999)
     -- InputBoxTemplate draws its left cap about 5px outside the box, so the boxes start that much further in to line up
-    -- with the character picker and the icon; EllesmereUI's square box has no cap.
-    local function Cap() return UI.EUI() and 0 or 5 end
-    item.libEUILayout = function() item:SetPoint("BOTTOMLEFT", FIELD_X + ICON_SLOT + 4 + Cap(), LINE_ITEM) end
-    item.libEUILayout()
+    -- with the character picker and the icon; a box a skin restyled (EllesmereUI's square one) has no cap.
+    UI:AddRefit(item, function(cap) item:SetPoint("BOTTOMLEFT", FIELD_X + ICON_SLOT + 4 + cap, LINE_ITEM) end)
     item:SetPoint("RIGHT", qty.minus, "LEFT", -10, 0)
 
     -- Gold, silver and copper boxes, each with its coin after it, as in the game's mail window.
@@ -116,7 +114,7 @@ function Transfer.BuildManualForm(f)
     for _, c in ipairs(COINS) do
         local box = CreateFrame("EditBox", nil, form, "InputBoxTemplate")
         box:SetSize(c[2], 20)
-        UI:EUIWidget(box, "numbox")
+        UI:SkinInput(box, "numbox")
         box:SetAutoFocus(false)
         box:SetNumeric(true)
         box:SetMaxLetters(c[3])
@@ -124,8 +122,7 @@ function Transfer.BuildManualForm(f)
         if prev then
             box:SetPoint("LEFT", prev, "RIGHT", 10, 0)
         else
-            box.libEUILayout = function() box:SetPoint("BOTTOMLEFT", FIELD_X + Cap(), LINE_GOLD) end
-            box.libEUILayout()
+            UI:AddRefit(box, function(cap) box:SetPoint("BOTTOMLEFT", FIELD_X + cap, LINE_GOLD) end)
         end
         local icon = form:CreateTexture(nil, "ARTWORK")
         icon:SetSize(13, 13)

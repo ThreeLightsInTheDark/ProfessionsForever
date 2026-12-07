@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 
 -- Forever's camp items (Data/Camp.lua): crafted objects you place at a camp, used up when placed. Placing one needs
 -- its profession (the one whose recipe makes it), not the recipe. The camp objects share one cooldown and the campfire
@@ -20,11 +21,27 @@ for itemID, d in pairs(FP.CampItems) do
     if not probe[d[3]] or itemID < probe[d[3]] then probe[d[3]] = itemID end
 end
 
--- Seconds until `itemID` can be used again; 0 when ready. The global cooldown is not counted.
+-- GetTime() at which each item was last read to be ready again, for when the game won't say.
+local readyAt = {}
+
+-- Seconds until `itemID` can be used again; 0 when ready. The global cooldown is not counted. When the game hands out
+-- secret values, or a time that can't be right (more than the cooldown itself, or the item's cooldown in the data; it
+-- has reported about 49 days), the last good reading counts down instead.
 local function Left(itemID)
+    local now = GetTime()
+    local function Last() return math.max(0, (readyAt[itemID] or 0) - now) end
     local start, duration = C_Container.GetItemCooldown(itemID)
-    if not start or start == 0 or duration <= 2 then return 0 end
-    return math.max(0, start + duration - GetTime())
+    if issecretvalue(start) or issecretvalue(duration) then return Last() end
+    if not start or start == 0 or duration <= 2 then
+        readyAt[itemID] = nil
+        return 0
+    end
+    local left = start + duration - now
+    local d = FP.CampItems[itemID]
+    if left > duration or (d and left > d[4]) then return Last() end
+    left = math.max(0, left)
+    readyAt[itemID] = now + left
+    return left
 end
 
 -- Seconds until a camp item of `category` can be placed again; 0 when ready.
@@ -52,14 +69,13 @@ for i, g in ipairs(Camp.GROUPS) do ORDER[g] = i end
 -- The extras have `extra` set ("item" or "toy") and no recipe, category or crafters.
 function Camp:List()
     local me, faction = FP.Alts:GetCharacterKey(), UnitFactionGroup("player")
-    local out, learned = {}, {}
-    for _, p in ipairs(FP:GetProfessions()) do learned[p.skillLine] = true end
+    local out = {}
     for itemID, d in pairs(FP.CampItems) do
         if not d[5] or d[5] == faction then
             local bags = C_Item.GetItemCount(itemID)
             local e = { id = itemID, recipe = d[1], skillLine = d[2], category = d[3], bags = bags,
                 bank = C_Item.GetItemCount(itemID, true) - bags, crafters = {},
-                holders = FP.Alts:GetAltBreakdown(itemID).enabled, canPlace = learned[d[2]] or false }
+                holders = FP.Alts:GetAltBreakdown(itemID).enabled, canPlace = FP:Profession(d[2]) ~= nil }
             for _, key in ipairs(FP.Known:Who(d[1])) do
                 if key ~= me then e.crafters[#e.crafters + 1] = key end
             end
@@ -75,7 +91,7 @@ function Camp:List()
         local bank = kind == "item" and C_Item.GetItemCount(itemID, true) - bags or 0
         if bags + bank > 0 then
             out[#out + 1] = { id = itemID, extra = kind, bags = bags, bank = bank, crafters = {}, holders = {}, canPlace = true,
-                group = "extras", prof = kind == "toy" and FP.L["Toy"] or "", name = Camp.Name(itemID) or ("item:" .. itemID) }
+                group = "extras", prof = kind == "toy" and L["Toy"] or "", name = Camp.Name(itemID) or ("item:" .. itemID) }
         end
     end
     table.sort(out, function(a, b)

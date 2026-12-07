@@ -35,6 +35,7 @@ function UI:SetNumRows(height)
 end
 
 function UI:QueueRefresh()
+    FP:Touch() -- whatever asked for the redraw (an option, a click) may have changed what the results rest on
     FP.Launcher:QueueUpdate()
     if self.pending or not self.frame or not self.frame:IsShown() then return end
     self.pending = true
@@ -177,7 +178,9 @@ end
 -- The title bar is the height of the skin's own: the game's window frame (the Forever skin) has a 20 high bar, where
 -- the others have the library's title strip.
 function UI:FitTitleBar(f)
-    (f or self.frame).titleBar:SetHeight(self:UsesGameArt() and 18 or UI.TITLE_H - 4)
+    local art = self:ArtMetrics()
+    local bar = (f or self.frame).titleBar
+    bar:SetHeight(art and art.titleH - 2 or UI.TITLE_H - 4)
 end
 
 -- Title bar (drag to move, Ctrl+wheel to scale)

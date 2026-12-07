@@ -146,9 +146,7 @@ local function Build(options)
     dd:SetPoint("TOPLEFT", 10, -30)
     panel.dropdown = dd
 
-    local hold = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    UI:EUIWidget(hold, "check")
-    hold:SetSize(24, 24)
+    local hold = UI:CheckBox(panel)
     hold:SetPoint("TOPLEFT", 8, -60)
     hold:SetScript("OnClick", function(s)
         holdKey = s:GetChecked() and true or false

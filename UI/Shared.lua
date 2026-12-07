@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local UI = FP.UI
 
 -- Constants, colors and small helpers shared by the main window, the side panels and the options.
@@ -24,7 +25,16 @@ UI.MENU_MIN_W = 160
 function UI.TabSound() PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB) end
 
 -- The color code for an { r, g, b } color, from Blizzard's own helper.
-function UI.Hex(c) return RGBToColorCode(unpack(c)) end
+-- Kept per color table: the lists ask for the same few colors on every row.
+local hexCodes = setmetatable({}, { __mode = "k" })
+function UI.Hex(c)
+    local code = hexCodes[c]
+    if not code then
+        code = RGBToColorCode(unpack(c))
+        hexCodes[c] = code
+    end
+    return code
+end
 
 -- Chat-link click (shift by default): hands the link to the game's own item-click handler, as Blizzard's windows do,
 -- which puts it in the active chat box. Auctionator's Shopping tab searches it from there, and TSM, which replaces
@@ -79,7 +89,7 @@ UI.CHAIN_COLOR = { 1, 0.6, 0.25 } -- craftable after crafting its reagents
 -- nothing. `missingShown`: the tooltip already says what is still missing, so Still to Buy is left off. `b`: the alt
 -- breakdown to show instead of the real one (the options' previewer).
 function UI:AddAltLines(tip, it, missingShown, b)
-    local L, Alts, db, Tips = FP.L, FP.Alts, FP.db, FP.Tooltips
+    local Alts, db, Tips = FP.Alts, FP.db, FP.Tooltips
     b = b or Alts:GetAltBreakdown(it.itemID)
     if #b.enabled == 0 and #b.ignored == 0 then return false end
     local send = {}
@@ -127,11 +137,15 @@ function UI:AddAltLines(tip, it, missingShown, b)
     return true
 end
 
+-- The pale blue of every line that says what a click does or what to do next, and such a line on a tooltip.
+UI.HINT_COLOR = { 0.5, 0.8, 1 }
+function UI.AddHint(tip, text, wrap) tip:AddLine(text, 0.5, 0.8, 1, wrap) end
+
 -- Click hints at the bottom of an item tooltip in the addon's windows, as Options, Tooltips, Prices and Hints says:
 -- one line ("Click: Quantity, Ctrl: Auction House"), a line per action, or none. hints: { { short, full }, ... }.
 -- `keyHidden`: the tooltip holds back detail for the detail key, so the key goes in too.
 function UI:AddHints(tip, hints, keyHidden, color)
-    local L, db, Tips = FP.L, FP.db, FP.Tooltips
+    local db, Tips = FP.db, FP.Tooltips
     local keyHint = keyHidden and db.tipKeyHint
     if db.tipHints == "line" then
         local parts = {}
@@ -149,13 +163,13 @@ end
 -- The "Skill: 120 / 150" tooltip line of a profession; nothing when it has no cap to show.
 function UI.AddSkillLine(tip, rank, maxRank)
     if maxRank and maxRank > 0 then
-        tip:AddLine(("%s: %d / %d"):format(FP.L["Skill"], rank or 0, maxRank), 0.8, 0.8, 0.8)
+        tip:AddLine(("%s: %d / %d"):format(L["Skill"], rank or 0, maxRank), 0.8, 0.8, 0.8)
     end
 end
 
 -- A learned profession's waypoint hint; a secondary profession past Journeyman needs a vendor's skill book, and later a quest, not a trainer.
 function UI.AddTrainerHint(tip, skillLine, rank, maxRank)
-    local L, W = FP.L, FP.Waypoint
+    local W = FP.Waypoint
     local book, quest = W.SkillBook(skillLine, rank, maxRank), W.ArtisanQuest(skillLine, rank, maxRank)
     if book then
         tip:AddLine(L["The next rank needs a skill book from a vendor: %s."]:format(W.SkillBookName(book)), 1, 0.82, 0, true)
@@ -200,8 +214,5 @@ function UI.PanelArt(panel, skillLine)
         panel.picture:SetShown(has)
         panel.box:SetShown(art)
     end
-    if (panel.libBare or false) ~= art then
-        panel.libBare = art
-        UI:Reskin(panel)
-    end
+    UI:SetLook(panel, art and "bare" or nil)
 end

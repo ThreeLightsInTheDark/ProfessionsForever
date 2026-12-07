@@ -122,7 +122,7 @@ end
 
 -- Second value, with This Character Only: this character's part of those needs. Third, with the shared list: each
 -- character's own need, [character key] = { [itemID] = need }.
-function Shop:QueueNeeds()
+Shop.QueueNeeds = FP.Cached(function(self)
     local out, me = {}, FP.Alts:GetCharacterKey()
     local made = MadeBy(FP.Queue:Data())
     for _, r in ipairs(FP.Queue:Requirements()) do
@@ -174,7 +174,7 @@ function Shop:QueueNeeds()
         own[itemID] = left > 0 and left or nil
     end
     return out, own, per
-end
+end)
 
 -- Who covers what of the shared list's queue needs (see QueueNeeds); empty with the character's own list.
 function Shop:Cover()
@@ -184,7 +184,7 @@ end
 
 -- Every listed item's quantity, queues' part and your part: { [itemID] = { qty, queue, mine } }. With This Character
 -- Only, the queues' part is this character's and your part leaves out what the others added.
-function Shop:Quantities()
+Shop.Quantities = FP.Cached(function(self)
     local d, out, owners = self:Data(), {}, Owners() or NONE
     local queue, own, per = self:QueueNeeds()
     local ids = {}
@@ -208,7 +208,7 @@ function Shop:Quantities()
         if shown + extra > 0 then out[itemID] = { qty = shown + extra, queue = shown, mine = extra } end
     end
     return out
-end
+end)
 
 -- The quantity shown for one item, 0 when it isn't listed.
 function Shop:Quantity(itemID)
@@ -274,6 +274,7 @@ local function Change(self, itemID, delta)
     end
     if by and not next(by) then owners[itemID] = nil end
     d[itemID] = part ~= 0 and part or nil
+    FP:Touch()
 end
 
 -- Makes the item show `count`.
@@ -315,7 +316,7 @@ end
 
 -- The list is one requirement set for the transfer planner; toBuy is its shortage, so stock that alts can send
 -- is not bought when they count toward planning.
-function Shop:Aggregate()
+Shop.Aggregate = FP.Cached(function(self)
     local reqs, parts = {}, self:Quantities()
     for itemID, e in pairs(parts) do reqs[#reqs + 1] = { itemID = itemID, need = e.qty } end
     table.sort(reqs, function(a, b) return a.itemID < b.itemID end) -- a stable order keeps the plan cache key stable
@@ -335,7 +336,7 @@ function Shop:Aggregate()
         return a.name < b.name
     end)
     return out
-end
+end)
 
 -- What the queues still need of one item that nobody holds: the list's still-to-buy, up to the queues' part. What is
 -- left to craft, where QueueNeeds is what the queues use.

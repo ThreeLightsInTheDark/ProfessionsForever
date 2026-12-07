@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Shop = FP.Shop -- created in Core/Shopping.lua
 
 -- The shopping list window: its rows and their tooltips, the add box, and the totals.
@@ -12,13 +13,13 @@ Shop.ACTION_BUTTON_H = ACTION_BUTTON_H
 -- Columns run right to left; "Alts" only shows while alts count toward planning.
 local COLS = { { "cost", "Cost", 100 }, { "buy", "Buy" }, { "alts", "Alts" }, { "have", "Own" }, { "need", "Need" } }
 local COL_W, COL_GAP = 36, 4
-local LIST_RIGHT = FP.UI.BAR_GUTTER -- inset of the rows and the scroll bar from the window's right edge
+local LIST_RIGHT = UI.BAR_GUTTER -- inset of the rows and the scroll bar from the window's right edge
 local COLS_RIGHT = LIST_RIGHT + 26 -- the rightmost column's distance from the window's right edge
 
 -- Opens the list, or refreshes it when it is already open.
 function Shop:Open()
     if self.frame and self.frame:IsShown() then return self:Update() end
-    FP.UI:ShowSidePanel(self) -- OnShow refreshes the list
+    UI:ShowSidePanel(self) -- OnShow refreshes the list
 end
 
 -- Loads a listed item and its quantity into the add box, to retype the number.
@@ -69,10 +70,7 @@ function Shop:Update()
     if f.track then f.track:SetChecked(FP.db.trackShopping) end
     f.ownOnly:SetShown(FP.db.shoppingScope == "account")
     f.ownOnly:SetChecked(self:OwnOnly())
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #data, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #data - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #data, ROW_H)
     f.empty:SetShown(#data == 0)
     local hasPrices = FP.Prices:Available()
     f.costHeader:SetShown(hasPrices)
@@ -85,7 +83,7 @@ function Shop:Update()
     if hasPrices and unpriced > 0 then notes[#notes + 1] = L["%d without a price"]:format(unpriced) end
     notes[#notes + 1] = FP.Prices:ScanText()
     f.unpriced:SetText(table.concat(notes, "  -  "))
-    local colors = FP.UI.STATUS_COLORS
+    local colors = UI.STATUS_COLORS
     for i, row in ipairs(f.rows) do
         local e = i <= shown and data[offset + i] or nil
         if e then
@@ -153,7 +151,7 @@ function Shop:FillRowTooltip(row, tip)
             end
         end,
         alts = function()
-            if row.plan then FP.UI:AddAltLines(tip, row.plan, nil, pv and pv.alts) end
+            if row.plan then UI:AddAltLines(tip, row.plan, nil, pv and pv.alts) end
         end,
     }
     for _, key in ipairs(Tips:Order()) do
@@ -178,7 +176,7 @@ function Shop:FillRowTooltip(row, tip)
     if vendor then hints[#hints + 1] = { L["Right: Vendor Waypoint"], L["Right-click: waypoint to the nearest vendor"] } end
     hints[#hints + 1] = { L["Ctrl: Auction House"], L["Ctrl-click: search the auction house"] }
     hints[#hints + 1] = { L["Alt: Recipes"], L["Alt-click: find the recipes that use this reagent"] }
-    FP.UI:AddHints(tip, hints, hidden, GRAY)
+    UI:AddHints(tip, hints, hidden, GRAY)
 end
 
 local function RowTooltip(row)
@@ -188,7 +186,7 @@ local function RowTooltip(row)
 end
 
 local function RowClick(row, button)
-    if not row.itemID or FP.UI.LinkItemToChat(row.itemID) then return end
+    if not row.itemID or UI.LinkItemToChat(row.itemID) then return end
     if button == "RightButton" then return FP.Waypoint:NearestVendor(row.itemID) end
     if IsControlKeyDown() then return Shop:SearchAuctionHouse(row.itemID) end
     if IsAltKeyDown() then return FP.ReagentSearch:Open(row.itemID) end
@@ -202,12 +200,12 @@ end
 
 -- Tracking: the shopping list on screen, as a small movable tracker with owned/needed counts.
 local function BuildTracking(f)
-    local UI = FP.UI
-    local track = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    FP.UI:EUIWidget(track, "check")
-    track:SetSize(24, 24)
+    local track = UI:CheckBox(f)
     -- Level with the title, whose height in the title bar the skin sets (the game's art has a lower bar).
-    local function Place() track:SetPoint("RIGHT", f, "TOPRIGHT", -198, UI:UsesGameArt() and -11 or -UI.TITLE_H / 2) end
+    local function Place()
+        local art = UI:ArtMetrics()
+        track:SetPoint("RIGHT", f, "TOPRIGHT", -198, art and art.titleY or -UI.TITLE_H / 2)
+    end
     Place()
     UI:OnSkinChanged(Place)
     track:SetChecked(FP.db.trackShopping)
@@ -222,7 +220,6 @@ local function BuildTracking(f)
 end
 
 local function BuildList(f)
-    local UI = FP.UI
     f.headers = {}
     for _, col in ipairs(COLS) do
         local h = UI:Text(f, -1, "RIGHT")
@@ -287,19 +284,17 @@ end
 
 -- Manual add: accepts an item ID, pasted item link, or a (cached) item name.
 local function BuildManualAdd(f)
-    local UI = FP.UI
     local item = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
     item:SetSize(200 - ICON_SLOT - 4, 20)
-    -- Above the window buttons, after the icon. InputBoxTemplate draws its left cap about 5px outside the box;
-    -- EllesmereUI's square box has no cap.
-    item.libEUILayout = function() item:SetPoint("BOTTOMLEFT", 13 + ICON_SLOT + 4 + (UI.EUI() and 0 or 5), 112) end
-    item.libEUILayout()
+    -- Above the window buttons, after the icon. InputBoxTemplate draws its left cap about 5px outside the box; a box
+    -- a skin restyled (EllesmereUI's square one) has no cap.
+    UI:AddRefit(item, function(cap) item:SetPoint("BOTTOMLEFT", 13 + ICON_SLOT + 4 + cap, 112) end)
     item:SetAutoFocus(false)
-    UI:EUIWidget(item, "editbox")
+    UI:SkinInput(item, "editbox")
     local qty = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
     qty:SetSize(40, 20)
     qty:SetPoint("LEFT", item, "RIGHT", 32, 0)
-    UI:EUIWidget(qty, "numbox")
+    UI:SkinInput(qty, "numbox")
     qty:SetAutoFocus(false)
     qty:SetNumeric(true)
     qty:SetMaxLetters(4)
@@ -317,7 +312,7 @@ local function BuildManualAdd(f)
         if editing and s:GetText() ~= editName then SetEditing(nil) end
     end)
     local AddManual
-    local suggest = FP.UI:ItemSuggest(item, function(_, name)
+    local suggest = UI:ItemSuggest(item, function(_, name)
         item:SetText(name)
         AddManual()
     end, { complete = true, up = true })
@@ -364,7 +359,6 @@ local function BuildManualAdd(f)
 end
 
 local function BuildButtons(f)
-    local UI = FP.UI
     local clear = UI:Button(f, L["Clear"], 90, ACTION_BUTTON_H, function() Shop:Clear() end)
     clear:SetPoint("BOTTOMLEFT", 14, 14)
     local done = UI:Button(f, L["Remove Done"], 110, ACTION_BUTTON_H, function() Shop:RemoveDone() end)
@@ -391,7 +385,7 @@ local function BuildButtons(f)
 end
 
 function Shop:Create()
-    local f = FP.UI:CreateSidePanel({ name = "ProfessionsForeverShoppingFrame", key = "shop", title = L["Shopping List"],
+    local f = UI:CreateSidePanel({ name = "ProfessionsForeverShoppingFrame", key = "shop", title = L["Shopping List"],
         width = 460, height = 460, onShow = function() Shop:Update() end,
         openSound = SOUNDKIT.IG_BACKPACK_OPEN, closeSound = SOUNDKIT.IG_BACKPACK_CLOSE })
     self.frame = f
@@ -400,4 +394,25 @@ function Shop:Create()
     BuildManualAdd(f)
     BuildButtons(f)
 end
-Shop.Toggle = FP.UI.ToggleSidePanel
+Shop.Toggle = UI.ToggleSidePanel
+
+-- At the auction house: the list opens beside it (db.ahShopping: when anything is on it, or something to buy), and closes with it (UI:OpenSidePanelFor,
+-- "ah"). It follows the auction window itself, not AUCTION_HOUSE_SHOW, which didn't open it on Forever (seen
+-- 2026-12-06): the window loads with Blizzard_AuctionHouseUI, and its OnShow and OnHide (UI.WatchGameWindow) do the rest.
+local function AuctionShown()
+    UI.ScheduleSidePanelReflow() -- open side windows move beside it
+    local mode = FP.db.ahShopping
+    local open = mode == "always" and #Shop:Aggregate() > 0 or mode == "buy" and (Shop:Summary()) > 0
+    if open then UI:OpenSidePanelFor(Shop, "ah") end
+end
+local function WatchAuctionHouse()
+    local ah = _G.AuctionHouseFrame
+    if not ah or ah.fpShopWatched then return end
+    ah.fpShopWatched = true
+    UI.WatchGameWindow(ah, "ah")
+    ah:HookScript("OnShow", AuctionShown)
+    if ah:IsShown() then AuctionShown() end
+end
+FP:RegisterEvent("PLAYER_LOGIN", WatchAuctionHouse) -- in case another addon loaded it already
+FP:RegisterEvent("ADDON_LOADED", function(_, name) if name == "Blizzard_AuctionHouseUI" then WatchAuctionHouse() end end)
+FP:RegisterEvent("AUCTION_HOUSE_CLOSED", function() UI:CloseSidePanelsOpenedBy("ah") end)

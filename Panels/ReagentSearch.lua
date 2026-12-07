@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Panel = {}
 FP.ReagentSearch = Panel
 
@@ -9,15 +10,15 @@ local TOP = 124 -- where the list starts, below the title, mode buttons, search 
 Panel.mode = "recipe"
 
 function Panel:Open(itemID)
-    FP.UI:ShowSidePanel(self)
+    UI:ShowSidePanel(self)
     if itemID then self:ShowItem(itemID) end
 end
-Panel.Toggle = FP.UI.ToggleSidePanel
+Panel.Toggle = UI.ToggleSidePanel
 
 -- For the slash commands: shows the panel in that mode, or hides it when it is already showing that mode.
 function Panel:ToggleMode(mode)
     if self.frame and self.frame:IsShown() and self.mode == mode then return self.frame:Hide() end
-    FP.UI:ShowSidePanel(self)
+    UI:ShowSidePanel(self)
     self:SetMode(mode)
 end
 
@@ -25,7 +26,6 @@ end
 local buttons = {}
 
 function Panel:CreateButton(parent, size, onClick)
-    local UI = FP.UI
     local b = UI:Button(parent, "", size, size, onClick or function() Panel:Toggle() end)
     local glass = b:CreateTexture(nil, "ARTWORK")
     glass:SetSize(size - 8, size - 8)
@@ -39,15 +39,14 @@ end
 
 function Panel:SyncButton()
     local shown = self.frame and self.frame:IsShown()
-    for _, b in ipairs(buttons) do FP.UI.SetSelected(b, shown) end
+    for _, b in ipairs(buttons) do UI.SetSelected(b, shown) end
 end
 
 -- Each mode keeps its own search: the recipe mode's typed text, the reagent mode's chosen item.
 function Panel:SetMode(mode)
-    local UI, f = FP.UI, self.frame
+    local f = self.frame
     self.mode = mode
-    UI.SetSelected(f.byName, mode == "recipe")
-    UI.SetSelected(f.byReagent, mode == "reagent")
+    f.tabs:Select(mode)
     f.placeholder:SetText(mode == "recipe" and L["Recipe name"] or L["Item ID / link / name"])
     local text = mode == "recipe" and (self.query or "") or (self.itemID and C_Item.GetItemNameByID(self.itemID) or "")
     f.search:SetText(text)
@@ -100,7 +99,7 @@ end
 local function RowTooltip(row)
     local r = row.result
     if not r then return false end
-    local tip, UI, colors = GameTooltip, FP.UI, FP.UI.STATUS_COLORS
+    local tip, UI, colors = GameTooltip, UI, UI.STATUS_COLORS
     local made = FP.RecipeOutputs[r.id]
     if made then tip:SetItemByID(made) else tip:SetSpellByID(r.id) end
     tip:AddLine(" ")
@@ -120,9 +119,9 @@ local function RowTooltip(row)
     UI.AddSourceLines(r.id, r.learned, tip)
     local alt = not r.mine and AltWhoKnows(r)
     if r.mine then
-        tip:AddLine(L["Click: open this recipe"], 0.5, 0.8, 1)
+        UI.AddHint(tip, L["Click: open this recipe"])
     elseif alt then
-        tip:AddLine(L["Click: browse it on %s"]:format(alt.label), 0.5, 0.8, 1)
+        UI.AddHint(tip, L["Click: browse it on %s"]:format(alt.label))
     end
     UI:ShowTooltipIcon(r.icon)
 end
@@ -135,11 +134,11 @@ local function RowClick(row, button)
         if not r.learned and FP.Waypoint:Available(r.id) then FP.Waypoint:ForRecipe(r.id) end
         return
     end
-    if IsControlKeyDown() and FP.UI.PreviewRecipe(r.id) then return end
-    if r.mine then return FP.UI:OpenRecipe(r.id, r.skillLine) end
+    if IsControlKeyDown() and UI.PreviewRecipe(r.id) then return end
+    if r.mine then return UI:OpenRecipe(r.id, r.skillLine) end
     local alt = AltWhoKnows(r)
     if alt then
-        FP.UI.pendingRecipe = r.id -- selected once that character's recipes are listed
+        UI.pendingRecipe = r.id -- selected once that character's recipes are listed
         FP.AltProfs:View(alt.key, r.skillLine)
     end
 end
@@ -161,10 +160,7 @@ function Panel:Update()
     end
     f.empty:SetShown(#list == 0)
 
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #list, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #list - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #list, ROW_H)
     for i, row in ipairs(f.rows) do
         local r = i <= shown and list[offset + i] or nil
         row.result = r
@@ -182,7 +178,6 @@ function Panel:Update()
 end
 
 function Panel:Create()
-    local UI = FP.UI
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverReagentFrame", key = "reagents", title = L["Recipe Search"],
         width = 460, height = TOP + ROWS * ROW_H + 12,
         onShow = function()
@@ -195,14 +190,10 @@ function Panel:Create()
         onHide = function() Panel:SyncButton() end })
     self.frame = f
 
-    f.byName = UI:Button(f, L["By Name"], 110, 22, function() Panel:SetMode("recipe") end)
-    f.byName:SetPoint("TOPLEFT", 18, -40)
-    f.byReagent = UI:Button(f, L["By Reagent"], 110, 22, function() Panel:SetMode("reagent") end)
-    f.byReagent:SetPoint("LEFT", f.byName, "RIGHT", 6, 0)
-    -- They switch what the window searches: the game's tab art under the Forever skin.
-    f.byName.libTab, f.byReagent.libTab = true, true
-    UI:Reskin(f.byName)
-    UI:Reskin(f.byReagent)
+    -- The tabs switch what the window searches.
+    f.tabs = UI:Tabs(f, { { "recipe", L["By Name"] }, { "reagent", L["By Reagent"] } }, 110, 22, 6,
+        function(mode) Panel:SetMode(mode) end)
+    f.tabs.first:SetPoint("TOPLEFT", 18, -40)
     -- The box the tabs stand on under the game's art: from their bottoms, 62 below the window's top, to its foot.
     local box = UI:TabBox(f)
     UI.BoxPanel(f) -- the list and its scroll bar keep inside the box
@@ -215,7 +206,7 @@ function Panel:Create()
     search:SetPoint("TOPRIGHT", -12, -70)
     search:SetAutoFocus(false)
     search:SetTextInsets(4, 0, 0, 0)
-    UI:EUIWidget(search, "editbox")
+    UI:SkinInput(search, "editbox")
     f.search = search
     local ph = UI:AddPlaceholder(search) -- its text follows the search mode
     f.placeholder = ph
@@ -225,7 +216,7 @@ function Panel:Create()
         ph:SetShown(text == "")
         if Panel.mode == "recipe" and text ~= Panel.query then Panel:SearchName(text) end
     end)
-    local suggest = FP.UI:ItemSuggest(search, function(id)
+    local suggest = UI:ItemSuggest(search, function(id)
         if id then Panel:ShowItem(id) end
     end, { complete = true, up = true,
         filter = function(itemID) return Panel.mode == "reagent" and FP.Uses.IsReagent(itemID) end })

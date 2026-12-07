@@ -13,7 +13,10 @@ local W, PAD, TOP, BOTTOM = 380, 14, 40, 46
 
 -- Where the list starts below the window's top: under the game's art (the Forever skin) the frame's title bar is
 -- lower than the library's title strip, so the list starts higher.
-local function ListTop() return UI:UsesGameArt() and 30 or TOP end
+local function ListTop()
+    local art = UI:ArtMetrics()
+    return art and art.top or TOP
+end
 -- The room the rows leave at their right for the scroll bar: the game's bar (the Forever skin) is wider, and shows
 -- even when the list fits, so its room is kept then too; the window is wider by that much, so the rows are not.
 local function ListGutter() return UI:UsesGameArt() and 18 or UI.BAR_GUTTER end
@@ -143,9 +146,7 @@ local function Create()
     f.drops:SetPoint("BOTTOMLEFT", PAD, 12)
     UI:Tooltip(f.drops, L["Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon. The chances shown are 1.12's and may differ in Forever; a ? means none is known."], "ANCHOR_TOP")
     -- The recipes ignored in the zone, listed again so they can be turned back on (as on the Cooldowns window).
-    f.showIgnored = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    UI:EUIWidget(f.showIgnored, "check")
-    f.showIgnored:SetSize(24, 24)
+    f.showIgnored = UI:CheckBox(f)
     f.showIgnored:SetScript("OnClick", function(s)
         FP.db.zoneShowIgnored = s:GetChecked() and true or false
         FP.ZoneRecipes:Refresh()
@@ -168,7 +169,7 @@ local function Create()
     return f
 end
 
-local HINT_COLOR = { 0.5, 0.8, 1 }
+local HINT_COLOR = UI.HINT_COLOR
 
 local function SourceText(e)
     if e.kind == "T" then return L["Trained by: %s"]:format(e.npc) end
@@ -284,6 +285,82 @@ function UI:RefreshZonePin()
     PlaceWindow(frame)
 end
 
+-- How tall the list of `found` is: a head per profession, a line per source, a row per recipe.
+local function ListHeight(found)
+    local height, profession, group = 0, nil, nil
+    for _, e in ipairs(found) do
+        height = height + (e.profession ~= profession and HEAD_H or 0) + ((e.profession ~= profession or e.group ~= group) and SOURCE_H or 0) + ROW_H
+            + (Dropped(e) and CHANCE_H or 0)
+        profession, group = e.profession, e.group
+    end
+    return height
+end
+
+-- A profession's heading: its icon and name in gold.
+local function FillHead(head, e, width)
+    head.entry, head.isSource = nil, false
+    head:EnableMouse(false)
+    head.icon:SetTexture(e.icon)
+    head.icon:Show()
+    head.dist:Hide()
+    head.arrow:Hide()
+    head.skill:Hide()
+    head.chance:Hide()
+    head.name:ClearAllPoints()
+    head.name:SetPoint("LEFT", INDENT, 0)
+    head.name:SetTextColor(1, 0.82, 0)
+    head.name:SetWidth(width - INDENT)
+    head.name:SetText(e.profession)
+end
+
+-- One row for whoever offers the recipes that follow, with the one distance and arrow they share.
+local function FillSource(source, e)
+    source.entry, source.isSource = e, true
+    source.cont, source.wx, source.wy = FP.Waypoint.SpotWorldPos(e.spot)
+    source:EnableMouse(true)
+    source.icon:Hide()
+    source.skill:Hide()
+    source.chance:Hide()
+    source.dist:Show()
+    source.name:ClearAllPoints()
+    source.name:SetPoint("LEFT", SOURCE_INDENT, 0)
+    source.name:SetTextColor(0.7, 0.7, 0.7)
+    source.name:SetText(SourceText(e))
+end
+
+-- A recipe's row. What drops or is found in something says how likely that is on a second line: "Drop Chance:
+-- ~0.5%", or "Drop Chance: Unknown" where no source says.
+local function FillRecipe(row, e, width, dropped)
+    row.icon:Hide()
+    row.dist:Hide()
+    row.arrow:Hide()
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
+    row.chance:SetShown(dropped)
+    if dropped then
+        row.chance:SetText(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]))
+    end
+    if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
+    row.entry, row.isSource = e, false
+    row:EnableMouse(true)
+    -- "Requires skill 150": green once the character's skill in the profession reaches it, red until then.
+    row.skill:SetShown(e.need ~= nil)
+    if e.need then
+        local c = UI.STATUS_COLORS[e.rank >= e.need and "full" or "missing"]
+        row.skill:SetText(L["Requires skill %d"]:format(e.need))
+        row.skill:SetTextColor(c[1], c[2], c[3])
+    end
+    row.name:SetWidth(width - RECIPE_INDENT - (e.need and RECIPE_INDENT + skillW + 8 or 4))
+    -- After the name: an ignored recipe says so, in gray; one whose item the character already has says where
+    -- it is, in green; one the vendor sells only after a quest names the quest; one the vendor has a limited
+    -- supply of says that.
+    local quest = (e.kind == "V" or e.kind == "L") and FP.Waypoint.AfterQuest(e.recipe, e.spot.id)
+    local note = e.ignored and L["Ignored"] or e.held and ("|cff19ff19%s|r"):format(L[e.held])
+        or quest and ("|cffb3b3b3%s|r"):format(L["After %s"]:format(quest))
+        or e.kind == "L" and ("|cffb3b3b3%s|r"):format(L["Limited Supply"])
+    row.name:SetText(note and ("%s (%s)"):format(e.name, note) or e.name)
+end
+
 -- Shows the recipes found in the zone (Zone:Find's list); an empty list shows a line saying so.
 function UI:ShowZoneRecipes(zone, found)
     frame = frame or Create()
@@ -295,16 +372,11 @@ function UI:ShowZoneRecipes(zone, found)
     f.drops:Sync()
     f.showIgnored:SetChecked(FP.db.zoneShowIgnored)
     -- The rows reach the window's right edge unless the list is long enough to scroll: then the bar stands there.
-    local height, profession, group = 0, nil, nil
-    for _, e in ipairs(found) do
-        height = height + (e.profession ~= profession and HEAD_H or 0) + ((e.profession ~= profession or e.group ~= group) and SOURCE_H or 0) + ROW_H
-            + (Dropped(e) and CHANCE_H or 0)
-        profession, group = e.profession, e.group
-    end
     f:SetWidth(Width()) -- the skin may have changed since the window was made
-    f.list:SetWidth(Width() - 2 * PAD - ((height > MAX_LIST or UI:UsesGameArt()) and ListGutter() or 0))
+    f.list:SetWidth(Width() - 2 * PAD - ((ListHeight(found) > MAX_LIST or UI:UsesGameArt()) and ListGutter() or 0))
+    local width = f.list:GetWidth()
     local n, y = 0, 0
-    profession, group = nil, nil
+    local profession, group
     local function Place(h)
         n = n + 1
         local row = Row(f, n)
@@ -319,69 +391,14 @@ function UI:ShowZoneRecipes(zone, found)
     for _, e in ipairs(found) do
         if e.profession ~= profession then
             profession, group = e.profession, nil
-            local head = Place(HEAD_H)
-            head.entry, head.isSource = nil, false
-            head:EnableMouse(false)
-            head.icon:SetTexture(e.icon)
-            head.icon:Show()
-            head.dist:Hide()
-            head.arrow:Hide()
-            head.skill:Hide()
-            head.chance:Hide()
-            head.name:ClearAllPoints()
-            head.name:SetPoint("LEFT", INDENT, 0)
-            head.name:SetTextColor(1, 0.82, 0)
-            head.name:SetWidth(f.list:GetWidth() - INDENT)
-            head.name:SetText(profession)
+            FillHead(Place(HEAD_H), e, width)
         end
-        -- One row for whoever offers the recipes that follow, with the one distance and arrow they share.
         if e.group ~= group then
             group = e.group
-            local source = Place(SOURCE_H)
-            source.entry, source.isSource = e, true
-            source.cont, source.wx, source.wy = FP.Waypoint.SpotWorldPos(e.spot)
-            source:EnableMouse(true)
-            source.icon:Hide()
-            source.skill:Hide()
-            source.chance:Hide()
-            source.dist:Show()
-            source.name:ClearAllPoints()
-            source.name:SetPoint("LEFT", SOURCE_INDENT, 0)
-            source.name:SetTextColor(0.7, 0.7, 0.7)
-            source.name:SetText(SourceText(e))
+            FillSource(Place(SOURCE_H), e)
         end
-        -- What drops or is found in something says how likely that is on a second line: "Drop Chance: ~0.5%", or
-        -- "Drop Chance: Unknown" where no source says.
         local dropped = Dropped(e)
-        local row = Place(ROW_H + (dropped and CHANCE_H or 0))
-        row.icon:Hide()
-        row.dist:Hide()
-        row.arrow:Hide()
-        row.name:ClearAllPoints()
-        row.name:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
-        row.chance:SetShown(dropped)
-        if dropped then
-            row.chance:SetText(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]))
-        end
-        if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
-        row.entry, row.isSource = e, false
-        row:EnableMouse(true)
-        -- "Requires skill 150": green once the character's skill in the profession reaches it, red until then.
-        row.skill:SetShown(e.need ~= nil)
-        if e.need then
-            local c = UI.STATUS_COLORS[e.rank >= e.need and "full" or "missing"]
-            row.skill:SetText(L["Requires skill %d"]:format(e.need))
-            row.skill:SetTextColor(c[1], c[2], c[3])
-        end
-        row.name:SetWidth(f.list:GetWidth() - RECIPE_INDENT - (e.need and RECIPE_INDENT + skillW + 8 or 4))
-        -- After the name: an ignored recipe says so, in gray; one whose item the character already has says where
-        -- it is, in green; one the vendor sells only after a quest names the quest; one the vendor has a limited
-        -- supply of says that.
-        local quest = (e.kind == "V" or e.kind == "L") and FP.Waypoint.AfterQuest(e.recipe, e.spot.id)
-        local note = e.ignored and L["Ignored"] or e.held and ("|cff19ff19%s|r"):format(L[e.held])
-            or quest and ("|cffb3b3b3%s|r"):format(L["After %s"]:format(quest))
-            or e.kind == "L" and ("|cffb3b3b3%s|r"):format(L["Limited Supply"])
-        row.name:SetText(note and ("%s (%s)"):format(e.name, note) or e.name)
+        FillRecipe(Place(ROW_H + (dropped and CHANCE_H or 0)), e, width, dropped)
     end
     for i = n + 1, #f.rows do f.rows[i]:Hide() end
     -- A list that fits must be strictly shorter than the window's room for it, or rounding leaves a sliver to

@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local R = { list = {}, byID = {}, categories = {} }
 FP.Recipes = R
 
@@ -7,6 +8,8 @@ FP.Recipes = R
 
 local BASIC = Enum.CraftingReagentType.Basic
 local evalCache = {}
+local stockCache = {} -- [recipe ID] = { crafts, main, some } (R:Stock), dropped with evalCache
+local outputIDs = {} -- [recipe ID] = the item it makes, once known: it never changes
 local floor, min, max, huge = math.floor, math.min, math.max, math.huge
 
 -- Rebuild the recipe list for the currently open profession, or for the other character's profession being viewed.
@@ -36,7 +39,10 @@ function R:Reload()
     self:ResetEvalCache()
 end
 
-function R:ResetEvalCache() wipe(evalCache) end
+function R:ResetEvalCache()
+    wipe(evalCache)
+    wipe(stockCache)
+end
 
 -- Whose materials the recipes are counted against: the viewed character's key (Alts/AltProfessions.lua), or nil for
 -- the current character.
@@ -69,8 +75,7 @@ function R:LoadAlt(viewing)
     local categoryOf = {}
     for id, cat in ((data and data.recipeCategory) or ""):gmatch("(%d+),(%d+)") do categoryOf[tonumber(id)] = tonumber(cat) end
 
-    for id in (FP.RecipeLines[line] or ""):gmatch("%d+") do
-        id = tonumber(id)
+    for _, id in ipairs(FP.LineRecipes(line)) do
         local info = C_TradeSkillUI.GetRecipeInfo(id)
         local name = info and info.name or C_Spell.GetSpellName(id)
         if name and not FP.RecipeOtherFaction(id, otherSide) then
@@ -223,7 +228,7 @@ function R:BuildDisplay(recipes, collapsed, expandAll, showCategories, favorites
     end
     if #favorites > 0 then
         local open = expandAll or not collapsed.favorites
-        out[#out + 1] = { category = { id = "favorites", name = FP.L["Favorites"] }, depth = 0, count = #favorites, open = open }
+        out[#out + 1] = { category = { id = "favorites", name = L["Favorites"] }, depth = 0, count = #favorites, open = open }
         if open then
             for _, e in ipairs(favorites) do out[#out + 1] = { recipe = e, depth = 1 } end
         end
@@ -297,8 +302,7 @@ FP:RegisterEvent("TRAIT_NODE_CHANGED", TalentsChanged)
 
 -- Whether a profession at `rank` shows no skill up colors, chances or counts: at 300, Forever's top, with Options,
 -- General, Hide Skill Ups at 300 on. Recipe names are then white, in the list, the recipe panel and the queue.
-local MAX_SKILL = 300
-function R:SkillUpsHidden(rank) return FP.db.hideSkillUpsAtMax and (rank or 0) >= MAX_SKILL end
+function R:SkillUpsHidden(rank) return FP.db.hideSkillUpsAtMax and (rank or 0) >= FP.MAX_SKILL end
 
 -- Chance (0 to 1) that a craft at `skill` gives a skill up: certain below yellow, falling in a line to nothing at gray,
 -- plus the talent bonus between the two (`bonus`, or the shown profession's). Nil when the recipe has no thresholds in
@@ -356,9 +360,13 @@ function R:OutputInfo(recipeID)
 end
 
 function R:OutputItemID(recipeID)
+    local id = outputIDs[recipeID]
+    if id then return id end
     local output = self:OutputInfo(recipeID)
     if not output then return end
-    return output.itemID or (output.hyperlink and C_Item.GetItemInfoInstant(output.hyperlink))
+    id = output.itemID or (output.hyperlink and C_Item.GetItemInfoInstant(output.hyperlink))
+    outputIDs[recipeID] = id
+    return id
 end
 
 -- Basic reagents only: { itemID, qty }.
@@ -439,8 +447,11 @@ end
 -- enabled alts, Planner:Available): whole crafts, whether every reagent no vendor sells is there for one craft (a
 -- recipe made only of vendor reagents passes), and whether any reagent is held at all. A vendor sells a reagent when
 -- a known vendor stocks it or, with Auctionator in use, it has a vendor price there. Not kept with the evaluation:
--- the vendors known change as merchants are opened and Questie loads.
+-- the vendors known change as merchants are opened and Questie loads. Kept until the next full refresh instead: the
+-- Materials filter and the craftable sort both ask, for every recipe.
 function R:Stock(recipeID)
+    local kept = stockCache[recipeID]
+    if kept then return kept[1], kept[2], kept[3] end
     local reagents = self:GetReagents(recipeID)
     if #reagents == 0 then return 0, false, false end
     local P, crafter = FP.Planner, self:Crafter()
@@ -451,6 +462,7 @@ function R:Stock(recipeID)
         if have > 0 then some = true end
         if have < r.qty and not (FP.Waypoint:SoldByVendor(r.itemID) or FP.Prices:VendorUnit(r.itemID)) then main = false end
     end
+    stockCache[recipeID] = { crafts, main, some }
     return crafts, main, some
 end
 

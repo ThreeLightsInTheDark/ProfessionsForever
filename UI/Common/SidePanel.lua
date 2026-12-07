@@ -163,12 +163,15 @@ local function MainStandIn()
     return standIn
 end
 
--- What docked panels sit beside: the main window while it is shown, else the game's open mailbox or bank (the Transfer
--- Planner opens at either by itself), else where the main window would be. Opening or closing any of them re-docks the
+-- What docked panels sit beside: the auction house while it is open (the Shopping List opens there by itself, and
+-- beside the main window it would cover the auction house), else the main window while it is shown, else the game's
+-- open mailbox or bank (the Transfer Planner opens at either by itself), else where the main window would be. Opening or closing any of them re-docks the
 -- panels (see the events below); the main window closing closes them anyway (UI:CloseSidePanels).
 -- Bag addons' bank windows come before the game's, which they may leave shown but out of sight.
 local BANK_FRAMES = { "EUI_BankFrame", "BankFrame" } -- EllesmereUI Bags, then the game's
 local function DockHost()
+    local ah = _G.AuctionHouseFrame
+    if ah and ah:IsShown() then return ah end
     local main = UI.frame
     if main and main:IsShown() then return main end
     if MailFrame and MailFrame:IsShown() then return MailFrame end
@@ -258,7 +261,7 @@ end
 -- A new screen size or UI scale changes the room the docked panels have; the mailbox or bank opening or closing can
 -- change what they dock to (a frame later, once the game has shown or hidden its window).
 for _, e in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "MAIL_SHOW", "MAIL_CLOSED", "BANKFRAME_OPENED",
-    "BANKFRAME_CLOSED" }) do
+    "BANKFRAME_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
     FP:RegisterEvent(e, ScheduleReflow)
 end
 UI.ScheduleSidePanelReflow = ScheduleReflow
@@ -363,7 +366,7 @@ end
 
 -- A side panel's scrolling list: up to o.rows rows of o.rowH from o.top below the window's top edge, the list ending
 -- o.bottom above its bottom edge, with the thin scrollbar and mouse-wheel scrolling. Sets f.scroll and f.rows. A docked
--- panel can be shorter than its own height, so only the rows that fit are used: UI.PanelRows(f) says how many, and the
+-- panel can be shorter than its own height, so only the rows that fit are used: UI.PanelWindow says how many, and the
 -- list redraws when the height changes.
 -- o: name (of the scroll frame), top, bottom, rows, rowH, update(), build(row, i) adds a row's own widgets,
 --    rowBg (rows get a background texture to show on header rows), tooltip(row) (fills GameTooltip;
@@ -458,8 +461,15 @@ function UI.SetPanelListBottom(f, bottom)
     f.fpListFit()
 end
 
--- How many list rows fit in side panel `f` at its current height (see UI:AddPanelList). Rows past it stay hidden.
-function UI.PanelRows(f) return f.fpVisibleRows end
+-- Sets side panel `f`'s list up for `count` entries of `rowH` each, at the start of its redraw. Returns how many rows
+-- show (fewer than it has while the panel is docked shorter) and how many entries are scrolled past: row i shows
+-- entry offset + i.
+function UI.PanelWindow(f, count, rowH)
+    local shown = f.fpVisibleRows
+    FauxScrollFrame_Update(f.scroll, count, shown, rowH)
+    f.scroll.barSetRange(math.max(0, count - shown) * rowH)
+    return shown, FauxScrollFrame_GetOffset(f.scroll)
+end
 
 -- Shows a side panel (a table with a frame and Create), building its window on first use.
 function UI:ShowSidePanel(panel)
@@ -471,7 +481,7 @@ function UI:ShowSidePanel(panel)
 end
 
 -- A panel opened because a game window opened (the Transfer Planner at a mailbox or bank) closes with that window.
--- `reason` names it ("mail", "bank"). A panel that was already open is left alone and isn't tied to it; pinning it, or
+-- `reason` names it ("mail", "bank", "ah"). A panel that was already open is left alone and isn't tied to it; pinning it, or
 -- closing it, unties it.
 function UI:OpenSidePanelFor(panel, reason)
     if panel.frame and panel.frame:IsShown() then return end
@@ -492,18 +502,19 @@ end
 local function WatchGameWindow(frame, reason)
     if not frame or frame.fpWatched then return end
     frame.fpWatched = true
-    -- The Transfer Planner's Withdraw and Collect buttons follow the bank and the mailbox.
-    local changed = reason == "mail" and "sends" or "inventory"
+    -- The Transfer Planner's Withdraw and Collect buttons follow the bank and the mailbox; nothing follows the auction house.
+    local changed = reason == "mail" and "sends" or reason == "bank" and "inventory" or nil
     frame:HookScript("OnShow", function()
         UI.ScheduleSidePanelReflow()
-        FP:Changed(changed)
+        if changed then FP:Changed(changed) end
     end)
     frame:HookScript("OnHide", function()
         UI:CloseSidePanelsOpenedBy(reason)
         UI.ScheduleSidePanelReflow()
-        FP:Changed(changed)
+        if changed then FP:Changed(changed) end
     end)
 end
+UI.WatchGameWindow = WatchGameWindow
 
 FP:RegisterEvent("PLAYER_LOGIN", function()
     WatchGameWindow(_G.MailFrame, "mail")

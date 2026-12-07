@@ -74,7 +74,7 @@ end
 function UI:List(parent, opts)
     local rowH = opts.rowHeight or 20
     local list = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-    list.libList = true  -- menus opened for its rows open at the mouse (UI:OpenMenu)
+    list.libRowMenus = true  -- menus opened for its rows open at the mouse (UI:OpenMenu)
     UI:Skin(list, "panel")
     list.rows, list.data, list.source, list.columns = {}, {}, {}, opts.columns
     list.header = CreateFrame("Frame", nil, list)

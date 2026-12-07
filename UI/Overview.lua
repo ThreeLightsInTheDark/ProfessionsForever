@@ -11,9 +11,6 @@ local TOP = 64 -- space above the cards (title, hint)
 local SECONDARY_ORDER = {} -- [skill line] = its place among the secondary cards
 for i, skillLine in ipairs(FP.SECONDARY_SKILLS) do SECONDARY_ORDER[skillLine] = i end
 
--- The game's own (localized) names of Forever's four ranks, which cap at 75, 150, 225 and 300.
-local TIER_GLOBALS = { "APPRENTICE", "JOURNEYMAN", "EXPERT", "ARTISAN" }
-local MAX_SKILL = 300
 
 -- A character's name, or `text` about it, in its class color.
 local function ClassName(rec, text) return FP.Alts:Colored(rec.class, text or rec.name or "?") end
@@ -45,7 +42,7 @@ local function CardTooltip(s)
     GameTooltip:AddLine(s.profName, 1, 1, 1)
     if s.altKey then
         UI.AddSkillLine(GameTooltip, s.rank, s.maxRank)
-        GameTooltip:AddLine(L["Click: browse these recipes"], 0.5, 0.8, 1)
+        UI.AddHint(GameTooltip, L["Click: browse these recipes"])
         GameTooltip:Show()
         return
     end
@@ -53,15 +50,15 @@ local function CardTooltip(s)
     if s.learnable then
         GameTooltip:AddLine(L["Visit a trainer to learn this profession."], 0.8, 0.8, 0.8, true)
         if nav then
-            GameTooltip:AddLine(L["Click: waypoint to the nearest trainer"], 0.5, 0.8, 1)
+            UI.AddHint(GameTooltip, L["Click: waypoint to the nearest trainer"])
         else
             GameTooltip:AddLine(L["Polestar or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true)
         end
     else
         UI.AddSkillLine(GameTooltip, s.rank, s.maxRank)
-        GameTooltip:AddLine(L["Click: open this profession"], 0.5, 0.8, 1)
+        UI.AddHint(GameTooltip, L["Click: open this profession"])
         if s.prof and UI:DragSlot(s.prof) then
-            GameTooltip:AddLine(L["Drag to an action bar for direct access"], 0.5, 0.8, 1)
+            UI.AddHint(GameTooltip, L["Drag to an action bar for direct access"])
         end
         UI.AddTrainerHint(GameTooltip, s.skillLine, s.rank, s.maxRank)
     end
@@ -311,10 +308,7 @@ local function CardArt(card, skillLine)
     card.bar:SetPoint("BOTTOMLEFT", side, bottom)
     card.bar:SetPoint("BOTTOMRIGHT", -side, bottom)
     card.inset = on and -16 or -8
-    if card.libBare ~= on then
-        card.libBare = on
-        UI:Reskin(card)
-    end
+    UI:SetLook(card, on and "bare" or nil)
 end
 
 local function FillCard(card, p, accent, nav)
@@ -339,19 +333,19 @@ local function FillCard(card, p, accent, nav)
     if p.learnable then
         card.name:SetTextColor(0.6, 0.6, 0.6)
         card.tier:SetText(L["Not Learned"])
-        card.maxed:SetTextColor(0.5, 0.8, 1)
+        card.maxed:SetTextColor(unpack(UI.HINT_COLOR))
         card.maxed:SetText(nav and L["Find a Trainer"] or "")
         card.bar:Hide()
         return
     end
     card.name:SetTextColor(1, 1, 1)
     local rank, max = p.rank or 0, p.maxRank or 0
-    local tier = max % 75 == 0 and TIER_GLOBALS[max / 75]
+    local tier = max % FP.RANK_STEP == 0 and FP.RANK_GLOBALS[max / FP.RANK_STEP]
     card.tier:SetText(tier and _G[tier] or "")
     card.bar:SetMinMaxValues(0, math.max(max, 1))
     card.bar:SetValue(rank)
     local capped = max > 0 and rank >= max
-    local trainable = capped and max < MAX_SKILL -- at 300 there is no rank left to train
+    local trainable = capped and max < FP.MAX_SKILL -- at 300 there is no rank left to train
     if capped then
         card.bar:SetStatusBarColor(0.2, 0.75, 0.2)
     else
@@ -394,11 +388,7 @@ function UI:RefreshOverview()
     if not (o and o:IsShown()) then return end
     -- Under the game's art the window's tabs stand on a box around the whole page (UI:TabBox, the tab bar), so the
     -- Overview draws none of its own: one box, not a box in a box.
-    local art = UI:UsesGameArt()
-    if (o.libBare or false) ~= art then
-        o.libBare = art
-        UI:Reskin(o)
-    end
+    UI:SetLook(o, UI:UsesGameArt() and "bare" or nil)
 
     local nav = FP.Waypoint:NavAvailable()
     local primary, secondary, choices = wipe(o.primary), wipe(o.secondary), wipe(o.trainerChoices)

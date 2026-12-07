@@ -260,7 +260,7 @@ local function HookArrow()
     end)
     arrow:HookScript("OnEnter", function()
         if active and active.polestar then
-            GameTooltip:AddLine(L["Right-click: clear the ProfessionsForever waypoint"], 0.5, 0.8, 1)
+            FP.UI.AddHint(GameTooltip, L["Right-click: clear the ProfessionsForever waypoint"])
             GameTooltip:Show()
         end
     end)

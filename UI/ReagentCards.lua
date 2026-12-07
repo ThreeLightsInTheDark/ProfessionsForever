@@ -1,7 +1,7 @@
 local _, FP = ...
 local L = FP.L
-local HINT_COLOR = { 0.5, 0.8, 1 }
 local UI = FP.UI
+local HINT_COLOR = UI.HINT_COLOR
 local Skin = UI.ActiveSkin
 local CARD_H, STATUS_COLORS, ItemName = UI.CARD_H, UI.STATUS_COLORS, FP.ItemName
 
@@ -63,7 +63,7 @@ function UI:CreateCard(parent, h)
     local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
     -- A card, not a push button: under the game's art it is the inset box at any height. Left to its size, a card is
     -- taken for a red button while it has none yet, or once a short panel squeezes it to a button's height.
-    row.libBoxed = true
+    self:SetLook(row, "box")
     self:Skin(row, "button")
     row:SetHeight(h)
     row.stripe = row:CreateTexture(nil, "ARTWORK")
@@ -97,7 +97,7 @@ function UI:CreateReagentCards(d, c)
         row.vBadge = Badge(row, BADGE_VENDOR, function(r)
             GameTooltip:AddLine(L["Sold by a vendor"], 1, 0.82, 0)
             GameTooltip:AddLine(FP.Waypoint:VendorSummary(r.itemID), 1, 1, 1, true)
-            GameTooltip:AddLine(L["Click: waypoint to the nearest vendor"], 0.5, 0.8, 1)
+            UI.AddHint(GameTooltip, L["Click: waypoint to the nearest vendor"])
         end, function(r) FP.Waypoint:NearestVendor(r.itemID) end)
         row.qBadge = Badge(row, BADGE_QUEUE, function(r)
             GameTooltip:AddLine(L["Crafting Queue"], 0.4, 0.8, 1)

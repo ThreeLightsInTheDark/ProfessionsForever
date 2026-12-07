@@ -13,6 +13,10 @@ _G.ProfessionsForever = FP
 FP.ICON = "Interface\\AddOns\\ProfessionsForever\\Media\\icon" -- keep in sync with IconTexture in the .toc
 local L = FP.L
 
+-- Color codes for text that is colored inside a longer line: ready or enough (green), running out or missing (red),
+-- in the bank (cyan), and of no weight (gray). The first three are UI.STATUS_COLORS' full, missing and bank.
+FP.CODE = { good = "|cff33e633", bad = "|cffe63333", bank = "|cff33cce6", dim = "|cff999999" }
+
 function FP:Print(msg)
     print("|cff33bbffProfessionsForever|r: " .. tostring(msg))
 end
@@ -40,14 +44,45 @@ function FP.ItemName(itemID)
 end
 
 ---------------------------------------------------------------------------
+-- What the addon works out from its data (the shopping list, what each queue needs, who sends what) is asked for
+-- many times between two changes: by the footer, the quick buttons, the tracker, each reagent card. FP.dataVersion
+-- counts the changes, and FP.Cached keeps a result for as long as the count stands. It goes up with every FP:Changed
+-- (UI/Redraw.lua), every Planner:Invalidate, every game event the addon handles (bags, mail, casts: the game's own
+-- state moved), and FP:Touch, for a change that redraws nothing by itself.
+---------------------------------------------------------------------------
+FP.dataVersion = 0
+
+function FP:Touch() self.dataVersion = self.dataVersion + 1 end
+
+-- A method that takes no arguments and returns up to three results, worked out again only after the data changed.
+-- Treat what it returns as read-only: every caller gets the same tables.
+function FP.Cached(compute)
+    local at, a, b, c
+    return function(self)
+        local version = FP.dataVersion
+        -- Stamped with the count from before: a change made while working it out counts as after it.
+        if at ~= version then
+            a, b, c = compute(self)
+            at = version
+        end
+        return a, b, c
+    end
+end
+
+---------------------------------------------------------------------------
 -- Events (handlers run under xpcall so one error never breaks the others)
 ---------------------------------------------------------------------------
 local frame = CreateFrame("Frame")
 local handlers = {} -- [event] = { { fn, unit }, ... } in the order registered; `unit` on the list is what the frame asked for
+-- Events that say nothing about the data: they come often (every addon's messages) and would only empty FP.Cached.
+local NO_DATA = { CHAT_MSG_ADDON = true, MODIFIER_STATE_CHANGED = true, UPDATE_BINDINGS = true, GROUP_ROSTER_UPDATE = true }
 frame:SetScript("OnEvent", function(_, event, ...)
+    local data = not NO_DATA[event]
+    if data then FP:Touch() end
     for _, h in ipairs(handlers[event]) do
         if not h.unit or h.unit == ... then xpcall(h.fn, geterrorhandler(), FP, ...) end
     end
+    if data then FP:Touch() end -- and after: a handler may have changed what an earlier one already asked for
 end)
 
 --@debug@
@@ -77,7 +112,7 @@ end
 -- Recipe-list filter presets; used for first run and by the filter reset button.
 -- matsFilter: any | ready | main | some; knownFilter: learned | all | unlearned; skillFilter: any | can | high.
 FP.filterDefaults = { matsFilter = "any", knownFilter = "learned", skillFilter = "any", favoritesOnly = false }
--- Disenchanting Mode's Filters menu (UI/DisenchantMode.lua): other characters' gear, bank items, each quality, equipment
+-- Disenchanting Mode's Filters menu (UI/DisenchantList.lua): other characters' gear, bank items, each quality, equipment
 -- set pieces, and only items worth more disenchanted. Its reset button puts these back.
 FP.deFilterDefaults = { deShowOthers = true, deShowBank = true, deShowMail = true, deShowUncommon = true, deShowRare = true, deShowEpic = true,
     deHideSets = false, deWorthOnly = false }
@@ -85,7 +120,7 @@ FP.deFilterDefaults = { deShowOthers = true, deShowBank = true, deShowMail = tru
 local defaults = {
     scale = 1, width = 920, height = 640, locked = false,
     point = "TOPLEFT", relPoint = "TOPLEFT", x = 16, y = -104, -- where Blizzard's left-side windows open
-    skin = "dark", font = "Fonts\\FRIZQT__.TTF", fontSize = 12, opacity = 0.96,
+    skin = "forever", font = "Fonts\\FRIZQT__.TTF", fontSize = 12, opacity = 0.96,
     recipeDensity = "normal",
     sidePanels = {}, -- ["queue" | "transfer" | "shop" | "cooldowns"] = { point, relPoint, x, y } for panels pinned to a screen position
     altMode = "include", -- other characters' materials: never | show | include (in planning)
@@ -99,6 +134,7 @@ local defaults = {
     collapsedCategories = {}, -- [categoryID] = true for recipe-list categories the user collapsed
     trackShopping = false, -- show the shopping list tracker on screen
     replaceDefault = true, shoppingScope = "account", -- one shopping list shared by all your characters (or "char")
+    ahShopping = "always", -- open the shopping list beside the auction house: "always" (anything on it), "buy" (something to buy) or "never"
     confirmVendorBuy = true, -- the Buy List button on a vendor asks first
     queueStopRefused = false, -- the client build on which stopping a batch part way was refused (Core/QueueRunner.lua): not tried again on it
     guideGoal = "cheapest", -- the Skill Up Route's goal: "cheapest" (the least spent at your prices), "profit" (the most left after selling what you make) or "crafts" (the fewest crafts)
@@ -144,7 +180,7 @@ local defaults = {
     zoneHeld = true, -- and recipes whose item the character already holds
     showIgnoredCooldowns = false, -- list the cooldowns turned off in the Cooldowns window
     hideSkillUpsAtMax = false, -- a profession at 300 shows no skill up colors, chances or counts
-    animatedSkillBars = false, -- the skill bar at the top of the window and on the Overview's cards has the game's animated profession fill
+    animatedSkillBars = true, -- the skill bar at the top of the window and on the Overview's cards has the game's animated profession fill
     showSkillChance = true, -- the skill up chance beside each learned recipe in the list
     foreverIcon = true, -- the infinity on a recipe new or changed in Forever, in the list and the detail panel
     fishEquipPole = true, -- One-Click Fishing equips the best fishing pole in the bags first (Core/Fishing.lua)
@@ -258,6 +294,8 @@ function FP:LoadSettings()
     FP.freshInstall = ProfessionsForeverDB == nil -- no saved settings yet: What's New stays quiet (UI/WhatsNew.lua)
     ProfessionsForeverDB = ProfessionsForeverDB or {}
     ProfessionsForeverCharDB = ProfessionsForeverCharDB or {}
+    -- Animated Skill Bars came in 0.11.0, on for new installs only: an install from before keeps its plain bars.
+    if not FP.freshInstall and ProfessionsForeverDB.animatedSkillBars == nil then ProfessionsForeverDB.animatedSkillBars = false end
     Merge(ProfessionsForeverDB, FP.filterDefaults)
     Merge(ProfessionsForeverDB, FP.deFilterDefaults)
     Merge(ProfessionsForeverDB, defaults)
@@ -275,6 +313,7 @@ function FP:ResetOptions()
     for k in pairs(FP.filterDefaults) do db[k] = nil end
     for k in pairs(FP.deFilterDefaults) do db[k] = nil end
     for _, k in ipairs(NO_DEFAULT) do db[k] = nil end
+    self:Touch()
     Merge(db, FP.filterDefaults)
     Merge(db, FP.deFilterDefaults)
     Merge(db, defaults)

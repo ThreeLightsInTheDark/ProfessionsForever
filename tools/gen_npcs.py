@@ -537,6 +537,7 @@ def generate(tables, sql, tdb):
     stats["forever-db sources"] = forever_db.count
     net = recipe_sources.ForeverDBNet()
     stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
+    stats["ptr"] = sorted(f"{npc} {text}" for npc, text in forever_db.ptr().items())
     stats["ForeverDB.net sources"] = net.count
     # A vendor classic-db doesn't have selling a recipe or a reagent is placed from forever-db, else where
     # ForeverDB.net's players saw it.
@@ -781,6 +782,7 @@ def main():
     undiscounted = stats.pop("undiscounted")
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
+    ptr = stats.pop("ptr")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
     print(f"{len(corrections)} corrections from players' recordings ({RECORDED.name}):")
     for line in corrections:
@@ -792,6 +794,7 @@ def main():
     for line in supply:
         print("  " + line)
     print(f"ForeverDB.net {net_version}: {net_unlimited} vendor supplies 1.12 has as limited are not limited in Forever")
+    print(f"{len(ptr)} test realm NPCs left out:" + "".join(f"\n  {line}" for line in ptr))
     print(f"{len(net_added)} sources new from ForeverDB.net {net_version}:")
     for line in net_added:
         print("  " + line)

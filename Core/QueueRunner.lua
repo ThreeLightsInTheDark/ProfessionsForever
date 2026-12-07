@@ -70,11 +70,7 @@ end
 -- route's step ends at. Such an entry is done when the skill is reached, however many crafts are left, and not
 -- before: lucky skill ups waste no materials, and unlucky ones don't end the step early.
 ---------------------------------------------------------------------------
-local function Profession(skillLine)
-    for _, p in ipairs(FP:GetProfessions()) do
-        if p.skillLine == skillLine then return p end
-    end
-end
+local function Profession(skillLine) return FP:Profession(skillLine) end
 
 -- Stopping a batch part way. The client has a call that ends the repeats of the batch under way,
 -- C_TradeSkillUI.StopRecipeRepeat: the craft being cast still finishes. It is not in the client's documented API
@@ -152,6 +148,7 @@ function Queue:DropReached()
             dropped = true
         end
     end
+    if dropped then FP:Touch() end
     return dropped
 end
 

@@ -13,8 +13,7 @@ local CRAFT_TITLES = {
 
 -- Forever has four ranks, Apprentice to Artisan; each raises a profession's skill cap by 75, up to 300. A rank is
 -- named here by the cap it gives: 75, 150, 225 or 300.
-local RANK_STEP, MAX_CAP = 75, 300
-local RANK_GLOBALS = { "APPRENTICE", "JOURNEYMAN", "EXPERT", "ARTISAN" } -- the game's own (localized) rank names
+local RANK_STEP, MAX_CAP, RANK_GLOBALS = FP.RANK_STEP, FP.MAX_SKILL, FP.RANK_GLOBALS
 
 local function Teaches(sub, profession)
     if not sub then return false end
@@ -249,8 +248,8 @@ local recipeLine
 local function RecipeLine(recipeID)
     if not recipeLine then
         recipeLine = {}
-        for line, ids in pairs(FP.RecipeLines) do
-            for v in ids:gmatch("%d+") do recipeLine[tonumber(v)] = line end
+        for line in pairs(FP.RecipeLines) do
+            for _, id in ipairs(FP.LineRecipes(line)) do recipeLine[id] = line end
         end
     end
     return recipeLine[recipeID]

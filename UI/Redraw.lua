@@ -56,6 +56,7 @@ local function Flush()
 end
 
 function FP:Changed(what)
+    self:Touch()
     for _, part in ipairs(SHOWN_IN[what]) do dirty[part] = true end
     if not scheduled then
         scheduled = true

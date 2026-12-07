@@ -262,13 +262,28 @@ class ForeverDB:
         raw = self.raw[table].get(str(key))
         return lua_value(raw) if raw else None
 
+    def ptr(self):
+        """{npc id: "name <title>"} of the test realm's NPCs (Happy Camper, "PTR Camping Vendor"), by their title here.
+        Its players' uploads reach ForeverDB.net too, marked seen in Forever, but nobody on the live realm can find
+        them, so neither source credits them with anything."""
+        if not hasattr(self, "_ptr"):
+            self._ptr = {}
+            for key, raw in self.raw["npc"].items():
+                value = lua_value(raw) if key.isdigit() else None
+                if value and len(value) > 1 and isinstance(value[1], str) and re.search(r"\bPTR\b", value[1]):
+                    self._ptr[int(key)] = f"{value[0]} <{value[1]}>"
+        return self._ptr
+
     def add(self, item_spell, sources):
+        ptr = self.ptr()
         for table, kind in FOREVER_DB_TABLES.items():
             for item, spell in item_spell.items() if kind else ():
                 ids = self.get(table, item) or []
                 # A drop table lists each source with its chance in ten-thousandths.
                 pairs = zip(ids[::2], ids[1::2]) if kind in "DO" else ((i, 0) for i in ids)
                 for source_id, chance in pairs:
+                    if kind in "VLD" and source_id in ptr:
+                        continue
                     sources.add(spell, kind, source_id, "f", chance)
                     self.count += 1
 
@@ -349,7 +364,7 @@ class ForeverDBNet:
         for item, spell in sorted(item_spell.items()):
             row = self.sold.get(item, ())
             for npc, limited in zip(row[::4], row[3::4]):
-                if self.npcs.get(npc, [0] * 7)[6] == 1 and npc not in SOD_SUPPLY_OFFICERS:
+                if self.npcs.get(npc, [0] * 7)[6] == 1 and npc not in SOD_SUPPLY_OFFICERS and npc not in forever_db.ptr():
                     new = npc not in sources.by_spell.get(spell, {}).get("V", {})
                     sources.add(spell, "L" if limited else "V", npc, "n")
                     if not limited and (spell, npc) in sources.limited:

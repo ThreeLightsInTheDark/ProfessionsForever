@@ -36,6 +36,9 @@ end
 -- Merchants you open are recorded with their stock; shipped data adds the rest.
 ---------------------------------------------------------------------------
 local itemVendors, recipeVendors = {}, nil -- caches, cleared when a merchant is recorded
+-- [recipe ID] = W.KnownRecipeVendors' list, and [recipe ID][npc id] = W.LimitedSupply's answer: the Skill Up Route and
+-- Recipe Scout ask for every recipe of a profession. Cleared with the two above.
+local knownVendors, limitedSupply = {}, {}
 
 -- The Darkmoon Faire's merchants stand wherever the faire is, Mulgore or Elwynn Forest in turn, so the one position
 -- an entry holds is right half the time. Both sites are offered instead, to either faction. The game's calendar lists
@@ -50,10 +53,6 @@ local DARKMOON_SITES = {
 -- the Feast of Winter Veil (141, as Forever's calendar lists it) with the Gingerbread Cookie and Egg Nog recipes.
 local HOLIDAY_NPCS = { [13420] = 141, [13429] = 141, [13432] = 141, [13433] = 141, [13435] = 141 }
 
--- [quest id] = the calendar holiday the quest is only given in. Fariel Starsong's firework recipe quests in Moonglade
--- come with the Lunar Festival (327 in Forever's Holidays table).
-local HOLIDAY_QUESTS = { [8876] = 327, [8877] = 327, [8878] = 327, [8879] = 327, [8880] = 327, [8881] = 327, [8882] = 327 }
-
 -- Vendors a source lists for the recipe that were reviewed as not selling it in Forever (FP.RecipeNotSold, from
 -- tools/not_sold.tsv). The built-in sources no longer name them; this keeps Questie's vendors from naming them too.
 -- Never listed, unless your own visit records the recipe in their stock.
@@ -62,37 +61,9 @@ local function NotSold(recipeID, npcId)
     return list ~= nil and list:find("," .. npcId .. ",", 1, true) ~= nil
 end
 
--- The holidays a source's label names (locale keys), by calendar event ID.
-local HOLIDAY_NAMES = { [141] = "Feast of Winter Veil", [327] = "Lunar Festival" }
-
-function W.HolidayName(event)
-    return HOLIDAY_NAMES[event] and L[HOLIDAY_NAMES[event]]
-end
-
 local function Serves(id, v)
     return DARKMOON_NPCS[id] or W.Usable(v, "vendors", id)
 end
-
--- A calendar time as minutes, to compare two of them.
-local function Minutes(t)
-    return (((t.year * 12 + t.month) * 31 + t.monthDay) * 24 + t.hour) * 60 + t.minute
-end
-
--- Whether the calendar's holiday (by its event ID) is running right now; false until the calendar's data arrives
--- after login. The calendar counts months from the one its window shows, which the player may have paged away from
--- today's.
-function W.HolidayOn(event)
-    local now, shown = C_DateAndTime.GetCurrentCalendarTime(), C_Calendar.GetMonthInfo(0)
-    local offset = (now.year - shown.year) * 12 + now.month - shown.month
-    for i = 1, C_Calendar.GetNumDayEvents(offset, now.monthDay) do
-        local e = C_Calendar.GetDayEvent(offset, now.monthDay, i)
-        if e.eventID == event and Minutes(e.startTime) <= Minutes(now) and Minutes(now) < Minutes(e.endTime) then
-            return true
-        end
-    end
-    return false
-end
-FP:RegisterEvent("PLAYER_LOGIN", function() C_Calendar.OpenCalendar() end) -- asks the server for the calendar's data
 
 -- Adds the vendor's spot to list: one, or one per faire site. `holiday` on a spot is the calendar holiday the vendor
 -- is only there for: the faire at that site, or a seasonal vendor's.
@@ -109,8 +80,9 @@ local function AddSpots(list, id, v)
 end
 
 -- Known vendors of your faction selling the recipe, by its ID: the ones recorded with its recipe item in their stock
--- (yours and other players' shipped ones), and the built-in sources.
+-- (yours and other players' shipped ones), and the built-in sources. Treat the list as read-only: it is kept.
 function W.KnownRecipeVendors(recipeID)
+    if knownVendors[recipeID] then return knownVendors[recipeID] end
     if not recipeVendors then
         recipeVendors = {}
         for id, v in W.Known("vendors") do
@@ -145,6 +117,7 @@ function W.KnownRecipeVendors(recipeID)
         end
     end
     for _, spot in ipairs(doubtful) do out[#out + 1] = spot end
+    knownVendors[recipeID] = out
     return out
 end
 
@@ -187,7 +160,7 @@ W.RecipeItemsOf = RecipeItemsOf
 
 -- Whether the vendor's supply of the recipe is limited: as seen at the vendor (your recording or a shipped one), else
 -- as 1.12's data has it.
-function W.LimitedSupply(recipeID, npcId)
+local function IsLimited(recipeID, npcId)
     local entry = W.KnownEntry("vendors", npcId)
     local seenLimited, seenNoLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
     local seen
@@ -197,6 +170,13 @@ function W.LimitedSupply(recipeID, npcId)
     end
     if seen then return false end
     return ("," .. (W.SourceIds(recipeID, "L") or "") .. ","):find("," .. npcId .. ",", 1, true) ~= nil
+end
+
+function W.LimitedSupply(recipeID, npcId)
+    local byNpc = limitedSupply[recipeID]
+    if not byNpc then byNpc = {} limitedSupply[recipeID] = byNpc end
+    if byNpc[npcId] == nil then byNpc[npcId] = IsLimited(recipeID, npcId) end
+    return byNpc[npcId]
 end
 
 -- Whether a vendor the built-in data or Questie lists for the recipe may no longer sell it: it was recorded in
@@ -306,6 +286,8 @@ local function RememberVendor()
     end
     entry.items = "," .. table.concat(ids, ",") .. ","
     wipe(itemVendors)
+    wipe(knownVendors)
+    wipe(limitedSupply)
     recipeVendors = nil
 end
 FP:RegisterEvent("MERCHANT_SHOW", RememberVendor)
@@ -384,108 +366,6 @@ end
 -- Waypoint to one given source of a recipe: a vendor spot or a trainer entry.
 function W:ForSpot(spot, who, recipeName)
     if self:CheckNav() then SetWaypoint(spot, who, recipeName) end
-end
-
--- The quests that reward the recipe and that your faction can take, with a giver placed in the built-in data
--- (FP.RecipeQuests entries, each with its quest id, and the calendar holiday it is only given in):
--- { id, quest, level, npc, zone, uiMap, x, y, holiday }.
-function W:QuestsFor(recipeID)
-    local out = {}
-    for v in (W.SourceIds(recipeID, "Q") or ""):gmatch("%d+") do
-        local id = tonumber(v)
-        local q = FP.RecipeQuests[id] -- none for a quest an item starts: it has no place
-        if q and W.Usable(q) then
-            q.id, q.holiday = id, HOLIDAY_QUESTS[id]
-            out[#out + 1] = q
-        end
-    end
-    return out
-end
-
--- How likely the creature ("D") or object ("O") is to give the recipe's item, in ten-thousandths (FP.DropChances);
--- nil where no source says.
-local chances = {} -- [recipe] = { D = { [id] = chance }, O = { ... } }
-function W.DropChance(recipeID, kind, id)
-    local of = chances[recipeID]
-    if not of then
-        of = { D = {}, O = {} }
-        chances[recipeID] = of
-        for k, list in (FP.DropChances[recipeID] or ""):gmatch("(%u)([%d:,]+)") do
-            for source, chance in list:gmatch("(%d+):(%d+)") do of[k][tonumber(source)] = tonumber(chance) end
-        end
-    end
-    return of[kind][id]
-end
-
--- A drop chance as shown: "~0.5%", or "?" where it is not known. The figures are 1.12's, so they are marked as
--- about right: two decimals under 1%, one under 10%, none from there, without trailing zeros.
-function W.ChanceText(chance)
-    if not chance then return "?" end
-    local percent = chance / 100
-    local text = (percent < 1 and "%.2f" or percent < 10 and "%.1f" or "%.0f"):format(percent)
-    if text:find(".", 1, true) then text = text:gsub("0+$", ""):gsub("%.$", "") end
-    return L["~%s%%"]:format(text)
-end
-
--- Where the recipe's item drops, from the built-in data (FP.DropCreatures, FP.DropObjects): a spot per zone for each
--- creature that drops it (kind "D") and each object that holds it ("O"): { id, kind, name, uiMap, x, y, area, chance }
--- (chance: W.DropChance's, nil where it is not known).
--- A creature on your side is left out: it can't be killed for it (a Dun Garok Priest, for the Alliance). The list's
--- `unplaced` are the ones with no spot on a zone map: { kind, name, chance }, and for each dungeon one stands in (FP.Dungeons)
--- dungeon (its instance map ID), area (its name) and uiMap, x, y (its entrance; none for a battleground).
-local drops = {} -- [recipe] = spots
-function W:DropsFor(recipeID)
-    if drops[recipeID] then return drops[recipeID] end
-    local out, mine = { unplaced = {} }, UnitFactionGroup("player") == "Alliance" and "A" or "H"
-    for _, kind in ipairs({ "D", "O" }) do
-        local data = kind == "D" and FP.DropCreatures or FP.DropObjects
-        for v in (W.SourceIds(recipeID, kind) or ""):gmatch("%d+") do
-            local id = tonumber(v)
-            local name, side, spots = strsplit("^", data[id])
-            local chance = W.DropChance(recipeID, kind, id)
-            if not side:find(mine) then
-                for map in spots:gmatch("d(%d+)") do
-                    map = tonumber(map)
-                    local d = FP.Dungeons[map]
-                    out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, dungeon = map, area = d.name,
-                        uiMap = d.uiMap, x = d.x, y = d.y, chance = chance }
-                end
-                if spots == "" then out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, chance = chance } end
-                for uiMap, x, y in spots:gmatch("(%d+):(%d+):(%d+)") do
-                    uiMap = tonumber(uiMap)
-                    out[#out + 1] = { id = id, kind = kind, name = name, uiMap = uiMap, x = x / 1000, y = y / 1000,
-                        area = C_Map.GetMapInfo(uiMap).name, chance = chance }
-                end
-            end
-        end
-    end
-    drops[recipeID] = out
-    return out
-end
-
--- "Dropped by: Name ~0.5% (Zone), Name ? (Zone)" and "Found in: ..." for the recipe, each with its chance
--- (W.ChanceText), nearest first and then the ones in dungeons, three each at most; nil for the one it has none of.
-function W:DropSummary(recipeID)
-    local parts, all = { D = {}, O = {} }, self:DropsFor(recipeID)
-    local function Add(s)
-        local list = parts[s.kind]
-        if #list < 3 then list[#list + 1] = Label(("%s %s"):format(s.name, W.ChanceText(s.chance)), s.area) end
-    end
-    for _, s in ipairs(W.SortNearest({ unpack(all) })) do Add(s) end
-    for _, s in ipairs(all.unplaced) do Add(s) end
-    return parts.D[1] and L["Dropped by: %s"]:format(table.concat(parts.D, ", ")) or nil,
-        parts.O[1] and L["Found in: %s"]:format(table.concat(parts.O, ", ")) or nil
-end
-
--- Where a waypoint can lead for the recipe's drops: the creatures and objects on a zone map, and the entrance of
--- each dungeon one of them stands in.
-function W:DropTargets(recipeID)
-    local all = self:DropsFor(recipeID)
-    local out = { unpack(all) }
-    for _, s in ipairs(all.unplaced) do
-        if s.uiMap then out[#out + 1] = s end
-    end
-    return out
 end
 
 -- The nearest known vendor of the recipe (a doubtful one only when no other is known), else the nearest giver of a

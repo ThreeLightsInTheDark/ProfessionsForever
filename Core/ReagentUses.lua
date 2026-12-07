@@ -71,11 +71,10 @@ end
 -- Result rows { id, name, icon, skillLine, prof, learned, mine } for base entries: learned first, then those of your
 -- professions, then by profession and name.
 local function Results(bases)
-    local owned, out = {}, {}
-    for _, p in ipairs(FP:GetProfessions()) do owned[p.skillLine] = true end
+    local out = {}
     for i, b in ipairs(bases) do
         out[i] = { id = b.id, name = b.name, icon = b.icon, skillLine = b.skillLine, prof = b.prof,
-            learned = Learned(b.id), mine = owned[b.skillLine] == true }
+            learned = Learned(b.id), mine = FP:Profession(b.skillLine) ~= nil }
     end
     table.sort(out, Order)
     return out

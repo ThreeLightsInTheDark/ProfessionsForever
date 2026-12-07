@@ -40,7 +40,7 @@ O.Integration = ByKey
 
 -- "Installed" in green or "Not installed" in gray.
 local function StatusText(loaded)
-    return loaded and ("|cff33e633" .. L["Installed"] .. "|r") or ("|cff808080" .. L["Not installed"] .. "|r")
+    return loaded and (FP.CODE.good .. L["Installed"] .. "|r") or ("|cff808080" .. L["Not installed"] .. "|r")
 end
 O.StatusText = StatusText
 

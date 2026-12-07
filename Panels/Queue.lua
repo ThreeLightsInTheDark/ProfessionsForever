@@ -1,20 +1,21 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 local Queue = FP.Queue -- created in Core/Queue.lua
 
 -- The crafting queue window.
 local ROWS, ROW_H = 11, 28
 Queue.ROWS, Queue.ROW_H = ROWS, ROW_H
 local STOP_MACRO = "/stopcasting"
-local MISSING, BANK, MAIL = FP.UI.STATUS_COLORS.missing, FP.UI.STATUS_COLORS.bank, FP.UI.MAIL_COLOR
-local COVERED = FP.UI.STATUS_COLORS.partial -- missing, but another character's queue is making all of it
-local ALTS = FP.UI.ALT_COLOR -- materials another character sends
+local MISSING, BANK, MAIL = UI.STATUS_COLORS.missing, UI.STATUS_COLORS.bank, UI.MAIL_COLOR
+local COVERED = UI.STATUS_COLORS.partial -- missing, but another character's queue is making all of it
+local ALTS = UI.ALT_COLOR -- materials another character sends
 -- A row's marks: a "!" for each place its materials have to come from, in this order, then a space.
 local WARN, BANK_MARK = RGBToColorCode(unpack(MISSING)) .. "!|r", RGBToColorCode(unpack(BANK)) .. "!|r"
 local COVERED_MARK = RGBToColorCode(unpack(COVERED)) .. "!|r"
 local MAIL_MARK = RGBToColorCode(unpack(MAIL)) .. "!|r"
 local ALT_MARK = RGBToColorCode(unpack(ALTS)) .. "!|r"
-local DIFF_COLORS, DIFF_LABELS, WHITE_RGB = FP.UI.DIFF_COLORS, FP.UI.DIFF_LABELS, FP.UI.WHITE_RGB
+local DIFF_COLORS, DIFF_LABELS, WHITE_RGB = UI.DIFF_COLORS, UI.DIFF_LABELS, UI.WHITE_RGB
 local TURNS = { [1] = "Turns Yellow at %d", [2] = "Turns Green at %d", [3] = "Turns Gray at %d" }
 
 -- An expected skill, or gain, as shown: whole skill points, rounded.
@@ -47,7 +48,6 @@ local function CharacterName(key) return FP.Alts:CharacterName(key) end
 -- The picker in a window's title bar: the current character first, then the others with saved professions or a queue.
 -- Wide enough for a first name, surname and " (you)", so the label isn't cut off (a cut-off label gets a tooltip).
 function Queue:AddViewPicker(f)
-    local UI = FP.UI
     f.pick = UI:Dropdown(f, 220, 20, function() return CharacterName(self:ViewKey() or FP.Alts:GetCharacterKey()) end, function()
         local me, keys, items = FP.Alts:GetCharacterKey(), {}, {}
         for key, rec in pairs(FP.db.characters) do
@@ -111,10 +111,10 @@ end
 function Queue:Open()
     local f = self.frame
     -- The craft buttons are secure: their attributes can't be set, nor the window shown, during combat.
-    if (not f and InCombatLockdown()) or (f and not f:IsShown() and FP.UI.CombatBlocked(f)) then
+    if (not f and InCombatLockdown()) or (f and not f:IsShown() and UI.CombatBlocked(f)) then
         return FP:Print(L["Cannot do that in combat."])
     end
-    FP.UI:ShowSidePanel(self)
+    UI:ShowSidePanel(self)
 end
 
 -- After queueing: when alts hold materials the queue needs (and they count toward planning), opens the transfer planner.
@@ -171,10 +171,7 @@ function Queue:Update()
     end
     f.skill:SetText(table.concat(reach, ", "))
     f.skillTotals = totals
-    local shown = FP.UI.PanelRows(f) -- fewer than ROWS while the panel is docked shorter
-    FauxScrollFrame_Update(f.scroll, #data, shown, ROW_H)
-    f.scroll.barSetRange(math.max(0, #data - shown) * ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
+    local shown, offset = UI.PanelWindow(f, #data, ROW_H)
     f.empty:SetShown(#data == 0)
     for i, row in ipairs(f.rows) do
         local q = i <= shown and data[offset + i] or nil
@@ -241,153 +238,143 @@ local function SettleAllTyped()
     for _, row in ipairs(Queue.frame.rows) do SettleTyped(row) end
 end
 
-function Queue:Create()
-    local UI = FP.UI
-    local f = UI:CreateSidePanel({ name = "ProfessionsForeverQueueFrame", key = "queue", title = L["Crafting Queue"],
-        width = 460, height = 460, onShow = function()
-            Queue:ResetViewUnless(FP.Transfer.frame)
-            Queue:Update()
-        end })
-    self.frame = f
-    UI.CloseInCombat(f)
-    self:AddViewPicker(f)
+-- A click on a row opens its recipe; a chat-link click links it.
+local function RowClick(row)
+    local view = Queue:ViewKey()
+    local q = row.index and Queue:Data(view)[row.index]
+    if not q or UI.LinkToChat(C_TradeSkillUI.GetRecipeLink(q.id)) then return end
+    -- Another character's recipe can't be opened here, and switching profession would break a running queue.
+    if view or Queue.run or not q.skillLine then return end
+    UI:OpenRecipe(q.id, q.skillLine)
+end
 
-    UI:AddPanelList(f, { name = "ProfessionsForeverQueueScroll", top = 40, bottom = 100, rows = ROWS, rowH = ROW_H,
-        update = function() Queue:Update() end,
-        onClick = function(row)
-            local view = Queue:ViewKey()
-            local q = row.index and Queue:Data(view)[row.index]
-            if not q or UI.LinkToChat(C_TradeSkillUI.GetRecipeLink(q.id)) then return end
-            -- Another character's recipe can't be opened here, and switching profession would break a running queue.
-            if view or Queue.run or not q.skillLine then return end
-            UI:OpenRecipe(q.id, q.skillLine)
-        end,
-        tooltip = function(row)
-            if not (row.missing or row.fromBank or row.fromMail or row.fromAlts or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
-            local plan = row.plan
-            if plan then
-                local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB
-                if DIFF_LABELS[plan.difficulty] then GameTooltip:AddLine(L[DIFF_LABELS[plan.difficulty]], c[1], c[2], c[3]) end
-                local from = Whole(plan.skill)
-                GameTooltip:AddLine(L["Expected Skill Ups: %s (%d to %d)"]:format(math.floor(plan.gain * 10 + 0.5) / 10, from,
-                    Whole(plan.skill + plan.gain)), 1, 1, 1)
-                local nextDiff, at = FP.Recipes:NextDifficulty(row.recipeID, plan.skill)
-                if nextDiff then
-                    local n = DIFF_COLORS[nextDiff]
-                    GameTooltip:AddLine(L[TURNS[nextDiff]]:format(at), n[1], n[2], n[3])
-                end
+-- A row's tooltip: its skill up plan, why it is marked, and what it still lacks from where.
+local function RowTooltip(row)
+    if not (row.missing or row.fromBank or row.fromMail or row.fromAlts or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
+    local plan = row.plan
+    if plan then
+        local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB
+        if DIFF_LABELS[plan.difficulty] then GameTooltip:AddLine(L[DIFF_LABELS[plan.difficulty]], c[1], c[2], c[3]) end
+        local from = Whole(plan.skill)
+        GameTooltip:AddLine(L["Expected Skill Ups: %s (%d to %d)"]:format(math.floor(plan.gain * 10 + 0.5) / 10, from,
+            Whole(plan.skill + plan.gain)), 1, 1, 1)
+        local nextDiff, at = FP.Recipes:NextDifficulty(row.recipeID, plan.skill)
+        if nextDiff then
+            local n = DIFF_COLORS[nextDiff]
+            GameTooltip:AddLine(L[TURNS[nextDiff]]:format(at), n[1], n[2], n[3])
+        end
+    end
+    if row.untilSkill then
+        UI.AddHint(GameTooltip, L["From the Skill Up Route: crafted until skill %d, however many crafts that takes."]:format(row.untilSkill), true)
+    end
+    if row.enchant then
+        GameTooltip:AddLine(L["Enchant"], 1, 1, 1)
+        GameTooltip:AddLine(L["The queue plans and shops for this enchant's materials. Apply it with the Enchant button: each one applied comes off the queue."], 0.8, 0.8, 0.8, true)
+    end
+    if row.unlearned then
+        GameTooltip:AddLine(L["Not Learned"], MISSING[1], MISSING[2], MISSING[3])
+        GameTooltip:AddLine(L["The queue skips this recipe until it is learned. Its materials are still planned and put on the shopping list."], 0.8, 0.8, 0.8, true)
+    end
+    if row.noTools then
+        GameTooltip:AddLine(L["Missing requirements:"], 1, 1, 1)
+        for _, name in ipairs(row.noTools) do
+            GameTooltip:AddLine(name, MISSING[1], MISSING[2], MISSING[3])
+        end
+    end
+    if row.missing then
+        GameTooltip:AddLine(L["Missing materials:"], 1, 1, 1)
+        for _, m in ipairs(row.missing) do
+            local by = row.madeBy[m.itemID]
+            local c = by and by.qty >= m.qty and COVERED or MISSING
+            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, c[1], c[2], c[3])
+        end
+        for _, m in ipairs(row.missing) do
+            local by = row.madeBy[m.itemID]
+            if by then
+                GameTooltip:AddLine(L["%s: being made by %s"]:format(FP.ItemName(m.itemID), by.text), COVERED[1], COVERED[2], COVERED[3], true)
             end
-            if row.untilSkill then
-                GameTooltip:AddLine(L["From the Skill Up Route: crafted until skill %d, however many crafts that takes."]:format(row.untilSkill), 0.5, 0.8, 1, true)
-            end
-            if row.enchant then
-                GameTooltip:AddLine(L["Enchant"], 1, 1, 1)
-                GameTooltip:AddLine(L["The queue plans and shops for this enchant's materials. Apply it with the Enchant button: each one applied comes off the queue."], 0.8, 0.8, 0.8, true)
-            end
-            if row.unlearned then
-                GameTooltip:AddLine(L["Not Learned"], MISSING[1], MISSING[2], MISSING[3])
-                GameTooltip:AddLine(L["The queue skips this recipe until it is learned. Its materials are still planned and put on the shopping list."], 0.8, 0.8, 0.8, true)
-            end
-            if row.noTools then
-                GameTooltip:AddLine(L["Missing requirements:"], 1, 1, 1)
-                for _, name in ipairs(row.noTools) do
-                    GameTooltip:AddLine(name, MISSING[1], MISSING[2], MISSING[3])
-                end
-            end
-            if row.missing then
-                GameTooltip:AddLine(L["Missing materials:"], 1, 1, 1)
-                for _, m in ipairs(row.missing) do
-                    local by = row.madeBy[m.itemID]
-                    local c = by and by.qty >= m.qty and COVERED or MISSING
-                    GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, c[1], c[2], c[3])
-                end
-                for _, m in ipairs(row.missing) do
-                    local by = row.madeBy[m.itemID]
-                    if by then
-                        GameTooltip:AddLine(L["%s: being made by %s"]:format(FP.ItemName(m.itemID), by.text), COVERED[1], COVERED[2], COVERED[3], true)
-                    end
-                end
-            end
-            if row.fromBank then
-                GameTooltip:AddLine(L["Needs from the bank:"], 1, 1, 1)
-                for _, m in ipairs(row.fromBank) do
-                    GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, BANK[1], BANK[2], BANK[3])
-                end
-            end
-            if row.fromMail then
-                GameTooltip:AddLine(L["Waiting in your mailbox:"], 1, 1, 1)
-                for _, m in ipairs(row.fromMail) do
-                    GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, MAIL[1], MAIL[2], MAIL[3])
-                end
-            end
-            if row.fromAlts then
-                GameTooltip:AddLine(L["From your other characters (see the Transfer Planner):"], 1, 1, 1)
-                for _, m in ipairs(row.fromAlts) do
-                    GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, ALTS[1], ALTS[2], ALTS[3])
-                end
-            end
-        end,
-        build = function(row)
-            Queue:AttachDrag(row)
-            row.icon = row:CreateTexture(nil, "ARTWORK")
-            row.icon:SetSize(ROW_H - 6, ROW_H - 6)
-            row.icon:SetPoint("LEFT", 18, 0)
-            local rm = UI:Button(row, "x", 18, 18, function()
-                SettleAllTyped()
-                if row.index then Queue:Remove(row.index, Queue:ViewKey()) end
-            end)
-            rm:SetPoint("RIGHT", -2, 0)
-            row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
-            row.qty:SetSize(36, 20)
-            row.qty:SetPoint("RIGHT", rm, "LEFT", -32, 0)
-            UI:EUIWidget(row.qty, "numbox")
-            row.qty:SetAutoFocus(false)
-            row.qty:SetNumeric(true)
-            row.qty:SetMaxLetters(3)
-            -- A typed count shows at once, but its prerequisites follow only when the box is left: on the way from
-            -- 7 to 12 the box reads 1, which is not a count to plan for.
-            row.qty:SetScript("OnTextChanged", function(s, user)
-                local q = user and row.index and Queue:Data(Queue:ViewKey())[row.index]
-                if q then
-                    if row.typed ~= q then row.typed, row.typedFrom, row.typedKey = q, q.qty, Queue:ViewKey() end
-                    q.qty = math.max(1, tonumber(s:GetText()) or 1)
-                    FP:Changed("queue")
-                end
-            end)
-            -- A frame later, so a click on the stepper (which leaves the box first) settles it with its own count.
-            row.qty:HookScript("OnEditFocusLost", function() C_Timer.After(0, function() SettleTyped(row) end) end)
-            row.qty:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-            row.qty:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-            UI:Stepper(row.qty, 1, 999, function(v)
-                local q, key = row.typed, row.typedKey
-                if q then
-                    q.qty = row.typedFrom
-                    row.typed, row.typedFrom, row.typedKey = nil, nil, nil
-                else
-                    q, key = row.index and Queue:Data(Queue:ViewKey())[row.index], Queue:ViewKey()
-                end
-                if q then Queue:SetQty(q, v, key) end
-            end)
-            -- Expected skill ups from the row's crafts, "+3", and before it the skill up chance, "46%", both in its
-            -- skill up color. Fixed widths keep the two columns lined up down the rows, as in the recipe list.
-            row.gain = UI:Text(row, 0)
-            row.gain:SetPoint("RIGHT", row.qty.minus, "LEFT", -6, 0)
-            row.gain:SetJustifyH("RIGHT")
-            row.gain:SetWidth(28)
-            row.chance = UI:Text(row, 0)
-            row.chance:SetPoint("RIGHT", row.gain, "LEFT", -4, 0)
-            row.chance:SetJustifyH("RIGHT")
-            row.chance:SetWidth(40)
-            row.name = UI:Text(row, 0)
-            row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-            row.name:SetPoint("RIGHT", row.chance, "LEFT", -4, 0)
-            row.name:SetWordWrap(false)
-        end })
+        end
+    end
+    if row.fromBank then
+        GameTooltip:AddLine(L["Needs from the bank:"], 1, 1, 1)
+        for _, m in ipairs(row.fromBank) do
+            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, BANK[1], BANK[2], BANK[3])
+        end
+    end
+    if row.fromMail then
+        GameTooltip:AddLine(L["Waiting in your mailbox:"], 1, 1, 1)
+        for _, m in ipairs(row.fromMail) do
+            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, MAIL[1], MAIL[2], MAIL[3])
+        end
+    end
+    if row.fromAlts then
+        GameTooltip:AddLine(L["From your other characters (see the Transfer Planner):"], 1, 1, 1)
+        for _, m in ipairs(row.fromAlts) do
+            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, ALTS[1], ALTS[2], ALTS[3])
+        end
+    end
+end
 
-    f.empty = UI:Text(f, 0, "CENTER")
-    f.empty:SetPoint("CENTER", 0, 20)
-    f.empty:SetText(L["Crafting queue is empty"])
+-- A row's own widgets: icon, remove button, count box with its stepper, the chance and gain columns, the name.
+local function BuildRow(row)
+    Queue:AttachDrag(row)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(ROW_H - 6, ROW_H - 6)
+    row.icon:SetPoint("LEFT", 18, 0)
+    local rm = UI:Button(row, "x", 18, 18, function()
+        SettleAllTyped()
+        if row.index then Queue:Remove(row.index, Queue:ViewKey()) end
+    end)
+    rm:SetPoint("RIGHT", -2, 0)
+    row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
+    row.qty:SetSize(36, 20)
+    row.qty:SetPoint("RIGHT", rm, "LEFT", -32, 0)
+    UI:SkinInput(row.qty, "numbox")
+    row.qty:SetAutoFocus(false)
+    row.qty:SetNumeric(true)
+    row.qty:SetMaxLetters(3)
+    -- A typed count shows at once, but its prerequisites follow only when the box is left: on the way from
+    -- 7 to 12 the box reads 1, which is not a count to plan for.
+    row.qty:SetScript("OnTextChanged", function(s, user)
+        local q = user and row.index and Queue:Data(Queue:ViewKey())[row.index]
+        if q then
+            if row.typed ~= q then row.typed, row.typedFrom, row.typedKey = q, q.qty, Queue:ViewKey() end
+            q.qty = math.max(1, tonumber(s:GetText()) or 1)
+            FP:Changed("queue")
+        end
+    end)
+    -- A frame later, so a click on the stepper (which leaves the box first) settles it with its own count.
+    row.qty:HookScript("OnEditFocusLost", function() C_Timer.After(0, function() SettleTyped(row) end) end)
+    row.qty:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    row.qty:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    UI:Stepper(row.qty, 1, 999, function(v)
+        local q, key = row.typed, row.typedKey
+        if q then
+            q.qty = row.typedFrom
+            row.typed, row.typedFrom, row.typedKey = nil, nil, nil
+        else
+            q, key = row.index and Queue:Data(Queue:ViewKey())[row.index], Queue:ViewKey()
+        end
+        if q then Queue:SetQty(q, v, key) end
+    end)
+    -- Expected skill ups from the row's crafts, "+3", and before it the skill up chance, "46%", both in its
+    -- skill up color. Fixed widths keep the two columns lined up down the rows, as in the recipe list.
+    row.gain = UI:Text(row, 0)
+    row.gain:SetPoint("RIGHT", row.qty.minus, "LEFT", -6, 0)
+    row.gain:SetJustifyH("RIGHT")
+    row.gain:SetWidth(28)
+    row.chance = UI:Text(row, 0)
+    row.chance:SetPoint("RIGHT", row.gain, "LEFT", -4, 0)
+    row.chance:SetJustifyH("RIGHT")
+    row.chance:SetWidth(40)
+    row.name = UI:Text(row, 0)
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.name:SetPoint("RIGHT", row.chance, "LEFT", -4, 0)
+    row.name:SetWordWrap(false)
+end
 
+-- The window buttons, Clear Queue and the three craft buttons.
+local function BuildButtons(f)
     -- What the queue is short of goes on the shopping list by itself (Core/Shopping.lua).
     UI:AddWindowButtons(f, 46)
     local clear = UI:Button(f, L["Clear Queue"], 100, 24, function() SettleAllTyped() Queue:Clear(Queue:ViewKey()) end)
@@ -405,6 +392,10 @@ function Queue:Create()
     UI:Tooltip(f.stopCraft, L["Stops the current craft and moves on to the next recipe in the queue."], "ANCHOR_TOP")
     f.stopQueue:Hide()
     f.stopCraft:Hide()
+end
+
+-- The status line, and at its right the skill the queue should reach.
+local function BuildStatus(f)
     -- The skill the whole queue should reach, per profession, at the right of the status line.
     f.skill = UI:Text(f, -1)
     f.skill:SetPoint("RIGHT", f, "BOTTOMRIGHT", -14, 86)
@@ -423,7 +414,7 @@ function Queue:Create()
                 tip:AddLine(" ")
                 tip:AddDoubleLine(t.name, L["%d to %d"]:format(t.from, to), 1, 0.82, 0, 1, 1, 1)
                 if t.route then tip:AddLine(L["A Skill Up Route step counts no further than the skill it stops at. The queue keeps crafting it until then, so that skill is reached."], gray, gray, gray, true) end
-                if t.cap > 0 and to >= t.cap and t.cap < 300 then tip:AddLine(L["%d is the cap of the rank trained. Crafts past it give no skill ups until the next rank is trained."]:format(t.cap), gray, gray, gray, true) end
+                if t.cap > 0 and to >= t.cap and t.cap < FP.MAX_SKILL then tip:AddLine(L["%d is the cap of the rank trained. Crafts past it give no skill ups until the next rank is trained."]:format(t.cap), gray, gray, gray, true) end
             end
         end
         local unlearned = f.skillTotals and f.skillTotals.unlearned or 0
@@ -439,7 +430,10 @@ function Queue:Create()
     f.status:SetPoint("RIGHT", f.skill, "LEFT", -8, 0)
     f.status:SetWordWrap(true)
     f.status:SetMaxLines(2)
+end
 
+-- The notice box over the list: a prompt that waits for a click, or a note that fades.
+local function BuildNotice(f)
     -- Own frame above the rows, so the list can't cover it; it never takes the mouse.
     local notice = CreateFrame("Frame", nil, f, "BackdropTemplate")
     notice:SetPoint("BOTTOMLEFT", 14, 104)
@@ -464,6 +458,27 @@ function Queue:Create()
     f.notice = notice
 end
 
+function Queue:Create()
+    local f = UI:CreateSidePanel({ name = "ProfessionsForeverQueueFrame", key = "queue", title = L["Crafting Queue"],
+        width = 460, height = 460, onShow = function()
+            Queue:ResetViewUnless(FP.Transfer.frame)
+            Queue:Update()
+        end })
+    self.frame = f
+    UI.CloseInCombat(f)
+    self:AddViewPicker(f)
+
+    UI:AddPanelList(f, { name = "ProfessionsForeverQueueScroll", top = 40, bottom = 100, rows = ROWS, rowH = ROW_H,
+        update = function() Queue:Update() end, onClick = RowClick, tooltip = RowTooltip, build = BuildRow })
+
+    f.empty = UI:Text(f, 0, "CENTER")
+    f.empty:SetPoint("CENTER", 0, 20)
+    f.empty:SetText(L["Crafting queue is empty"])
+    BuildButtons(f)
+    BuildStatus(f)
+    BuildNotice(f)
+end
+
 function Queue:ShowNotice(text)
     local n = self.frame and self.frame.notice
     if not n then return end
@@ -481,4 +496,4 @@ function Queue:HideNotice()
     n:Hide()
 end
 
-Queue.Toggle = FP.UI.ToggleSidePanel
+Queue.Toggle = UI.ToggleSidePanel

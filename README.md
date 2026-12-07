@@ -35,7 +35,7 @@
 - The **Character** drop-down shows another of your characters' professions. Click a card to browse its recipes read-only, with materials counted from that character's bags and bank, and queue crafts for it: the characters holding the materials are told what to mail.
 
 ### Summary footer (every tab)
-- Cells along the bottom of the window show your **crafting queue**, **cooldowns**, **transfer plan**, **shopping list** (with estimated cost when Auctionator is installed), **camp** items and **crates and writs** at a glance (each of those two can be switched off under Options, General, Main Window), plus the **Skill Up Route** with SkillUp Forever and **Disenchanting Mode** where you have an enchanter. Click one to open or close its window. Hover a cell whose text is cut off to read all of it.
+- Cells along the bottom of the window show your **crafting queue**, **cooldowns**, **transfer plan**, **shopping list** (with estimated cost when Auctionator is installed), **camp** items and **crates and writs** at a glance (each of those two can be switched off under Options, General, Main Window), plus the next step of your **Skill Up Route** and **Disenchanting Mode** where you have an enchanter. Click one to open or close its window. Hover a cell whose text is cut off to read all of it.
 - Each cell has its quick button's icon. With six or more cells the footer takes two rows, and the window grows by a row so nothing above it gets smaller.
 
 ### Recipe browser
@@ -49,7 +49,11 @@
 - The recipe you last clicked in each profession is selected again when you come back to it.
 - Hover a recipe to see where it comes from: every trainer of your faction known to teach it, nearest first, the ones that will teach you at your rank ahead (up to 5, then "+N more"), the vendors that sell it, the quest that rewards it and who gives it, or the creatures, chests and dungeons it drops in. The recipe panel names the nearest trainer, with how many others. Trainers are matched by the recipe's name or by the item it makes (Smelt Steel is listed as "Steel Bar"). A vendor or quest that is only there for a holiday names it ("Fariel Starsong (Moonglade, Lunar Festival)"). A vendor seen in Forever without the recipe in stock is listed last, grayed, as **Not Seen in Stock**, and waypoints go to another vendor first.
 - Unlearned recipes show the skill they need ("Requires skill 150"). The recipe icon in the panel shows how many items one craft makes ("2", or "2-4").
-- **Ctrl-click** a recipe, or its icon in the detail panel, to preview what it makes in the dressing room when it can be worn.
+- Under a recipe's name, a **skill up strip** shows where it is orange, yellow, green and gray, with a mark at your skill and the skill ups the typed quantity should give. **Hide Skill Ups at 300** (Options, General, Main Window) hides skill up colors and chances for a profession at 300.
+- A recipe whose item no player has found yet in Forever is marked **Not Discovered Yet**. Recipes only the other faction can learn are hidden.
+- Dropped recipes show their drop chance (1.12's figures, marked with a ~).
+- **Ctrl-click** a recipe, or its icon in the detail panel, to preview what it makes in the dressing room when it can be worn. **Right-click** an unlearned recipe for a waypoint to where it is learned.
+- While you are dead, a profession opens with its recipes as last saved, to browse and queue from; once you are alive, its tab opens the live one again.
 - **Shift-click** a recipe to link it in chat, or with no chat box open to track it in the objective tracker, learned or not, as Blizzard's window does. At the auction house it searches Auctionator's Shopping tab. Everywhere in the addon's windows, Shift-click only links or searches.
 
 ### Reagent cards
@@ -58,7 +62,7 @@
 - A vendor badge appears when a vendor sells the reagent. Click it, or right-click the card, to navigate to the nearest vendor.
 - **From bags** and **From bank** tiles show how many crafts you can make now and how many more the bank adds. Right-click the bank tile to navigate to the nearest banker.
 - A **Requires** line lists tools and stations, colored by whether you have them: in bags, in the bank, or missing.
-- With Auctionator, **Cost to Craft** and **Profit** lines. Each reagent is priced at the cheapest of the vendor, the auction house or crafting it from its own reagents (a Bolt of Silk Cloth against four Silk Cloth), counting your alts' recipes too if you like. Hover for the breakdown.
+- With Auctionator, **Cost to Craft** and **Profit** lines (with **Materials You Hold Cost Nothing** under Options, General, Costs, only what you are missing is counted). Each reagent is priced at the cheapest of the vendor, the auction house or crafting it from its own reagents (a Bolt of Silk Cloth against four Silk Cloth), counting your alts' recipes too if you like. Hover for the breakdown.
 
 ### Crafting queue
 - Queue recipes across any number of professions, each with its own quantity (`-` / `+` buttons, Shift for steps of 10).
@@ -77,6 +81,9 @@
 - Click an item to search for it at the auction house.
 - With Auctionator: a unit price per item, a cost column, an estimated total, and an Auctionator shopping list named ProfessionsForever that always holds what is still to buy.
 - Export as plain text.
+- **This Character Only:** with the shared list, list only what this character's queue needs and what it added by hand.
+- With Auctionator, a vendor's price is used where it beats the auction price, and a search at the neutral auction house doesn't change your costs (its price shows as its own line).
+- At the auction house the list opens docked beside it and closes with it: always while anything is on it, only when something needs buying, or never (Options, General, Shopping List, Open at the Auction House).
 - At a vendor, the **Buy List** button buys what the list still needs from that vendor, after listing the items and the total for you to confirm (Options, General, Shopping List, Confirm Before Buy List Buys).
 - Items on your shopping list say so on their tooltip in your bags, bank and loot window: **On Shopping List**, **Needed by Crafting Queues** when your queues need them, and **Still to Buy**. Hold Shift for each character's queued recipes that use it. **Made by Queues** says how many another character's queued crafts cover, and **Crafts Into** on a raw material such as ore says what it is smelted or crafted into that your queues need.
 
@@ -97,6 +104,7 @@
 - On the Enchanting tab, the dust icon swaps the recipes for the gear in your bags and bank that can be disenchanted, plus the unbound gear on your other characters (to mail over). The list has the recipe list's search, sort, groups, row spacing and filters (quality, bank items, other characters, equipment set pieces, only what's worth disenchanting).
 - Pick an item to see what it may give, with chances and amounts, and whether it's worth more sold to a vendor, disenchanted or sold at auction (with Auctionator, after the auction house cut). The best choice is highlighted, and the Disenchant button casts Disenchant on it. Items in an equipment set are marked and ask for confirmation first.
 - Auction is only the best choice when it wins by more than a listing's deposit: 24 hours by default, or 2 or 8 hours, or not counted (Options, Disenchanting, Auction Deposit).
+- Gear waiting in your mailbox is listed under **In Your Mailbox**; at a mailbox, **Collect from Mailbox** and **Collect All** take it into your bags, ready to disenchant.
 - Gear on another character has **Add to Transfer Plan**, which asks that character to mail it to you.
 - The Disenchanting Mode footer cell (with a count of what you could disenchant) and quick button open Enchanting straight into the mode. On a character without Enchanting, they and `/pf de` list the gear you could send your enchanter. Pick your main enchanter under Options, Disenchanting, or at the bottom of the right-click enchanter menu.
 
@@ -118,7 +126,7 @@
 
 ### Side windows
 - The crafting queue, transfer planner and shopping list share a row of buttons to open and close each other.
-- Side windows dock beside the main window, or beside the open mailbox or bank while the main window is closed, and always stay on screen: at a large UI scale they get shorter, and with no room beside the main window one docks over it. Pin a window to keep it in place.
+- Side windows dock beside the open auction house, beside the main window, or beside the open mailbox or bank while the main window is closed, and always stay on screen: at a large UI scale they get shorter, and with no room beside the main window one docks over it. Pin a window to keep it in place.
 
 ### What's New
 - After an update, the first login shows a short list of what's new. `/pf whatsnew` or the What's New button under Options, About shows it again. After skipping updates, it shows each missed version's notes in turn, oldest first. Older and Newer step through the notes of earlier versions.
@@ -170,14 +178,15 @@
 - Waypoints go through **Polestar** (when its integration setting is on) or **TomTom**.
 - Targets: vendors for a recipe or reagent, the nearest trainer for a profession tier, the nearest banker.
 - Darkmoon Faire vendors are offered at both faire sites, Mulgore and Elwynn Forest, to either faction.
-- **Track location** on an unlearned recipe sets a waypoint to the nearest trainer or vendor that teaches it, from the shipped NPC data, Questie and the trainers you have visited. Where no location is known, the recipe panel says so. Right-clicking an unlearned recipe in the recipe list, Recipe Search or the Skill Up Route, or the recipe panel's source line, sets the same waypoint.
+- **Track Location** (the check box in the recipe panel) on an unlearned recipe sets a waypoint to the nearest trainer or vendor that teaches it, from the shipped NPC data, Questie and the trainers you have visited. Where no location is known, the recipe panel says so. Right-clicking an unlearned recipe in the recipe list, Recipe Search or the Skill Up Route, or the recipe panel's source line, sets the same waypoint.
 - Trainers, bankers and vendors you open are remembered (with the recipes and items a vendor sells), so the lookup improves as you play. They are saved account-wide and only used for characters of a faction that has opened them, or that the built-in data lists them for (a neutral vendor opened on one faction serves the other too).
 - `Data/ClassicNpcs.lua` ships the profession trainers, bankers and vendors of reagents and recipes from [cmangos/classic-db](https://github.com/cmangos/classic-db), so navigation works without Questie, with the trainers Forever added from ForeverTDB and the recipe vendors it added from forever-db. `Data/RecipeSources.lua` ships who or what each recipe is learned from: trainers, vendors, drops, objects and quest rewards, from QuestieDB, forever-db, ForeverTDB and classic-db, each under the best source that has it. `tools/gen_npcs.py` generates both (task **Update NPC data**; run `tools/gen_recipes.py` first), with `tools/recipe_sources.py` gathering the recipe sources. Recorded NPCs win over them.
 - `Data/Npcs.lua` ships NPCs players recorded in game, including ones classic-db lacks. `tools/merge_npcs.lua` merges players' `SavedVariables/ProfessionsForever.lua` files into it: `luajit tools/merge_npcs.lua <file>...`. The files are run in an empty environment and validated, but still only merge ones you trust.
 - Right-click Polestar's arrow, or use the **Clear waypoint** button, to remove it. Waypoints also clear on arrival.
 
 ### Look and feel
-- Four skins: **Modern Dark**, **Blackout**, **Classic** and **Minimal**, plus an **EllesmereUI** skin when EllesmereUI is installed. Pick them from the Skin drop-down on the Appearance page.
+- Five skins: **Forever** (the game's own art, the default for new installs), **Modern Dark**, **Blackout**, **Classic** and **Minimal**, plus an **EllesmereUI** skin when EllesmereUI is installed. Pick them from the Skin drop-down on the Appearance page.
+- **Animated Skill Bars** fill the skill bars with the game's animated profession art (on for new installs).
 - Adjustable font (by default Game Default, the game's own font for your client's language, so Korean, Chinese and Russian text shows), font size, scale, background opacity and accent color.
 - Blizzard's own sounds for opening and closing the window, the crafting queue, the shopping list and the settings, and for switching tabs.
 - The default professions keybind and the micro-menu Professions button open this window.
@@ -247,7 +256,7 @@ Diagnostics for bug reports: `/pf debug tools`, `/pf debug cooldowns`.
 
 Open them with `/pf options` or the Options button in the title bar. Each category page links to its pages.
 
-- **General:** **Main Window** (replace the default professions window, skill up chance in the recipe list and queue, hiding skill up colors and chances for a profession at 300, the mark on recipes new or changed in Forever, minimap button), **Shopping List** (shared by your characters of the same faction, or per character, and confirming Buy List buys), **Alt Inventory** (Never, Show only, Include in planning, and which characters may supply materials) and **Notifications** (the version at login, the newer-version note, ready cooldowns at login, opening the Transfer Planner at your bank or a mailbox) and **Recipe Scout** (open when you enter a zone, pin the window, and which kinds of recipes it lists)
+- **General:** **Main Window** (replace the default professions window, skill up chance in the recipe list and queue, hiding skill up colors and chances for a profession at 300, the mark on recipes new or changed in Forever, minimap button), **Shopping List** (shared by your characters of the same faction, or per character, confirming Buy List buys, and opening at the auction house), **Costs** (Materials You Hold Cost Nothing), **Alt Inventory** (Never, Show only, Include in planning, and which characters may supply materials) and **Notifications** (the version at login, the newer-version note, ready cooldowns at login, opening the Transfer Planner at your bank or a mailbox) and **Recipe Scout** (open when you enter a zone, pin the window, and which kinds of recipes it lists)
 - **Appearance:** **Theme** (skin, font, accent color) and **Size and Window** (scale, font size, background opacity, locking and resetting the window's position and size)
 - **Quick Buttons:** **Buttons** (show, lock, which buttons, fixed columns or fixed rows and how many, the corner they grow from, keys shown on the buttons) and **Key Bindings** (a key for each quick button and profession, and Mouseover Keybinding)
 - **Disenchanting:** record your results, show seen rates, main enchanter, Auction Deposit
@@ -295,10 +304,12 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Alts/AltProfessions.lua` | Every character's professions, and browsing another character's profession |
 | `Alts/TransferPlanner.lua` | Allocates enabled alts' stock against requirements; the one source of transfer and shortage results; what to fetch from your own bank and mailbox |
 | `Alts/Outgoing.lua` | What each character should mail the others, worked out from their queues |
+| `Alts/Mailbox.lua` | Writing and attaching a mail, reading the inbox, collecting from it |
 | **Waypoints/** | **Trainer, vendor and banker locations** |
 | `Waypoints/Waypoint.lua` | Navigator (Polestar / TomTom) and the Questie lookups the Waypoint files share |
 | `Waypoints/WaypointRecord.lua` | Recording the trainers, bankers and vendors you open; reading them together with the shipped NPC data |
 | `Waypoints/WaypointVendors.lua`, `WaypointTrainers.lua`, `WaypointBankers.lua` | Vendor, trainer and banker navigation |
+| `Waypoints/WaypointSources.lua` | The quests that reward a recipe, where its item drops, and the calendar's holidays |
 | **Libs/ThreeLightsLib/** | **The shared UI library (a copy from the ThreeLightsLib repository; change it there and sync)** |
 | `UI/Host.lua` | What the library needs to know about this addon: its name, the saved options, the main window's scale and lock |
 | `Skin.lua`, `Controls.lua`, `Menu.lua` | Skins, EllesmereUI integration, fonts; buttons, steppers, placeholders, tooltips; dropdown menus |
@@ -309,15 +320,17 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `UI/Common/SidePanel.lua`, `UI/Common/CombatClose.lua` | Building, docking and pinning the side windows, their window buttons; closing windows as combat starts |
 | **UI/** | **The main window** |
 | `UI/UI.lua`, `UI/Shared.lua`, `UI/Redraw.lua` | The window frame, refresh and title bar; shared constants; redrawing windows once when data changes |
+| `UI/SkillBarArt.lua` | The game's animated fill inside a skill bar (Animated Skill Bars) |
 | `UI/ProfessionBar.lua`, `UI/ProfessionOpener.lua`, `UI/ExtraSpell.lua` | The skill bar and profession tabs; opening a profession; Disenchant and tracking spell buttons |
 | `UI/RecipeList.lua`, `UI/RecipePanel.lua` | The recipe rows; the search box, filter bar and list frame |
 | `UI/RecipeInfo.lua` | Where a recipe comes from, and its preview, track and link actions (shared by the list and the recipe panel) |
 | `UI/Detail.lua`, `UI/DetailPanel.lua`, `UI/ReagentCards.lua` | Showing the selected recipe; building the detail panel; the reagent cards |
 | `UI/Profit.lua`, `UI/Craft.lua` | Cost and profit lines; craft actions and the enchant / salvage target picker |
 | `UI/Overview.lua`, `UI/Footer.lua` | Overview page and profession cards; summary cells along the bottom |
-| `UI/DisenchantMode.lua` | Disenchanting Mode |
+| `UI/DisenchantMode.lua`, `UI/DisenchantList.lua`, `UI/DisenchantDetail.lua` | Disenchanting Mode: switching it on and what its files share; its list; its detail panel |
 | `UI/WhatsNew.lua` | The What's New window |
 | `UI/Minimap.lua`, `UI/Launcher.lua` | Minimap button and quick buttons |
+| `UI/LauncherBind.lua` | Bind mode: hover a quick button and press a key |
 | `UI/Options/` | The options pages and the page list (the window itself is the library's) |
 | **Tooltips/** | **Lines added to item tooltips** |
 | `Tooltips/Tooltips.lua` | The one item tooltip hook, running each block in the chosen order; the detail key, spacing, indent and key hint |

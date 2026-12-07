@@ -262,7 +262,7 @@ function TIPS.disenchant(tip)
     end
     tip:AddLine(L["Lists the gear in your bags you could send %s to disenchant, what each may give and what that is worth."]
         :format(FP.Alts:Label(r[1].rec)), GRAY[1], GRAY[2], GRAY[3], true)
-    if #r > 1 then tip:AddLine(L["Right-click to choose another enchanter."], 0.5, 0.8, 1, true) end
+    if #r > 1 then UI.AddHint(tip, L["Right-click to choose another enchanter."], true) end
 end
 
 -- Adds the lines for the window under `key` (queue, cooldowns, transfer, shop, skillup, camp, orders, disenchant) to `tip`.
@@ -294,7 +294,7 @@ local function MakeCell(f, key, title, onClick, secure)
         tip:AddLine(title, 1, 0.82, 0)
         UI.FillWindowTip(tip, key)
         tip:AddLine(" ")
-        tip:AddLine(L["Click to open or close."], 0.5, 0.8, 1)
+        UI.AddHint(tip, L["Click to open or close."])
     end, "ANCHOR_TOP")
     return c
 end
@@ -411,117 +411,138 @@ function UI:LayoutFooter()
     end
 end
 
-function UI:RefreshFooter()
-    local f = self.frame
-    local footer = f and f.footer
-    if not (footer and f:IsShown()) then return end
+---------------------------------------------------------------------------
+-- The cells' two lines. REFRESH[key](cell) writes one cell's; UI:RefreshFooter runs those whose cell is shown.
+---------------------------------------------------------------------------
+local GREEN_CODE, RED_CODE = FP.CODE.good, FP.CODE.bad -- ready, and still running
+local REFRESH = {}
 
+-- This character's own queue comes first; with nothing queued here, whether other characters have crafts queued.
+function REFRESH.queue(c)
     local n, crafts, missing = FP.Queue:Summary()
     local plan = FP.Queue:TransferNeeds()
-    footer.queue.line:SetText(n == 0 and L["Nothing queued"] or L["%d recipes, %d crafts"]:format(n, crafts))
+    c.line:SetText(n == 0 and L["Nothing queued"] or L["%d recipes, %d crafts"]:format(n, crafts))
     local covered = plan.applies and plan.totals.units > 0
-    -- This character's own queue comes first; with nothing queued here, say whether other characters have crafts queued.
     local others = n == 0 and FP.Queue:OthersQueued() or 0
-    footer.queue.sub:SetText(n > 0 and (missing > 0 and L["%d materials still missing"]:format(missing)
+    c.sub:SetText(n > 0 and (missing > 0 and L["%d materials still missing"]:format(missing)
         or (covered and L["Available on Other Characters"] or L["All materials on hand"]))
         or (others > 0 and L["Crafts queued on %d other character(s)"]:format(others)) or "")
+end
 
-    -- What other characters should send this one comes first, then what this one should send them.
-    local t, mode = plan.totals, FP.Planner:Mode()
+-- What other characters should send this one comes first, then what this one should send them.
+function REFRESH.transfer(c)
+    local t, mode = FP.Queue:TransferNeeds().totals, FP.Planner:Mode()
     local sendTo, sendTypes = FP.Outgoing:PendingTotals()
     local sendText = sendTo > 0 and L["Send %d item types to %d character(s)"]:format(sendTypes, sendTo)
     if mode ~= "never" and t.units > 0 then
-        footer.transfer.line:SetText(L["%d characters - %d item types"]:format(t.characters, t.itemTypes))
-        footer.transfer.sub:SetText(t.missingTypes > 0 and L["%d materials still unavailable"]:format(t.missingTypes)
+        c.line:SetText(L["%d characters - %d item types"]:format(t.characters, t.itemTypes))
+        c.sub:SetText(t.missingTypes > 0 and L["%d materials still unavailable"]:format(t.missingTypes)
             or sendText or (mode == "show" and L["Show only: not counted in shopping"] or ""))
     elseif sendText then
-        footer.transfer.line:SetText(sendText)
-        footer.transfer.sub:SetText("")
+        c.line:SetText(sendText)
+        c.sub:SetText("")
     elseif mode == "never" then
-        footer.transfer.line:SetText(L["Alt inventory is off"])
-        footer.transfer.sub:SetText("")
+        c.line:SetText(L["Alt inventory is off"])
+        c.sub:SetText("")
     else
-        footer.transfer.line:SetText(L["No transfers needed"])
-        footer.transfer.sub:SetText(FP.Alts:HasSources() and "" or L["No alt inventory known"])
+        c.line:SetText(L["No transfers needed"])
+        c.sub:SetText(FP.Alts:HasSources() and "" or L["No alt inventory known"])
     end
+end
 
+function REFRESH.shop(c)
     local items, cost, unpriced = FP.Shop:Summary()
-    footer.shop.line:SetText(items == 0 and L["Nothing to buy"] or L["%d items to buy"]:format(items))
+    c.line:SetText(items == 0 and L["Nothing to buy"] or L["%d items to buy"]:format(items))
     local sub = ""
     if items > 0 and FP.Prices:Available() then
         sub = cost > 0 and (L["Estimated Cost"] .. ": " .. FP.Prices:Format(cost)) or ""
         if unpriced > 0 then sub = sub .. (sub ~= "" and "  -  " or "") .. L["%d without a price"]:format(unpriced) end
     end
-    footer.shop.sub:SetText(sub)
+    c.sub:SetText(sub)
+end
 
+-- How many are ready and on how many characters, then the next one to come off cooldown.
+function REFRESH.cooldowns(c)
     local ready, chars, soon, soonOwner = 0, 0, nil, nil
     for _, g in ipairs(FP.Cooldowns:List()) do
         ready = ready + g.ready
         if g.ready > 0 then chars = chars + 1 end
-        for _, c in ipairs(g.entries) do
-            if not (c.unknown or c.ignored) and c.remaining > 0 and (not soon or c.remaining < soon.remaining) then
-                soon, soonOwner = c, g.rec
+        for _, e in ipairs(g.entries) do
+            if not (e.unknown or e.ignored) and e.remaining > 0 and (not soon or e.remaining < soon.remaining) then
+                soon, soonOwner = e, g.rec
             end
         end
     end
     if ready == 0 then
-        footer.cooldowns.line:SetText(L["Nothing ready"])
+        c.line:SetText(L["Nothing ready"])
     else
         local text = chars > 1 and L["%d ready on %d characters"]:format(ready, chars) or L["%d ready"]:format(ready)
-        footer.cooldowns.line:SetText("|cff33e633" .. text .. "|r")
+        c.line:SetText(GREEN_CODE .. text .. "|r")
     end
-    footer.cooldowns.sub:SetText(soon and L["Next: %s in %s (%s)"]:format(soon.name, FP.Cooldowns.Format(soon.remaining),
+    c.sub:SetText(soon and L["Next: %s in %s (%s)"]:format(soon.name, FP.Cooldowns.Format(soon.remaining),
         FP.Alts:Label(soonOwner)) or "")
+end
 
-    if FP.db.footerGuide then
-        local profession, step, detail = FP.GuidePanel:Summary()
-        footer.skillup.line:SetText(step or L["No route steps"])
-        footer.skillup.sub:SetText(profession and (profession .. ": " .. detail) or "")
-    end
+function REFRESH.skillup(c)
+    local profession, step, detail = FP.GuidePanel:Summary()
+    c.line:SetText(step or L["No route steps"])
+    c.sub:SetText(profession and (profession .. ": " .. detail) or "")
+end
 
-    -- Camp: the two shared cooldowns, camp features then campfires.
+-- Camp: the two shared cooldowns, camp features then campfires. Green when ready, red while running, as in the Camp
+-- window and on the quick button.
+function REFRESH.camp(c)
     local Camp = FP.Camp
     local objects, fires = Camp:Remaining(Camp.OBJECTS), Camp:Remaining(Camp.CAMPFIRES)
-    -- Green when ready, red while running, as in the Camp window and on the quick button.
-    footer.camp.line:SetText(objects > 0 and ("|cffe63333" .. L["Camp Features in %s"]:format(FP.Cooldowns.Format(objects)) .. "|r")
-        or ("|cff33e633" .. L["Camp Features Ready"] .. "|r"))
-    footer.camp.sub:SetText(fires > 0 and ("|cffe63333" .. L["Campfires in %s"]:format(FP.Cooldowns.Format(fires)) .. "|r")
-        or ("|cff33e633" .. L["Campfires Ready"] .. "|r"))
-    -- No event fires as a cooldown counts down, so redraw now and then while one runs.
-    if (objects > 0 or fires > 0) and not campTick then
+    c.line:SetText(objects > 0 and (RED_CODE .. L["Camp Features in %s"]:format(FP.Cooldowns.Format(objects)) .. "|r")
+        or (GREEN_CODE .. L["Camp Features Ready"] .. "|r"))
+    c.sub:SetText(fires > 0 and (RED_CODE .. L["Campfires in %s"]:format(FP.Cooldowns.Format(fires)) .. "|r")
+        or (GREEN_CODE .. L["Campfires Ready"] .. "|r"))
+end
+
+-- Crates and Writs: what your characters hold, then what is ready to hand in, else your Favor.
+function REFRESH.orders(c)
+    local crates, writs, ready = FP.Orders:Counts()
+    c.line:SetText(L["%d crates, %d writs"]:format(crates, writs))
+    c.sub:SetText(ready > 0 and (GREEN_CODE .. L["%d Ready to Hand In"]:format(ready) .. "|r")
+        or L["Favor: %d"]:format(C_CurrencyInfo.GetCurrencyInfo(FP.Orders.FAVOR).quantity))
+end
+
+-- Disenchanting Mode: the gear you could disenchant, or without Enchanting the unbound gear you could mail.
+function REFRESH.disenchant(c, footer)
+    local to = footer.deRecipient
+    local all, unbound = FP.Disenchant:Counts()
+    local n = to and unbound or all
+    if to then
+        local name = FP.Alts:Label(to.rec)
+        c.line:SetText(n.bags == 0 and L["Nothing to send %s"]:format(name) or L["%d to send %s"]:format(n.bags, name))
+    else
+        c.line:SetText(n.bags == 0 and L["Nothing to disenchant"] or L["%d to disenchant"]:format(n.bags))
+    end
+    local more = {}
+    if n.bank > 0 then more[#more + 1] = L["%d more in the bank"]:format(n.bank) end
+    if n.mail > 0 then more[#more + 1] = L["%d more in the mailbox"]:format(n.mail) end
+    c.sub:SetText(table.concat(more, ", "))
+end
+
+function UI:RefreshFooter()
+    local f = self.frame
+    local footer = f and f.footer
+    if not (footer and f:IsShown()) then return end
+    -- The Disenchanting Mode cell comes and goes with what the character can do.
+    if not self.CombatBlocked(f) and self:SyncDisenchantCell() then self:LayoutFooter() end
+    for key, refresh in pairs(REFRESH) do
+        local c = footer[key]
+        if c:IsShown() then refresh(c, footer) end
+    end
+    -- No event fires as a camp cooldown counts down, so redraw now and then while one runs: the Camp window and the
+    -- quick button follow the same redraw, whether or not the cell is shown.
+    local Camp = FP.Camp
+    if (Camp:Remaining(Camp.OBJECTS) > 0 or Camp:Remaining(Camp.CAMPFIRES) > 0) and not campTick then
         campTick = true
         C_Timer.After(30, function()
             campTick = false
             FP:Changed("camp")
         end)
-    end
-
-    -- Crates and Writs: what your characters hold, then what is ready to hand in, else your Favor.
-    local crates, writs, ready = FP.Orders:Counts()
-    footer.orders.line:SetText(L["%d crates, %d writs"]:format(crates, writs))
-    footer.orders.sub:SetText(ready > 0 and ("|cff33e633" .. L["%d Ready to Hand In"]:format(ready) .. "|r")
-        or L["Favor: %d"]:format(C_CurrencyInfo.GetCurrencyInfo(FP.Orders.FAVOR).quantity))
-
-    -- Disenchanting Mode: the gear you could disenchant, or without Enchanting the unbound gear you could mail.
-    if not self.CombatBlocked(f) and self:SyncDisenchantCell() then self:LayoutFooter() end
-    if footer.disenchant:IsShown() then
-        local to = footer.deRecipient
-        local bags, bank, mail = 0, 0, 0
-        for _, it in ipairs(FP.Disenchant:Scan()) do
-            if not (to and it.bound) then
-                if it.inBank then bank = bank + 1 elseif it.inMail then mail = mail + 1 else bags = bags + 1 end
-            end
-        end
-        if to then
-            local name = FP.Alts:Label(to.rec)
-            footer.disenchant.line:SetText(bags == 0 and L["Nothing to send %s"]:format(name)
-                or L["%d to send %s"]:format(bags, name))
-        else
-            footer.disenchant.line:SetText(bags == 0 and L["Nothing to disenchant"] or L["%d to disenchant"]:format(bags))
-        end
-        local more = {}
-        if bank > 0 then more[#more + 1] = L["%d more in the bank"]:format(bank) end
-        if mail > 0 then more[#more + 1] = L["%d more in the mailbox"]:format(mail) end
-        footer.disenchant.sub:SetText(table.concat(more, ", "))
     end
 end

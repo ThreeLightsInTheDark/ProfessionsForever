@@ -32,7 +32,7 @@ function UI:FillAltTileTip(tip, ev)
             local r, g, b = FP.Alts:ClassColor(c.class)
             tip:AddLine(FP.Alts:Label(c), r, g, b)
             for _, item in ipairs(c.items) do
-                local name = "  " .. ItemName(item.itemID) .. (item.fromBank > 0 and " |cff33ccee(" .. L["bank"] .. ")|r" or "")
+                local name = "  " .. ItemName(item.itemID) .. (item.fromBank > 0 and " " .. FP.CODE.bank .. "(" .. L["bank"] .. ")|r" or "")
                 tip:AddDoubleLine(name, item.transfer, 0.9, 0.9, 0.9, 1, 1, 1)
             end
         end
@@ -206,7 +206,7 @@ end
 local function ToolsText(recipeID)
     local parts = {}
     for _, r in ipairs(FP.Tools:Get(recipeID)) do
-        local col = r.state == "bags" and "|cff33e633" or (r.state == "bank" and "|cff33ccee" or "|cffe63333")
+        local col = r.state == "bags" and FP.CODE.good or (r.state == "bank" and FP.CODE.bank or FP.CODE.bad)
         local note = r.tool and r.state == "bank" and L["in bank"] or (r.tool and r.state == "missing" and L["not in bags"]) or nil
         parts[#parts + 1] = col .. r.name .. (note and (" (" .. note .. ")") or "") .. "|r"
     end

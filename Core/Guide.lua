@@ -5,7 +5,7 @@ local _, FP = ...
 local Guide = {}
 FP.Guide = Guide
 
-local MAX_SKILL = 300
+local MAX_SKILL = FP.MAX_SKILL
 -- The skill a rank opens at, and the character level it asks (the owner's table, 2026-11-27): crafting professions
 -- and Fishing, then gathering ones, then Cooking and First Aid.
 local RANKS = { { cap = 75, skill = 1 }, { cap = 150, skill = 50 }, { cap = 225, skill = 125 }, { cap = 300, skill = 200 } }
@@ -109,8 +109,7 @@ local function LineMakers(skillLine)
     local makers = lineMakers[skillLine]
     if not makers then
         makers = {}
-        for id in (FP.RecipeLines[skillLine] or ""):gmatch("%d+") do
-            id = tonumber(id)
+        for _, id in ipairs(FP.LineRecipes(skillLine)) do
             local item = FP.RecipeOutputs[id]
             if item and not FP.CooldownData[id] then
                 makers[item] = makers[item] or {}
@@ -279,8 +278,7 @@ end
 -- none of a specialization the character doesn't have, none already gray.
 local function Candidates(o)
     local out = {}
-    for id in (FP.RecipeLines[o.skillLine] or ""):gmatch("%d+") do
-        id = tonumber(id)
+    for _, id in ipairs(FP.LineRecipes(o.skillLine)) do
         local spec = FP.RecipeSpecialization[id]
         local gray = FP.RecipeGray[id]
         if FP.RecipeYellow[id] and gray > o.from and not FP.CooldownData[id] and not (spec and not o.hasSpec(spec)) then
@@ -649,7 +647,6 @@ end
 ---------------------------------------------------------------------------
 -- Costs
 ---------------------------------------------------------------------------
-local BIND_PICKUP, BIND_QUEST = 1, 4
 -- A recipe item's price at its vendor when no vendor's price was seen: four times what a vendor pays for it, as
 -- for nearly every recipe item.
 local RECIPE_MARKUP = 4
@@ -697,7 +694,7 @@ function Guide:Sale(recipeID, count)
     local n = count * P:AverageMade(recipeID)
     local v = { items = n, vendor = (sellPrice or 0) * n }
     if P:Available() then
-        local unit = bindType ~= BIND_PICKUP and bindType ~= BIND_QUEST and P:Unit(itemID)
+        local unit = bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST and P:Unit(itemID)
         if unit then v.auction = unit * n * (1 - P.CUT) end
         local tableID = quality and CanDisenchant() and FP.Disenchant:TableFor(itemID, classID, quality, level)
         if tableID then v.disenchant = FP.Disenchant:ExpectedValue(tableID) * n * (1 - P.CUT) end
@@ -750,6 +747,29 @@ local function Maker(route, c, itemID, learned)
     return best
 end
 
+-- What a step crafted for its skill ups makes is kept for the later steps that use it, as far as they need it
+-- (s.kept, in items), and only the rest is sold. `made(recipeID)`: the items one craft makes.
+local function KeepForLaterSteps(steps, made)
+    local pool = {}
+    for _, s in ipairs(steps) do
+        if s.recipeID then
+            for _, r in ipairs(FP.Uses:ReagentsOf(s.recipeID)) do
+                local need = r.qty * s.count
+                for _, p in ipairs(pool[r.itemID] or {}) do
+                    local take = math.min(need, p.left)
+                    p.left, p.step.kept, need = p.left - take, p.step.kept + take, need - take
+                end
+            end
+            s.kept = 0
+            local item = FP.RecipeOutputs[s.recipeID]
+            if item then
+                pool[item] = pool[item] or {}
+                table.insert(pool[item], { step = s, left = math.floor(s.count * made(s.recipeID)) })
+            end
+        end
+    end
+end
+
 -- Prices a route and totals its materials. `c`: unit(itemID) (what one costs, the cheaper of buying and crafting it;
 -- nil without a price), buy(itemID) (what one costs to buy; nil when nothing sells it), held(itemID),
 -- made(recipeID), known and hasSpec (the character's), makeParts (true for Cheapest and Most Profit: a reagent that
@@ -771,26 +791,7 @@ function Guide:Price(route, c)
     end
     route.steps = planned
     RoundCounts(route, c.made)
-    -- What a step crafted for its skill ups makes is kept for the later steps that use it, as far as they need it
-    -- (s.kept, in items), and only the rest is sold.
-    local pool = {}
-    for _, s in ipairs(planned) do
-        if s.recipeID then
-            for _, r in ipairs(FP.Uses:ReagentsOf(s.recipeID)) do
-                local need = r.qty * s.count
-                for _, p in ipairs(pool[r.itemID] or {}) do
-                    local take = math.min(need, p.left)
-                    p.left, p.step.kept, need = p.left - take, p.step.kept + take, need - take
-                end
-            end
-            s.kept = 0
-            local item = FP.RecipeOutputs[s.recipeID]
-            if item then
-                pool[item] = pool[item] or {}
-                table.insert(pool[item], { step = s, left = math.floor(s.count * c.made(s.recipeID)) })
-            end
-        end
-    end
+    KeepForLaterSteps(planned, c.made)
     local parts, held, brackets, byCap = {}, {}, {}, {}
     local steps, learned, making = {}, {}, {}
     local function Bracket(cap)
