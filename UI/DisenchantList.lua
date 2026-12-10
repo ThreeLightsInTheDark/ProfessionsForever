@@ -317,12 +317,7 @@ local function CreateLeft(f)
     UI:Skin(p, "panel")
     f.deLeft = p
 
-    -- The way back, at the top in the accent color so it can't be missed.
-    p.back = UI:Button(p, "< " .. L["Back to Recipes"], 10, 24, function() UI:SetDisenchantMode(false) end)
-    p.back:SetPoint("TOPLEFT", 6, -7)
-    p.back:SetPoint("TOPRIGHT", -6, -7)
-    p.back.text:SetTextColor(1, 0.82, 0)
-    UI:Tooltip(p.back, L["Leave Disenchanting Mode and show the Enchanting recipes again."])
+    Mode.CreateTop(p, f) -- the way back and the view buttons
 
     -- A change that keeps the same items: rebuild the rows and redraw.
     local function Redraw()
@@ -335,7 +330,7 @@ local function CreateLeft(f)
         p.scroll.barScrollTo(0)
         UI:UpdateDisenchantMode()
     end
-    p.header = UI:CreateListHeader(p, -34, {
+    p.header = UI:CreateListHeader(p, -Mode.TOP_HEIGHT - 3, {
         onSearch = function(text)
             search = text
             Relist()

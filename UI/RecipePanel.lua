@@ -22,6 +22,18 @@ local FILTERS = {
     { "skillFilter", "Orange and Yellow Only", value = "high" },
     { "favoritesOnly", "Favorites Only" },
 }
+-- The same at 300, where the Skill Up filter does nothing (UI:RefreshFilter): its heading says so and its choices are
+-- dimmed, still pickable for the professions below 300.
+local FILTERS_AT_MAX = {}
+for i, f in ipairs(FILTERS) do
+    if f.header == "Skill Up" then
+        FILTERS_AT_MAX[i] = { header = "Skill Up (No Effect at 300)" }
+    elseif f[1] == "skillFilter" then
+        FILTERS_AT_MAX[i] = { f[1], f[2], value = f.value, dim = true }
+    else
+        FILTERS_AT_MAX[i] = f
+    end
+end
 
 -- The saved sort, except that the price sorts count as name without Auctionator.
 local function SortKey()
@@ -122,7 +134,7 @@ function UI:CreateRecipePanel(f)
             UI:UpdateList()
             UI:UpdateDetail()
         end,
-        filters = function() return FILTERS end,
+        filters = function() return (select(2, FP.RankInfo()) or 0) >= FP.MAX_SKILL and FILTERS_AT_MAX or FILTERS end,
         filterDefaults = FP.filterDefaults,
         onFilter = Relist,
         filterActive = function() return UI.categoryName ~= nil end,

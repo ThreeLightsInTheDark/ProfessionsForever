@@ -359,6 +359,20 @@ function Shop:Summary(data)
     return items, cost, unpriced
 end
 
+-- A recipe just learned: one of its recipe item comes off the list, where the Skill Up Route put it
+-- (Guide:QueueSteps). Used up, it is no longer held, so it would read as still to buy.
+FP:RegisterEvent("NEW_RECIPE_LEARNED", function(_, recipeID)
+    local changed
+    for _, item in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
+        local e = Shop:Quantities()[item]
+        if e and e.mine > 0 then
+            Change(Shop, item, -1)
+            changed = true
+        end
+    end
+    if changed then FP:Changed("shop") end
+end)
+
 -- Empties the list; what the queues need comes back as they add to it.
 function Shop:Clear()
     if self:OwnOnly() then

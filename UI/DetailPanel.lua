@@ -410,7 +410,7 @@ local function CreateTrack(d, c)
         local e = SelectedRecipe()
         if not e or e.learned then return false end
         tip:AddLine(L["Set a waypoint to where this recipe is learned"], 1, 1, 1)
-        if not FP.Waypoint:NavAvailable() then tip:AddLine(L["Polestar or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true) end
+        if not FP.Waypoint:NavAvailable() then tip:AddLine(L["Polestar, WaypointUI or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true) end
     end, "ANCHOR_TOP")
 end
 

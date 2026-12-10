@@ -10,6 +10,8 @@ local UI = FP.UI
 -- row spacing and filter rows are the recipe list's (UI/Common/ListHeader.lua).
 -- On another character's Enchanting (Alts/AltProfessions.lua) it lists the gear of yours you could mail them to
 -- disenchant instead: unbound items only, and no Disenchant button.
+-- The mode has three views, picked under Back to Recipes: Items (the above), and Seen Results and Log
+-- (UI/DisenchantHistory.lua), which show what your recorded disenchants gave on one panel across the window.
 
 local ENCHANTING = FP.ENCHANTING
 local QUALITY_FILTER = { [2] = "deShowUncommon", [3] = "deShowRare", [4] = "deShowEpic" }
@@ -26,8 +28,9 @@ UI.deMode = false
 --     of the mailbox a moment before it shows in the bags; meanwhile the selection stays on it (Selected) instead of
 --     moving on. Dropped once it lands, when another row is clicked, or when it never arrives (the detail panel's
 --     FOLLOW_WAIT after its turn to be taken);
---   followRow: where its row was, for the next piece to be picked if it never arrives.
-local Mode = { items = {}, display = {} }
+--   followRow: where its row was, for the next piece to be picked if it never arrives;
+--   view: the view shown, "items", "seen" or "log". Turning the mode on starts on the items.
+local Mode = { items = {}, display = {}, view = "items" }
 UI.DEMode = Mode
 
 -- What the selection is kept by: the item itself, so it stays on the same item when the bags are sorted or it is
@@ -146,10 +149,12 @@ for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED
     FP:RegisterEvent(e, Rescanned)
 end
 
--- Redraws both panels; `rescan` re-reads the bags first.
+-- Redraws the view shown: the Seen Results or Log panel, or the item list and its detail panel; `rescan` re-reads
+-- the bags first.
 function UI:UpdateDisenchantMode(rescan)
     local f = self.frame
     if not (self.deMode and f and f.deLeft) then return end
+    if Mode.view ~= "items" then return Mode.UpdateHistory() end
     if rescan then Mode.Rescan() end
     f.deLeft.header:Sync()
     Mode.UpdateList()
@@ -165,8 +170,13 @@ function UI:ApplyDisenchantMode()
     f.left:SetShown(recipes and not on)
     f.right:SetShown(recipes and not on)
     if f.deLeft then
-        f.deLeft:SetShown(on)
-        f.deRight:SetShown(on)
+        local items = on and Mode.view == "items"
+        f.deLeft:SetShown(items)
+        f.deRight:SetShown(items)
+        if f.deHistory then f.deHistory:SetShown(on and not items) end -- made when first shown
+        for _, p in ipairs({ f.deLeft, f.deHistory }) do
+            for view, b in pairs(p.views) do UI.SetSelected(b, view == Mode.view) end
+        end
     end
     if f.deModeBtn then UI.SetSelected(f.deModeBtn, on) end
     if f.footer then UI.SetSelected(f.footer.disenchant, on) end
@@ -180,6 +190,7 @@ function UI:SetDisenchantMode(on)
     self.deMode = on
     if not on then returnTo = nil end
     if on then
+        Mode.view = "items"
         if not f.deLeft then
             Mode.CreateLeft(f)
             Mode.CreateRight(f)
@@ -189,6 +200,58 @@ function UI:SetDisenchantMode(on)
     self:ApplyDisenchantMode()
     self:UpdateDisenchantMode(true)
 end
+
+-- Switches between the mode's views.
+function UI:SetDisenchantView(view)
+    local f = self.frame
+    if Mode.view == view then return end
+    Mode.view = view
+    if view ~= "items" and not f.deHistory then Mode.CreateHistory(f) end
+    self:ApplyDisenchantMode()
+    self:UpdateDisenchantMode(true)
+end
+
+-- The top of the mode's left side, the same on the item list and on the Seen Results and Log panel, which lies over
+-- it: the way back, in gold so it can't be missed, and the three view buttons under it. Both are placed against the
+-- recipe list's panel, so they sit in the same place on either.
+local VIEWS = {
+    { "items", "Items", "The gear you can disenchant, what each may give and what that is worth." },
+    { "seen", "Seen Results", "What your recorded disenchants gave, by kind of item, next to the chances and amounts in the addon's data." },
+    { "log", "Log", "Every disenchant your characters did, newest first." },
+}
+local VIEW_GAP = 4
+function Mode.CreateTop(p, f)
+    p.back = UI:Button(p, "< " .. L["Back to Recipes"], 10, 24, function() UI:SetDisenchantMode(false) end)
+    p.back:SetPoint("TOPLEFT", f.left, "TOPLEFT", 6, -7)
+    p.back:SetPoint("TOPRIGHT", f.left, "TOPRIGHT", -6, -7)
+    p.back.text:SetTextColor(1, 0.82, 0)
+    UI:Tooltip(p.back, L["Leave Disenchanting Mode and show the Enchanting recipes again."])
+    local bar = CreateFrame("Frame", nil, p)
+    bar:SetHeight(22)
+    bar:SetPoint("TOPLEFT", p.back, "BOTTOMLEFT", 0, -VIEW_GAP)
+    bar:SetPoint("TOPRIGHT", p.back, "BOTTOMRIGHT", 0, -VIEW_GAP)
+    p.views = {}
+    local buttons = {}
+    for i, v in ipairs(VIEWS) do
+        local b = UI:Button(bar, L[v[2]], 10, 22, function()
+            UI.TabSound()
+            UI:SetDisenchantView(v[1])
+        end)
+        UI:Tooltip(b, L[v[3]], "ANCHOR_BOTTOM")
+        p.views[v[1]], buttons[i] = b, b
+    end
+    -- Three equal buttons across the bar, whatever its width.
+    local function Place(_, width)
+        local w = (width - (#buttons - 1) * VIEW_GAP) / #buttons
+        for i, b in ipairs(buttons) do
+            b:SetWidth(w)
+            b:SetPoint("LEFT", bar, "LEFT", (i - 1) * (w + VIEW_GAP), 0)
+        end
+    end
+    bar:SetScript("OnSizeChanged", Place)
+    Place(bar, f.left:GetWidth() - 12)
+end
+Mode.TOP_HEIGHT = 7 + 24 + VIEW_GAP + 22 -- from the panel's top edge to the view buttons' bottom edge
 
 -- An icon on the Overview's Enchanting card that opens Enchanting straight into the mode: your own once you know
 -- Disenchant (it casts Enchanting, as the card does, since addon code can't open a profession), or another

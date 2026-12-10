@@ -14,7 +14,7 @@ local WORKS_WITH = {
     { "Auctionator", "prices and cost totals" },
     { "Syndicator", "live bank counts and other characters' inventory" },
     { "Questie", "vendor, trainer and banker locations" },
-    { "Polestar & TomTom", "waypoints" },
+    { "Polestar, WaypointUI & TomTom", "waypoints" },
     { "EllesmereUI", "window skin" },
 }
 

@@ -245,6 +245,7 @@ UnitReaction
 unpack
 UpdateAddOnMemoryUsage
 UpdateUIPanelPositions
+WaypointUIAPI
 wipe
 WorldFrame
 xpcall

@@ -38,6 +38,8 @@ function UI:RefreshFilter()
     o.sortKey, o.sortDesc = db.sortKey, db.sortDesc
     o.favoritesOnly = db.favoritesOnly
     o.skill = select(2, RankInfo()) or 0
+    -- At 300 nothing gives a skill up, so the Skill Up filter is set aside (its choice is kept for the other professions).
+    if o.skill >= FP.MAX_SKILL then o.skillUp = "any" end
     self.filtered = FP.Recipes:GetFiltered(o)
     self.display = FP.Recipes:BuildDisplay(self.filtered, db.collapsedCategories, (self.search or "") ~= "", not db.hideCategories, db.favoritesOnly)
     if self.pendingRecipe and FP.Recipes.byID[self.pendingRecipe] then

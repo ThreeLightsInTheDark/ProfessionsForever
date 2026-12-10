@@ -172,6 +172,13 @@ function Shop:FillRowTooltip(row, tip)
         elseif FP.Waypoint:VendorNavAvailable(id) then vendor = FP.Waypoint:VendorSummary(id) end
     end
     if vendor then tip:AddLine(L["Sold by: %s"]:format(vendor), 1, 0.82, 0, true) end
+    -- A recipe that binds when picked up (the Skill Up Route lists those too) is never at auction.
+    if FP.RecipeItems[id] then
+        local bindType = select(14, C_Item.GetItemInfo(id))
+        if bindType == FP.BIND_PICKUP or bindType == FP.BIND_QUEST then
+            tip:AddLine(L["Binds when Picked Up: buy it from its vendor."], 1, 0.5, 0.3, true)
+        end
+    end
     local hints = { { L["Click: Quantity"], L["Click: change the quantity"] } }
     if vendor then hints[#hints + 1] = { L["Right: Vendor Waypoint"], L["Right-click: waypoint to the nearest vendor"] } end
     hints[#hints + 1] = { L["Ctrl: Auction House"], L["Ctrl-click: search the auction house"] }

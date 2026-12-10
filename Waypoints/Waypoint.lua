@@ -88,35 +88,97 @@ local function PolestarEnabled()
     return ok and on and true or false
 end
 
+-- WaypointUI's public API (WaypointUIAPI.Navigation, documented in its API.lua).
+local function WaypointUINav()
+    local api = C_AddOns.IsAddOnLoaded("WaypointUI") and _G.WaypointUIAPI and WaypointUIAPI.Navigation
+    if api and type(api.NewUserNavigation) == "function" and type(api.ClearUserNavigation) == "function"
+        and type(api.IsUserNavigationFlagged) == "function" then return api end
+end
+
+-- Our waypoints in WaypointUI carry this flag, as its other integrations tag theirs ("TomTom_Waypoint"). It keeps one
+-- waypoint, so the flagged one is ours.
+local WAYPOINTUI_FLAG = "ProfessionsForever_Waypoint"
+
+-- WaypointUI's "Track TomTom Waypoints" setting: then TomTom's waypoints show in WaypointUI too. Its API has no
+-- settings getter, so this reads its saved variable, where a setting never changed is absent and its default (on)
+-- applies.
+local function WaypointUITracksTomTom()
+    local db = _G.WaypointDB_Global
+    local on = type(db) == "table" and db.TomTomSupportEnabled
+    return on == nil or on == true
+end
+
+-- The navigators in Automatic's order, with whether each can take a waypoint now. FP.db.navigator picks one;
+-- "auto", or a pick that can't be used, takes the first usable one.
+local NAVIGATORS = {
+    { key = "polestar", name = "Polestar", usable = PolestarEnabled },
+    { key = "waypointui", name = "WaypointUI", usable = function() return WaypointUINav() ~= nil end },
+    { key = "tomtom", name = "TomTom", usable = TomTomInstalled },
+}
+W.NAVIGATORS = NAVIGATORS
+
 local function Navigator()
-    if PolestarEnabled() then return "polestar" end
-    if TomTomInstalled() then return "tomtom" end
+    local pick = FP.db.navigator
+    for _, n in ipairs(NAVIGATORS) do
+        if n.key == pick and n.usable() then return pick end
+    end
+    for _, n in ipairs(NAVIGATORS) do
+        if n.usable() then return n.key end
+    end
 end
 
 function W:NavAvailable()
     return Navigator() ~= nil
 end
 
--- For the options: which navigator waypoints go to and why, and whether that is a working setup.
--- Polestar's own integration setting decides between it and TomTom (see PolestarEnabled).
-function W:NavigatorStatus()
-    local polestar, tomtom, nav = PolestarAPI() ~= nil, TomTomInstalled(), Navigator()
-    if nav == "polestar" then
-        return L[tomtom and "Using Polestar: its \"Follow TomTom's arrow\" setting is on."
-            or "Using Polestar: its \"Let other addons set waypoints\" setting is on."], true
-    elseif nav == "tomtom" then
-        return L[polestar and "Using TomTom. To use Polestar instead, turn on \"Follow TomTom's arrow\" in Polestar's options."
-            or "Using TomTom."], true
-    elseif polestar then
-        return L["Polestar's \"Let other addons set waypoints\" setting is off, so waypoints can't be set. Turn it on in Polestar's options."], false
+-- Why the navigator picked in the options can't be used.
+local function PickProblem(pick)
+    for _, n in ipairs(NAVIGATORS) do
+        if n.key == pick then
+            if pick == "polestar" and PolestarAPI() then
+                return L[TomTomInstalled() and "Polestar's \"Follow TomTom's arrow\" setting is off, so it can't be used. Turn it on in Polestar's options."
+                    or "Polestar's \"Let other addons set waypoints\" setting is off, so it can't be used. Turn it on in Polestar's options."]
+            end
+            return L["%s isn't loaded."]:format(n.name)
+        end
     end
-    return L["Polestar or TomTom is needed for waypoints."], false
+end
+
+-- For the options: which navigator waypoints go to and why, and whether that is the setup asked for.
+-- Polestar is used only while its own integration setting is on (see PolestarEnabled).
+function W:NavigatorStatus()
+    local pick, nav = FP.db.navigator, Navigator()
+    local parts = {}
+    local fellBack = pick ~= "auto" and nav ~= pick
+    if fellBack then
+        parts[1] = PickProblem(pick)
+        if nav then parts[2] = L["Automatic is used instead."] end
+    end
+    local tomtom = TomTomInstalled()
+    if nav == "polestar" then
+        parts[#parts + 1] = L[tomtom and "Using Polestar: its \"Follow TomTom's arrow\" setting is on."
+            or "Using Polestar: its \"Let other addons set waypoints\" setting is on."]
+    elseif nav == "waypointui" then
+        parts[#parts + 1] = L["Using WaypointUI."]
+    elseif nav == "tomtom" then
+        parts[#parts + 1] = L[(pick == "auto" and PolestarAPI())
+            and "Using TomTom. To use Polestar instead, turn on \"Follow TomTom's arrow\" in Polestar's options."
+            or "Using TomTom."]
+        if WaypointUINav() and WaypointUITracksTomTom() then
+            parts[#parts + 1] = L["Its waypoints also show in WaypointUI, whose \"Track TomTom Waypoints\" setting is on."]
+        end
+    elseif pick == "auto" and PolestarAPI() then
+        parts[#parts + 1] = L["Polestar's \"Let other addons set waypoints\" setting is off, so waypoints can't be set. Turn it on in Polestar's options."]
+    else
+        parts[#parts + 1] = L["Polestar, WaypointUI or TomTom is needed for waypoints."]
+    end
+    return table.concat(parts, " "), nav ~= nil and not fellBack
 end
 
 -- For commands: explains what is missing when there is no navigator.
 function W:CheckNav()
     if Navigator() then return true end
-    FP:Print(L["Polestar or TomTom is needed for waypoints."])
+    FP:Print(L["Polestar, WaypointUI or TomTom is needed for waypoints."])
 end
 
 function W:Available(recipeID)
@@ -204,9 +266,36 @@ end
 
 -- Only one waypoint of ours at a time. TomTom's own clearing is unreliable here, so we remove it on arrival too.
 local active
-local ARRIVE_YARDS = 20
+
+-- How close counts as arriving, in yards: the navigator's own distance where it has one, else 5.
+-- TomTom: its "Clear waypoint distance" setting (0: it never clears them, and neither do we).
+-- Polestar: the radius its arrow shows Arrived within (Polestar.Nav.DEFAULT_RADIUS, an internal; 5 if it goes).
+-- WaypointUI has no such distance.
+local ARRIVE_YARDS = 5
+local function ArriveYards(mine)
+    if mine.uid then
+        local p = TomTom.profile and TomTom.profile.persistence
+        return type(p) == "table" and tonumber(p.cleardistance) or ARRIVE_YARDS
+    elseif mine.polestar then
+        local r = Polestar.Nav and Polestar.Nav.DEFAULT_RADIUS
+        return type(r) == "number" and r or ARRIVE_YARDS
+    end
+    return ARRIVE_YARDS
+end
 
 function W:HasActive() return active ~= nil end
+
+-- Whether WaypointUI's waypoint is still ours: not cleared there, nor replaced by another.
+local function IsOurWaypointUI()
+    local api = WaypointUINav()
+    return api ~= nil and api.IsUserNavigationFlagged(WAYPOINTUI_FLAG)
+end
+
+-- WaypointUI keeps its waypoint over a reload or logout, but which waypoint is ours is forgotten then. Cleared as the
+-- UI unloads, as TomTom's are (placed with persistent = false) and as WaypointUI does for its TomTom ones.
+FP:RegisterEvent("ADDONS_UNLOADING", function()
+    if IsOurWaypointUI() then pcall(WaypointUINav().ClearUserNavigation) end
+end)
 
 -- The recipe the active waypoint leads to where it is learned (W:ForRecipe set it); nil for any other waypoint.
 function W:ActiveRecipe() return active and active.recipe end
@@ -236,6 +325,8 @@ function W:Clear()
                 pcall(N.ReleaseTarget)
             end
         end
+    elseif active.waypointui then
+        if IsOurWaypointUI() then pcall(WaypointUINav().ClearUserNavigation) end
     elseif _G.TomTom and TomTom.RemoveWaypoint then
         pcall(TomTom.RemoveWaypoint, TomTom, active.uid)
     end
@@ -312,10 +403,15 @@ local function Place(uiMap, x, y, title)
         mine = { polestar = true, title = title }
         HookArrow()
     elseif nav == "tomtom" then
-        local uid = TomTom:AddWaypoint(uiMap, x, y, { title = title, persistent = false, crazy = true,
-            cleardistance = ARRIVE_YARDS, arrivaldistance = ARRIVE_YARDS })
+        -- No clear or arrival distance: TomTom's own settings apply.
+        local uid = TomTom:AddWaypoint(uiMap, x, y, { title = title, persistent = false, crazy = true })
         if not uid then return end
         mine = { uid = uid }
+    elseif nav == "waypointui" then
+        local ok, placed = pcall(WaypointUINav().NewUserNavigation,
+            { name = title, mapID = uiMap, x = x * 100, y = y * 100, flags = WAYPOINTUI_FLAG })
+        if not (ok and placed) then return end
+        mine = { waypointui = true }
     else
         return
     end
@@ -325,10 +421,13 @@ local function Place(uiMap, x, y, title)
     RefreshButton()
     if mine.polestar then WatchRoute(mine, title) end
     local tc, tx, ty = WorldPos(uiMap, x, y)
+    local yards = ArriveYards(mine)
     mine.ticker = C_Timer.NewTicker(1, function()
         if active ~= mine then return end
+        -- Cleared or replaced in WaypointUI: ours is gone (W:Clear leaves another waypoint there alone).
+        if mine.waypointui and not IsOurWaypointUI() then return W:Clear() end
         local pc, px, py = PlayerWorldPos()
-        if pc and pc == tc and sqrt((px - tx) ^ 2 + (py - ty) ^ 2) <= ARRIVE_YARDS then W:Clear() end
+        if yards > 0 and pc and pc == tc and sqrt((px - tx) ^ 2 + (py - ty) ^ 2) <= yards then W:Clear() end
     end)
 end
 W.Place = Place
@@ -345,6 +444,34 @@ function W.PlaceNearest(pick, dist, title, nearKey, farKey, ...)
     if dist then args[#args + 1] = dist end
     FP:Print(L[dist and nearKey or farKey]:format(unpack(args)))
 end
+
+-- Places a waypoint at one of `cands` ({ uiMap, x, y, name or npc, area or zone }, in the order to offer them: the
+-- nearest first) and says in chat who it leads to and how far that is. `key` names what the waypoint is for: asked
+-- again for the same key while that waypoint stands, the next one is taken, and after the last the first again, so
+-- a place the nearest-first order can't know is out of reach (a level 10 and the Defias Profiteer) is clicked past.
+-- `title(where)` is the waypoint's title, `what` an optional lead for the chat line ("Coal: Name in Zone"), and
+-- `nameOf(pick)` the name of a candidate that carries none. With `stay`, asking again keeps the one it is on.
+-- Returns the candidate.
+function W.PlaceNext(key, cands, title, what, nameOf, stay)
+    local n = #cands
+    local at = active and active.cycle == key and (stay and math.min(active.at, n) or active.at % n + 1) or 1
+    local pick = cands[at]
+    local where = W.Where(pick.name or pick.npc or (nameOf and nameOf(pick)) or "?", pick.area or pick.zone)
+    Place(pick.uiMap, pick.x, pick.y, title(where, pick))
+    if active then active.cycle, active.at = key, at end
+    local dist = W.DistanceTo(pick)
+    local text = what and ("%s: %s"):format(what, where) or where
+    if n > 1 then
+        FP:Print(dist and L["Waypoint set: %s (about %d yards). %d of %d: click again for the next."]:format(text, dist, at, n)
+            or L["Waypoint set: %s (on another continent). %d of %d: click again for the next."]:format(text, at, n))
+    else
+        FP:Print(dist and L["Waypoint set: %s (about %d yards)"]:format(text, dist) or L["Waypoint set: %s (on another continent)"]:format(text))
+    end
+    return pick
+end
+
+-- A copy of `cands` nearest first (W.SortNearest), for lists that are kept and must not be reordered.
+function W.Nearest(cands) return W.SortNearest({ unpack(cands) }) end
 
 ---------------------------------------------------------------------------
 -- Questie helpers shared by the vendor, trainer and banker files

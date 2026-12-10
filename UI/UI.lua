@@ -228,7 +228,7 @@ function UI:CreateTitleBar(f)
     f.clearWay:SetShown(FP.Waypoint:HasActive())
     self:Tooltip(f.clearWay, function(tip)
         tip:AddLine(L["Clear Waypoint"])
-        tip:AddLine(L["Removes the waypoint ProfessionsForever set in Polestar or TomTom. It also clears itself when you arrive."], 1, 1, 1, true)
+        tip:AddLine(L["Removes the waypoint ProfessionsForever set in Polestar, WaypointUI or TomTom. It also clears itself when you arrive."], 1, 1, 1, true)
     end, "ANCHOR_BOTTOM")
     f.title:SetPoint("RIGHT", f.clearWay, "LEFT", -4, 0)
 end

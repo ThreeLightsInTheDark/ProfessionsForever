@@ -318,7 +318,7 @@ function UpdateDetailActions(d, e, ev, one, count, sourceKnown)
     local tracked = false
     if e.learned and not linked then tracked = C_TradeSkillUI.IsRecipeTracked(e.id, false) and true or false end
     -- The track check box: a learned recipe's reagents in the objective tracker, or for one that isn't learned our
-    -- waypoint to where it is learned, which needs a known source and Polestar or TomTom.
+    -- waypoint to where it is learned, which needs a known source and Polestar, WaypointUI or TomTom.
     local canTrack = e.learned or (sourceKnown and FP.Waypoint:NavAvailable())
     d.track.label:SetText(e.learned and L["Track Recipe"] or L["Track Location"])
     d.track:SetChecked(e.learned and tracked or not e.learned and FP.Waypoint:ActiveRecipe() == e.id)

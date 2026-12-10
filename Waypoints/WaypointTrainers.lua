@@ -110,6 +110,11 @@ function W.SkillBook(skillLine, rank, maxRank)
     if book and maxRank == JOURNEYMAN_CAP and (rank or 0) >= BOOK_MIN_SKILL then return book end
 end
 
+-- The book that teaches a rank, for a secondary profession's Expert; nil for a rank a trainer teaches.
+function W.RankBook(skillLine, cap)
+    return cap == EXPERT_CAP and EXPERT_BOOKS[skillLine] or nil
+end
+
 function W.SkillBookName(book)
     local name = C_Item.GetItemNameByID(book)
     if not name then C_Item.RequestLoadItemDataByID(book) end
@@ -196,12 +201,12 @@ function W:NearestTrainer(profession, cap)
         local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == true end)
         if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == nil end) end
 
-        local pick, dist = W.PickNearest(pool)
-        if not pick then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
+        if #pool == 0 then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
+        -- Nearest first; asked again while the waypoint stands, the next one.
         local label = ("%s (%s)"):format(profession, _G[RANK_GLOBALS[wanted / RANK_STEP]])
-        local where = W.Where(pick.name or (db and db.QueryNPCSingle(pick.id, "name")) or "?", pick.area)
-        W.PlaceNearest(pick, dist, ("%s (%s)"):format(where, pick.sub),
-            "Nearest %s trainer: %s (about %d yards)", "Nearest %s trainer: %s (on another continent)", label, where)
+        W.PlaceNext("trainer:" .. profession .. ":" .. wanted, W.SortNearest(pool),
+            function(where, pick) return ("%s (%s)"):format(where, pick.sub) end, label,
+            function(pick) return db and db.QueryNPCSingle(pick.id, "name") end)
     end)
 end
 
@@ -285,6 +290,17 @@ function W.HasTrainer(recipeID)
         end
     end
     return false
+end
+
+-- What a trainer asks for a rank of a profession, by the cap it gives, in copper, and whether that was seen in
+-- Forever (else it is 1.12's): what your own trainer windows showed, then other players' recordings, then the
+-- built-in data. Nil when nothing is known.
+function W.RankPrice(skillLine, cap)
+    local own, recorded = FP.db.trainerRanks[skillLine], FP.NpcData.trainerRanks[skillLine]
+    local seen = own and own[cap] or recorded and recorded[cap]
+    if seen then return seen, true end
+    local built = FP.RankTrainerPrices[skillLine] and FP.RankTrainerPrices[skillLine][cap]
+    if built then return built[1], built[2] or false end
 end
 
 -- What a trainer asks for the recipe: the skill, the cost in copper, and whether that was seen in Forever (else it
@@ -427,6 +443,29 @@ local function BasePrice(cost)
     return fits or cost
 end
 
+-- The skill line of the profession a trainer names (GetTrainerServiceSkillLine and GetTrainerServiceSkillReq give
+-- its name in the client's language), among the professions with recipes; nil for any other.
+local function LineNamed(name)
+    for line in pairs(FP.RecipeLines) do
+        if C_TradeSkillUI.GetTradeSkillDisplayName(line) == name then return line end
+    end
+end
+
+-- Notes what the trainer asks for its ranks, `prices` = [cap] = cost in copper, for the leveling route's totals:
+-- the trainer's own price, a reputation discount taken back out as for recipes. A price of nothing isn't kept, as it
+-- isn't known whether a rank you already have shows its price.
+local function RecordRankPrices(skillName, prices, reaction)
+    local line = skillName and LineNamed(skillName)
+    if not line then return end
+    for cap, cost in pairs(prices) do
+        if cost > 0 then
+            local t = FP.db.trainerRanks[line] or {}
+            FP.db.trainerRanks[line] = t
+            t[cap] = reaction >= HONORED and BasePrice(cost) or cost
+        end
+    end
+end
+
 local function ScanTrainer()
     if not IsTradeskillTrainer() then return end -- class, riding and weapon trainers are none of our business
     -- The trainer itself is remembered whether or not the client lets us read its recipe list.
@@ -483,16 +522,23 @@ local function ScanTrainer()
     entry.skill = top or entry.skill -- a list with every recipe learned and hidden names no skill
     -- The rank rows: at the top of the list, before the first recipe, each making no item, of the trainer's
     -- profession, and asking the skill a rank asks.
-    local isRecipe, rows = {}, {}
+    local isRecipe, rows, prices = {}, {}, {}
     for _, service in pairs(from) do isRecipe[service] = true end
     for _, service in ipairs(services) do
         if isRecipe[service] then break end
-        if service.line and service.line == entry.skill and RANK_BY_SKILL[service.rank] then rows[#rows + 1] = RANK_BY_SKILL[service.rank] end
+        local cap = service.line and service.line == entry.skill and RANK_BY_SKILL[service.rank]
+        if cap then
+            rows[#rows + 1] = cap
+            prices[cap] = service.cost
+        end
     end
     -- With its rank filtered out of the list, the box's index lies past the list's end (28 of 18 at Lucan Cordell
     -- with Already Known unticked, 2026-12-04): what it points at is then not a row of the list, and is left unread.
     local boxHidden = step and step > GetNumTrainerServices()
     RecordRanks(entry, not boxHidden and step or nil, rows, complete and not boxHidden)
+    local boxCap = step and not boxHidden and RANK_BY_SKILL[select(2, GetTrainerServiceSkillReq(step))]
+    if boxCap then prices[boxCap] = (GetTrainerServiceCost(step)) end
+    RecordRankPrices(entry.skill, prices, reaction)
     FP.GuidePanel:Invalidate() -- the leveling route goes by the skill a trainer asks
     if learned > 0 then FP:Print(L["Learned %d recipes from %s."]:format(learned, npc)) end
     if noted > 0 then FP:Print(L["Noted %d recipes that %s does not teach."]:format(noted, npc)) end

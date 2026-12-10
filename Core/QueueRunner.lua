@@ -98,6 +98,13 @@ end
 
 -- Ends the batch under way, whose entry has reached its skill. The craft being cast is still counted when it
 -- succeeds (OnEvent), and the batch is over then; with none being cast it is over now.
+-- The skill a route's entry is crafted to for now: where it ends, or the cap of the rank trained when that comes
+-- first (the Skill Up Route queues a recipe's steps past a rank to train as one entry). No craft gives a skill up
+-- at the cap, so the entry waits there for the training.
+local function Target(q, p)
+    return math.min(q.untilSkill, p.maxRank or q.untilSkill)
+end
+
 local function StopBatch(run)
     local stop = StopCall()
     if not stop then return end
@@ -109,7 +116,7 @@ local function StopBatch(run)
         if not UnitCastingInfo("player") then return Queue:FinishBatch() end
         -- The next craft began before the skill up was known, and only the player can cancel a cast.
         local q = run.entry
-        local msg = L["%s: skill %d reached. Click Stop Craft or move to cancel the craft under way."]:format(q.name, q.untilSkill)
+        local msg = L["%s: skill %d reached. Click Stop Craft or move to cancel the craft under way."]:format(q.name, Target(q, Profession(q.skillLine)))
         FP:Print(msg)
         Queue:SetStatus(msg)
         Queue:ShowNotice(msg)
@@ -161,6 +168,23 @@ local function WantsMore(q)
     return rank < q.untilSkill and rank < (p.maxRank or 0) and (FP.Recipes:SkillUpChance(q.id, rank, FP.Recipes:OwnSkillUpBonus()) or 0) > 0
 end
 
+-- Gives a route's entry that ran out of crafts short of its skill more of them, and says so in chat: as many as it
+-- should still take when batches can be stopped, else one at a time, which is said once for the entry.
+local toldOneMore = setmetatable({}, { __mode = "k" })
+local function AddMore(q)
+    local p = Profession(q.skillLine)
+    if StopCall() then
+        q.qty = ExpectedCrafts(q, p)
+        FP:Print(L["%s: skill %d of %d after the crafts planned. Added %d more to the queue."]:format(q.name, p.rank or 0, q.untilSkill, q.qty))
+    else
+        q.qty = 1
+        if not toldOneMore[q] then
+            toldOneMore[q] = true
+            FP:Print(L["%s: skill %d of %d after the crafts planned. It is crafted on, one at a time, until skill %d."]:format(q.name, p.rank or 0, q.untilSkill, q.untilSkill))
+        end
+    end
+end
+
 -- A skill up may have finished one of the route's entries. After the event's other handlers, so the professions
 -- are read fresh.
 FP:RegisterEvent("SKILL_LINES_CHANGED", function()
@@ -168,7 +192,7 @@ FP:RegisterEvent("SKILL_LINES_CHANGED", function()
         local run = Queue.run
         local q = run and run.batch and not run.stopping and run.entry
         local p = q and q.untilSkill and Profession(q.skillLine)
-        if p and (p.rank or 0) >= q.untilSkill then StopBatch(run) end
+        if p and (p.rank or 0) >= Target(q, p) then StopBatch(run) end
         if Queue:DropReached() then FP:Changed("queue") end
     end)
 end)
@@ -268,6 +292,13 @@ local function UsefulCrafts(q)
     return useful + math.max(own, 0), shared
 end
 
+-- Whether a route's entry waits for a rank to be trained: its skill is not reached (DropReached takes those off)
+-- and the profession is at the cap of the rank trained.
+local function AtCap(q)
+    local p = q.untilSkill and Profession(q.skillLine)
+    return p ~= nil and (p.rank or 0) >= (p.maxRank or 0)
+end
+
 function Queue:NextEntry()
     self:DropReached()
     for _, q in ipairs(self:Data()) do
@@ -278,6 +309,10 @@ function Queue:NextEntry()
                 self.skip[q] = true
                 self.unlearned = self.unlearned + 1
                 FP:Print(L["Skipping %s: not learned."]:format(q.name))
+            elseif AtCap(q) then
+                self.skip[q] = true
+                self.capped = self.capped + 1
+                FP:Print(L["Skipping %s: train the next rank first. Your skill is at this rank's cap."]:format(q.name))
             elseif q.enchant then
                 -- An enchant goes onto an item the player picks, so it is planned and shopped for here and applied
                 -- with the Enchant button; OnEvent counts each one off.
@@ -327,6 +362,7 @@ function Queue:Step(fromClick)
         if self.cooling > 0 then msg = msg .. " " .. L["%d recipes skipped (on cooldown)."]:format(self.cooling) end
         if self.noTools > 0 then msg = msg .. " " .. L["%d recipes skipped (missing tools)."]:format(self.noTools) end
         if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (not learned)."]:format(self.unlearned) end
+        if self.capped > 0 then msg = msg .. " " .. L["%d recipes skipped (rank to train)."]:format(self.capped) end
         if self.enchants > 0 then msg = msg .. " " .. L["%d enchant(s) left to apply with the Enchant button."]:format(self.enchants) end
         local e = FirstEnchant(self)
         if not e then return self:Stop(msg) end
@@ -385,7 +421,7 @@ function Queue:StartCraft(q)
         -- Without a way to stop it, a batch is no longer than the points still to gain: even with a skill up on
         -- every craft, none is wasted.
         local stoppable = StopCall() ~= nil
-        if not stoppable then n = math.min(n, math.max(1, q.untilSkill - (p.rank or 0))) end
+        if not stoppable then n = math.min(n, math.max(1, Target(q, p) - (p.rank or 0))) end
         if not self.routeTold[q] then
             self.routeTold[q] = true
             FP:Print(L[stoppable and "%s is a Skill Up Route step: the queue stops it when skill %d is reached."
@@ -436,7 +472,7 @@ local function CreditOne(entry)
             if q.auto then q.auto = q.auto > 1 and q.auto - 1 or nil end
             -- The route's step is not at its skill yet: one more craft, or with batches that can be stopped, as
             -- many as it should still take.
-            if q.qty <= 0 and WantsMore(q) then q.qty = StopCall() and ExpectedCrafts(q, Profession(q.skillLine)) or 1 end
+            if q.qty <= 0 and WantsMore(q) then AddMore(q) end
             if q.qty <= 0 then table.remove(data, i) end
             return
         end
@@ -508,7 +544,7 @@ function Queue:StartRun()
         return self:Step(true)
     end
     if run or #self:Data() == 0 then return end
-    self.skip, self.skipped, self.cooling, self.noTools, self.unlearned, self.enchants, self.run = {}, 0, 0, 0, 0, 0, {}
+    self.skip, self.skipped, self.cooling, self.noTools, self.unlearned, self.capped, self.enchants, self.run = {}, 0, 0, 0, 0, 0, 0, {}
     self.skippedNames = {} -- the entries skipped for want of materials, for the status line
     self.routeTold = {} -- the route's entries whose short batches were explained in chat this run
     self:Step(true)

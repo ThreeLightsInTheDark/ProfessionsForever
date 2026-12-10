@@ -20,8 +20,8 @@ local ADDONS = {
         adds = "Prices for recipe profit, crafting costs, the shopping list and disenchant values. Your shopping list as an Auctionator list, kept in sync. A Search button in the recipe panel for its reagents." },
     { key = "int_blackwater", name = "Blackwater Forever", loaded = function() return Loaded("BlackwaterForever") end,
         adds = "Keeps the neutral auction house's prices out of Auctionator's, so its prices are always your faction's, and shows both on Auctionator's tooltip lines. ProfessionsForever takes the neutral price from it." },
-    { key = "int_waypoints", name = "Polestar & TomTom", loaded = function() return _G.Polestar ~= nil or _G.TomTom ~= nil end,
-        adds = "Waypoints and the arrow to vendors, trainers and bankers." },
+    { key = "int_waypoints", name = "Waypoints", loaded = function() return Loaded("Polestar", "WaypointUI", "TomTom") end,
+        adds = "Waypoints and the arrow to vendors, trainers and bankers, through Polestar, WaypointUI or TomTom." },
     { key = "int_questie", name = "Questie", loaded = function() return Loaded("Questie", "QuestieDB") end,
         adds = "More vendor, trainer and banker locations for waypoints." },
     { key = "int_syndicator", name = "Syndicator", loaded = function() return Loaded("Syndicator") end,
@@ -152,6 +152,32 @@ end
 function O.BuildIntWaypoints(page)
     local db, a = FP.db, ByKey("int_waypoints")
     Header(page, a)
+    local nav = O.DropList(page, L["Navigator"], function()
+        for _, n in ipairs(FP.Waypoint.NAVIGATORS) do
+            if n.key == db.navigator then return n.name end
+        end
+        return L["Automatic"]
+    end, function()
+        local items = { { text = L["Automatic"], checked = db.navigator == "auto", onSelect = function()
+            db.navigator = "auto"
+            O:Refresh()
+        end } }
+        for _, n in ipairs(FP.Waypoint.NAVIGATORS) do
+            items[#items + 1] = { text = n.name, checked = db.navigator == n.key, onSelect = function()
+                db.navigator = n.key
+                O:Refresh()
+            end }
+        end
+        return items
+    end)
+    UI:Tooltip(nav, L["Which addon ProfessionsForever's waypoints go to. Automatic uses the first of Polestar (while its own setting for other addons' waypoints is on), WaypointUI and TomTom that can take them."])
+    AddonCheck(page, L["Print Multi-Step Polestar Routes to Chat"], _G.Polestar ~= nil,
+        function() return db.printRoutes end, function(v) db.printRoutes = v end,
+        L["When ProfessionsForever sets a waypoint and Polestar's route there has more than one step (a flight, a boat, the Hearthstone), the steps are printed to chat."])
+    AddonCheck(page, L["Waypoint to the Trainer When Queuing a Route Step"], true,
+        function() return db.guideTrainerWaypoint end, function(v) db.guideTrainerWaypoint = v end,
+        L["When you queue a Skill Up Route step whose recipe you still have to learn from a trainer, and your skill is high enough to learn it, the waypoint is set to the nearest trainer who teaches it. Off: right-click the step for the waypoint."])
+    -- Last on the page, as its length changes with the setup.
     local status = UI:Text(page, -1)
     status:SetPoint("TOPLEFT", page, "TOPLEFT", 8, page.y - 4)
     status:SetPoint("RIGHT", page, "RIGHT", 0, 0)
@@ -161,13 +187,9 @@ function O.BuildIntWaypoints(page)
         status:SetText(text)
         if ok then status:SetTextColor(0.8, 0.8, 0.8) else status:SetTextColor(1, 0.6, 0.2) end
     end)
-    page.y = page.y - 36
-    AddonCheck(page, L["Print Multi-Step Polestar Routes to Chat"], _G.Polestar ~= nil,
-        function() return db.printRoutes end, function(v) db.printRoutes = v end,
-        L["When ProfessionsForever sets a waypoint and Polestar's route there has more than one step (a flight, a boat, the Hearthstone), the steps are printed to chat."])
 end
 
-function O.ResetIntWaypoints() O.ResetKeys("printRoutes") end
+function O.ResetIntWaypoints() O.ResetKeys("navigator", "printRoutes", "guideTrainerWaypoint") end
 
 function O.BuildIntQuestie(page)
     local db, a = FP.db, ByKey("int_questie")

@@ -422,7 +422,7 @@ Page({ key = "integrations", label = "Integrations", cat = true })
 Page({ key = "int_auctionator", parent = "integrations", label = "Auctionator", build = O.BuildIntAuctionator,
     reset = O.ResetIntAuctionator })
 Page({ key = "int_blackwater", parent = "integrations", label = "Blackwater Forever", build = O.BuildIntBlackwater })
-Page({ key = "int_waypoints", parent = "integrations", label = "Polestar & TomTom", build = O.BuildIntWaypoints,
+Page({ key = "int_waypoints", parent = "integrations", label = "Waypoints", build = O.BuildIntWaypoints,
     reset = O.ResetIntWaypoints })
 Page({ key = "int_questie", parent = "integrations", label = "Questie", build = O.BuildIntQuestie, reset = O.ResetIntQuestie })
 Page({ key = "int_syndicator", parent = "integrations", label = "Syndicator", build = O.BuildIntSyndicator,

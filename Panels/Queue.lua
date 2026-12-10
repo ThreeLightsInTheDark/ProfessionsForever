@@ -243,14 +243,35 @@ local function RowClick(row)
     local view = Queue:ViewKey()
     local q = row.index and Queue:Data(view)[row.index]
     if not q or UI.LinkToChat(C_TradeSkillUI.GetRecipeLink(q.id)) then return end
-    -- Another character's recipe can't be opened here, and switching profession would break a running queue.
-    if view or Queue.run or not q.skillLine then return end
+    -- Another character's recipe can't be opened here.
+    if view or not q.skillLine then return end
+    -- Switching profession would break a running queue; a recipe of the open one only changes what is shown.
+    if Queue.run and not Queue:IsOpen(q) then
+        return FP:Print(L["Stop the queue to open %s: it is in another profession."]:format(q.name))
+    end
     UI:OpenRecipe(q.id, q.skillLine)
 end
 
--- A row's tooltip: its skill up plan, why it is marked, and what it still lacks from where.
+-- A row's tooltip: the item made and its icon, then RowDetail, then what a click does.
+local RowDetail
 local function RowTooltip(row)
-    if not (row.missing or row.fromBank or row.fromMail or row.fromAlts or row.noTools or row.unlearned or row.enchant or row.plan or row.untilSkill) then return false end
+    local view = Queue:ViewKey()
+    local q = row.index and Queue:Data(view)[row.index]
+    if not q then return false end
+    -- The item it makes, as the recipe list shows it, under the recipe's name when it makes none (an enchant).
+    if q.output then
+        GameTooltip:SetItemByID(q.output.itemID)
+        GameTooltip:AddLine(" ")
+    else
+        GameTooltip:AddLine(q.name, 1, 1, 1)
+    end
+    UI:ShowTooltipIcon(q.icon)
+    RowDetail(row)
+    if not view and q.skillLine then UI.AddHint(GameTooltip, L["Click: open this recipe"]) end
+end
+
+-- Its skill up plan, why it is marked, and what it still lacks from where.
+function RowDetail(row)
     local plan = row.plan
     if plan then
         local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB

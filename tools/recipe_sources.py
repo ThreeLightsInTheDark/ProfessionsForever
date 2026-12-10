@@ -353,7 +353,9 @@ class ForeverDBNet:
     def add(self, item_spell, sources, forever_db):
         """Adds, for the recipe items: each vendor seen selling it in Forever, whose supply is limited or not as seen
         there, whatever 1.12's data says; and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
-        of forever-db (the item facts carry names, not ids). Returns the lines to report."""
+        of forever-db (the item facts carry names, not ids). A name that matches none or several is listed in
+        self.unmatched, unless the sources added before this one already have the recipe from one of them. Returns
+        the lines to report."""
         npc_ids, quest_ids = {}, {}
         for table, index in (("npc", npc_ids), ("quest", quest_ids)):
             for key, raw in forever_db.raw[table].items():
@@ -383,7 +385,11 @@ class ForeverDBNet:
                 else:
                     continue
                 if len(ids) != 1:
-                    self.unmatched.append(f"item {item}: {fact} ({len(ids)} of that name)")
+                    # Several creatures or quests share the name (forever-db keeps entries the world doesn't use,
+                    # such as a second Mekgineer Thermaplugg). When another source already credits one of them with
+                    # this recipe, the fact is that same drop or quest and there is nothing left to report.
+                    if not any(i in sources.by_spell.get(spell, {}).get(kind, {}) for i in ids):
+                        self.unmatched.append(f"item {item}: {fact} ({len(ids)} of that name)")
                 elif ids[0] not in sources.by_spell.get(spell, {}).get(kind, {}):
                     sources.add(spell, kind, ids[0], "n", chance)
                     self.count += 1

@@ -65,6 +65,9 @@ FLAG_VENDOR, FLAG_TRAINER, FLAG_BANKER = 0x4, 0x10, 0x100  # UNIT_NPC_FLAG_* of 
 # spell_template effect 36 learns a spell: most trainer rows are such 1.12 teaching spells ("Journeyman Mining",
 # "Smelt Thorium"). Forever's client no longer has them, so they are decoded from the dump.
 LEARN_SPELL = 36
+# spell_template effect 118 raises a skill's cap: the spell a rank teaches ("Alchemy", learned by "Journeyman
+# Alchemist"), its EffectMiscValue the skill line.
+SKILL_STEP = 118
 # Instance map -> (the areatrigger_teleport row that leaves it by its front door, the zone map that door is on), for
 # Uldaman (Badlands) and Razorfen Downs (The Barrens): where a trainer inside that dungeon is placed.
 DUNGEON_EXITS = {70: (288, 1418), 129: (444, 1413)}
@@ -350,13 +353,15 @@ def generate(tables, sql, tdb):
             recipe_skill.setdefault(spell, line)
     recipes = recipe_sources.recipes(tables)
     sources = recipe_sources.Sources()
-    learns, classic_spells = {}, {}
+    learns, classic_spells, skill_step = {}, {}, {}
     for r in records(sql["spell_template"]):
         if r["Id"] in recipes:
             classic_spells[r["Id"]] = r
         for i in "123":
             if r[f"Effect{i}"] == LEARN_SPELL and r[f"EffectTriggerSpell{i}"]:
                 learns.setdefault(r["Id"], r[f"EffectTriggerSpell{i}"])
+            if r[f"Effect{i}"] == SKILL_STEP and r[f"EffectMiscValue{i}"] in PROFESSIONS:
+                skill_step[r["Id"]] = r[f"EffectMiscValue{i}"]
     teleports = {r["id"]: r for r in records(sql["areatrigger_teleport"])}
     exits = {instance: (teleports[trigger], ui) for instance, (trigger, ui) in DUNGEON_EXITS.items()}
 
@@ -394,10 +399,20 @@ def generate(tables, sql, tdb):
     # recipe spell -> {(skill needed to learn it, cost in copper)} of 1.12's trainers, a price recorded with the
     # Honored discount put back to the trainer's own (base_price); `undiscounted` are the recipes that had one.
     classic_learn, undiscounted = {}, set()
+    # A rank's teaching spell ("Journeyman Alchemist") learns the spell that raises its profession's cap; (skill
+    # line, cap) for a rank's spell and the skill it asks, None for any other.
+    def rank_of(spell, skill):
+        line = skill_step.get(learns.get(spell))
+        return (line, RANK_CAPS[skill]) if line and skill in RANK_CAPS else None
+    # (skill line, cap) -> {cost in copper} of 1.12's trainers, discounted prices put back.
+    classic_ranks = {}
     for table in ("npc_trainer", "npc_trainer_template"):
         for r in records(sql[table]):
             trainer_reqs.setdefault((table.endswith("template"), r["entry"]), set()).add((r["spell"], r["reqskillvalue"]))
             spell = learns.get(r["spell"], r["spell"])
+            rank = rank_of(r["spell"], r["reqskillvalue"])
+            if rank:
+                classic_ranks.setdefault(rank, set()).add(base_price(r["spellcost"]))
             if spell in recipes:
                 cost = base_price(r["spellcost"])
                 undiscounted.update({spell} if cost != r["spellcost"] else ())
@@ -456,6 +471,8 @@ def generate(tables, sql, tdb):
             if items or sold:
                 v = dict(entry)
                 v["items"] = items
+                # The reagents it sells in a limited supply: Have Main Materials counts only the rest as always for sale.
+                v["limited"] = [item for item in items if stock[item]]
                 out["vendors"][t["Entry"]] = v
             for item, limited in sold.items():
                 sources.add(item_recipe[item], "L" if limited else "V", t["Entry"], "c")
@@ -485,6 +502,21 @@ def generate(tables, sql, tdb):
     # recipe spell -> (skill needed to learn it, cost in copper, seen on a Forever build); the lowest skill listed.
     trainer_learn = {spell: (*min(learn), False) for spell, learn in classic_learn.items()}
     trainer_learn.update({spell: (*learn, True) for spell, learn in forever_learn.items()})
+    # (skill line, cap) -> (cost in copper, seen on a Forever build) of each rank: Forever's rows, else 1.12's. Of
+    # several prices the dearest, as a lower one is a discounted recording. 1.12 asks 10% less for some professions'
+    # ranks (Journeyman Tailor 450, Expert Miner 4500) than for the rest, and wherever Forever's price of such a rank
+    # was seen it is the round one (500, 5000), so a 1.12 price 10% under what Forever asks for the same rank of
+    # another profession is taken to be that price.
+    forever_ranks = {}
+    for r in records(tdb["trainer_spell"]):
+        rank = r["VerifiedBuild"] >= FOREVER_BUILDS and rank_of(r["SpellId"], r["ReqSkillRank"])
+        if rank:
+            forever_ranks.setdefault(rank, set()).add(r["MoneyCost"])
+    forever_rank_costs = {(cap, max(costs)) for (_, cap), costs in forever_ranks.items()}
+    def round_rank(cap, cost):
+        return next((c for k, c in forever_rank_costs if k == cap and c * (100 - HONORED) // 100 == cost), cost)
+    rank_prices = {rank: (round_rank(rank[1], max(costs)), False) for rank, costs in classic_ranks.items()}
+    rank_prices.update({rank: (max(costs), True) for rank, costs in forever_ranks.items()})
     classic_npcs = {t["Entry"] for t in records(sql["creature_template"])}
     tdb_templates = {t["entry"]: t for t in records(tdb["creature_template"]) if t["npcflag"] & FLAG_TRAINER}
     tdb_spawns = {}
@@ -613,7 +645,9 @@ def generate(tables, sql, tdb):
         stats[f"with {kind}"] = sum(1 for by_kind in sources.by_spell.values() if by_kind.get(kind))
     stats.update({"new in Forever": sum(1 for t in tagged.values() if t == "N"), "changed in Forever": sum(1 for t in tagged.values() if t != "N")})
     stats["recipes asking a specialization"] = len(specs)
-    return out, sources, trainer_learn, tagged, item_spell, quests, specs, (droppers, dungeons), stats
+    stats["ranks with a price"] = len(rank_prices)
+    stats["ranks seen on a Forever build"] = sum(1 for v in rank_prices.values() if v[1])
+    return out, sources, (trainer_learn, rank_prices), tagged, item_spell, quests, specs, (droppers, dungeons), stats
 
 
 def lua_string(text):
@@ -637,6 +671,8 @@ def entry_text(e):
         parts.append(f'ranks = ",{",".join(map(str, e["ranks"]))},"')
     if e.get("items"):
         parts.append(f'items = ",{",".join(map(str, e["items"]))},"')
+    if e.get("limited"):
+        parts.append(f'limited = ",{",".join(map(str, e["limited"]))},"')
     return "{ " + ", ".join(parts) + " }"
 
 
@@ -680,7 +716,8 @@ def render_not_sold(banned):
     return "\n".join(lines) + "\n"
 
 
-def render_learn(trainer_learn):
+def render_learn(learn):
+    trainer_learn, rank_prices = learn
     lines = [
         "",
         "-- [recipe spell ID] = { skill needed to learn it from a trainer, cost in copper, true when seen on a Forever build (else 1.12's) }",
@@ -689,6 +726,13 @@ def render_learn(trainer_learn):
     for spell in sorted(trainer_learn):
         skill, cost, seen = trainer_learn[spell]
         lines.append(f"    [{spell}] = {{ {skill}, {cost}{', true' if seen else ''} }},")
+    lines += ["}", "",
+              "-- [skill line] = { [cap the rank gives] = { cost in copper, true when seen on a Forever build (else 1.12's) } }",
+              "FP.RankTrainerPrices = {"]
+    for line in sorted({line for line, _ in rank_prices}):
+        caps = ", ".join(f"[{cap}] = {{ {rank_prices[(l, cap)][0]}{', true' if rank_prices[(l, cap)][1] else ''} }}"
+                         for l, cap in sorted(rank_prices) if l == line)
+        lines.append(f"    [{line}] = {{ {caps} }},")
     return "\n".join(lines + ["}"]) + "\n"
 
 
@@ -810,8 +854,8 @@ def main():
         old = target.read_text(encoding="utf-8") if target.exists() else ""
         target.write_text(text, encoding="utf-8")
         print(f"{len(text) // 1024} KB -> {target}" + (" (unchanged)" if text == old else " (changed)"))
-    print(f"{len(out['trainers'])} trainers, {len(out['bankers'])} bankers, {len(out['vendors'])} vendors, {len(trainer_learn)} recipes "
-          f"with learn skill and cost ({sum(1 for v in trainer_learn.values() if v[2])} from a Forever build)")
+    print(f"{len(out['trainers'])} trainers, {len(out['bankers'])} bankers, {len(out['vendors'])} vendors, {len(trainer_learn[0])} recipes "
+          f"with learn skill and cost ({sum(1 for v in trainer_learn[0].values() if v[2])} from a Forever build)")
 
 
 if __name__ == "__main__":

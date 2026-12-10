@@ -70,9 +70,21 @@ function OT.CustomerText(customer)
     return customer.name or zone
 end
 
+-- What a writ's tier adds to its reputation: the most coin a delivery pays, and the level it needs, in red on a
+-- character below it. e: an Orders:Writ entry, or a sealed writ's (Orders:WritMarket).
+function OT.AddWritTier(tip, e)
+    local coin = FP.Orders.WRIT_COIN[e.tier]
+    tip:AddDoubleLine(L["And Up To"], FP.Prices:Format(coin), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+    if e.level then
+        local c = e.tooLow and RED or { 1, 1, 1 }
+        tip:AddDoubleLine(L["Requires"], L["Level %d"]:format(e.level), LABEL[1], LABEL[2], LABEL[3], c[1], c[2], c[3])
+    end
+end
+
 -- e: an Orders:Writ entry.
 function OT.AddWrit(tip, e)
     tip:AddDoubleLine(L["Delivery Pays"], L["%d Reputation"]:format(e.rep), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+    OT.AddWritTier(tip, e)
     local text, c = OT.Describe(e.get)
     tip:AddDoubleLine(Amount(e.get), text, 1, 1, 1, c[1], c[2], c[3])
     if not e.qtyKnown then
@@ -92,8 +104,7 @@ function OT.AddWrit(tip, e)
         tip:AddDoubleLine(L["Customer"], L["Not Known Yet"], LABEL[1], LABEL[2], LABEL[3], GRAY[1], GRAY[2], GRAY[3])
     end
     if e.done then
-        local left = FP.Cooldowns.Format(C_DateAndTime.GetSecondsUntilDailyReset())
-        tip:AddLine(L["Delivered today. It can be delivered again in %s."]:format(left), RED[1], RED[2], RED[3], true)
+        tip:AddLine(L["Delivered. A writ can be delivered only once."], RED[1], RED[2], RED[3], true)
     end
 end
 

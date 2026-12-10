@@ -25,8 +25,9 @@ end
 local readyAt = {}
 
 -- Seconds until `itemID` can be used again; 0 when ready. The global cooldown is not counted. When the game hands out
--- secret values, or a time that can't be right (more than the cooldown itself, or the item's cooldown in the data; it
--- has reported about 49 days), the last good reading counts down instead.
+-- secret values, or a time that can't be right (more than the cooldown itself, or the item's cooldown in the data), the
+-- last good reading counts down instead. A time 49.7 days too long after a computer restart is put right first
+-- (Cooldowns.Unwrap).
 local function Left(itemID)
     local now = GetTime()
     local function Last() return math.max(0, (readyAt[itemID] or 0) - now) end
@@ -36,7 +37,7 @@ local function Left(itemID)
         readyAt[itemID] = nil
         return 0
     end
-    local left = start + duration - now
+    local left = FP.Cooldowns.Unwrap(start + duration - now)
     local d = FP.CampItems[itemID]
     if left > duration or (d and left > d[4]) then return Last() end
     left = math.max(0, left)

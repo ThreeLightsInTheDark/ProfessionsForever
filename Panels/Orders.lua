@@ -12,6 +12,7 @@ FP.OrdersPanel = Panel
 local ROWS, ROW_H = 18, 22
 local LIST_TOP = 86
 local GRAY, WHITE, GREEN, GOLD, BLUE = { 0.6, 0.6, 0.6 }, { 0.92, 0.92, 0.92 }, { 0.2, 0.9, 0.2 }, { 1, 0.82, 0 }, UI.HINT_COLOR
+local RED = { 0.9, 0.2, 0.2 }
 local GROUP_NAMES = { handin = "Ready to Hand In", crates = "Crates", writs = "Writs", unopened = "Not Opened Yet",
     alts = "On Other Characters", market = "Crates to Buy and Fill", sealedwrits = "Sealed Writs (Average)",
     writmarket = "Writs to Buy and Deliver", receipt = "Reputation From a Crate" }
@@ -73,9 +74,11 @@ Panel.Toggle = UI.ToggleSidePanel
 ---------------------------------------------------------------------------
 -- The list
 ---------------------------------------------------------------------------
--- What each group holds, by group key.
+-- What each group holds, by group key, and how many writs were left out: those this character has delivered, unless
+-- Show Delivered Writs is ticked.
 local function HeldGroups()
     local held = FP.Orders:Held(picked, fills)
+    local hidden = 0
     local g = { handin = {}, crates = {}, writs = {}, unopened = {}, alts = {} }
     for _, s in ipairs(held.sealed) do g.handin[#g.handin + 1] = { kind = "sealed", id = s.id, s = s } end
     if held.containers > 0 then
@@ -86,11 +89,15 @@ local function HeldGroups()
         list[#list + 1] = e
     end
     for _, e in ipairs(held.writs) do
-        local list = e.count > 0 and g.writs or g.alts
-        list[#list + 1] = e
+        if e.done and not FP.db.orderShowDelivered then
+            hidden = hidden + 1
+        else
+            local list = e.count > 0 and g.writs or g.alts
+            list[#list + 1] = e
+        end
     end
     for _, u in ipairs(held.unopened) do g.unopened[#g.unopened + 1] = { kind = "unopened", id = u.id, count = u.count } end
-    return g, held.standing, held.repHeld
+    return g, held.standing, held.repHeld, hidden
 end
 
 local function BuyGroups(tab)
@@ -152,10 +159,14 @@ local function Rate(per, g, format)
     return L[format]:format(Money(per)), g and g.missing == 0 and g.alts == 0 and GREEN or WHITE
 end
 
--- The other characters holding it: "Incinderella Pureflame Has 2".
+-- The other characters holding it: "Incinderella Pureflame Has 2". A writ its holder has delivered, and so can't
+-- use, gets a green check mark after it: the one to have sent over.
+local DONE_MARK = " |TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
 local function HolderText(e)
     local h = e.holders[1]
-    return L["%s Has %d"]:format(FP.Alts:Label(h), h.count)
+    local text = L["%s Has %d"]:format(FP.Alts:Label(h), h.count)
+    if e.kind == "writ" and FP.Orders:DeliveredBy(h.key, e.quest) then text = text .. DONE_MARK end
+    return text
 end
 
 -- What a row shows: detail (the middle column), status and its color (the right one), action (a key of BUTTONS, or
@@ -179,13 +190,15 @@ local function Describe(e, buy)
         return detail, text, c, action
     elseif e.kind == "writ" then
         local detail = e.customer and OT.CustomerText(e.customer) or L[Orders.TIERS[e.tier]]
-        -- Handed in today by this character: "Delivered (Resets in 5h)", in either view.
-        local delivered = L["Delivered (Resets in %s)"]:format(FP.Cooldowns.Format(C_DateAndTime.GetSecondsUntilDailyReset()))
-        if buy and e.done then return detail, delivered, GRAY end
+        -- Delivered by this character, so it can't be again; or this character's level is too low for its tier.
+        local delivered = L["Delivered"]
+        local tooLow = e.tooLow and L["Requires Level %d"]:format(e.level)
+        if buy and tooLow then return detail, tooLow, RED end
         if buy and not e.qtyKnown then return detail, L["Checking Quantity"], GRAY end
         if buy then return detail, Rate(e.perRep, nil, "%s per Rep") end
         if e.count == 0 then return detail, HolderText(e), UI.ALT_COLOR end
         if e.done then return detail, delivered, GRAY end
+        if tooLow then return detail, tooLow, RED end
         if not e.qtyKnown then return detail, L["Checking Quantity"], GRAY end -- the game answers within a moment
         local action = Orders:FetchState(e.get) or (e.customer and "go")
         local text, c = Rate(e.perRep, e.get, "%s per Rep")
@@ -199,7 +212,10 @@ local function Describe(e, buy)
     elseif e.kind == "unopened" then
         return L["Open It to See What It Asks For"], "", GRAY
     elseif e.kind == "sealedWrit" then
-        local detail = L["%d of %d Orders Priced"]:format(e.priced, e.orders)
+        local detail = e.open < e.orders and L["%d of %d Orders Delivered"]:format(e.orders - e.open, e.orders)
+            or L["%d of %d Orders Priced"]:format(e.priced, e.orders)
+        if e.open == 0 then return detail, L["Delivered"], GRAY end
+        if e.tooLow then return detail, L["Requires Level %d"]:format(e.level), RED end
         if not e.price then return detail, L["No Auction Price"], GRAY end
         return detail, Rate(e.perRep, nil, "%s per Rep")
     end
@@ -290,6 +306,11 @@ local function RowTooltip(row)
         OT.AddWrit(tip, e)
         if e.price then tip:AddDoubleLine(L["Writ at Auction"], Money(e.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
         if e.count then AddSale(tip, e, nil, nil, "This writ has no auction price: only its item is counted.") end
+        for _, h in ipairs(e.holders or {}) do
+            if Orders:DeliveredBy(h.key, e.quest) then
+                tip:AddLine(L["%s has delivered this."]:format(FP.Alts:Label(h)), GREEN[1], GREEN[2], GREEN[3], true)
+            end
+        end
         if e.customer then hints[#hints + 1] = HINT_WAY end
     elseif e.kind == "sealed" then
         local s = e.s
@@ -307,7 +328,12 @@ local function RowTooltip(row)
             tip:AddDoubleLine(L["Average Cost of Its Item"], Money(e.average), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
         end
         if e.price then tip:AddDoubleLine(L["Sealed Writ at Auction"], Money(e.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
-        tip:AddLine(L["An average over the %d of its %d orders whose item has a price. What you get is luck."]:format(e.priced, e.orders),
+        OT.AddWritTier(tip, e)
+        if e.open < e.orders then
+            tip:AddLine(L["You have delivered %d of its %d orders. A writ can be delivered once, so its cost counts the chance of opening one of those."]:format(e.orders - e.open, e.orders),
+                1, 1, 1, true)
+        end
+        tip:AddLine(L["An average over the %d of its %d orders left whose item has a price. What you get is luck."]:format(e.priced, e.open),
             GRAY[1], GRAY[2], GRAY[3], true)
     elseif e.kind == "receipt" then
         tip:AddDoubleLine(L["Crate at Auction"], Money(e.crate.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
@@ -401,7 +427,7 @@ local function FillEntry(row, e, view, several, fill)
     row.pay:SetText(pays)
     row.pay:SetTextColor(payColor[1], payColor[2], payColor[3])
     row.name:SetText(Count(e) .. ShortName(e.id))
-    -- The item's own quality color (a green crate pays double), grayed once a writ is delivered today.
+    -- The item's own quality color (a green crate pays double), grayed once a writ is delivered.
     local q = ITEM_QUALITY_COLORS[C_Item.GetItemQualityByID(e.id) or 1]
     if e.kind == "writ" and e.done then
         row.name:SetTextColor(0.55, 0.55, 0.55)
@@ -461,14 +487,17 @@ function Panel:Update()
     local view = db.orderTab
     f.tabs:Select(view)
 
-    local groups, standing, repHeld
-    if view == "held" then groups, standing, repHeld = HeldGroups() else groups, standing = BuyGroups(view) end
+    local groups, standing, repHeld, hidden
+    if view == "held" then groups, standing, repHeld, hidden = HeldGroups() else groups, standing = BuyGroups(view) end
+    f.showDelivered:SetShown(view == "held")
+    f.showDelivered:SetChecked(db.orderShowDelivered)
     f.summary:SetText(SummaryText(standing, repHeld))
     local list = BuildRows(groups, GROUPS[view])
     local empty = #list == 0
     f.empty:SetShown(empty)
     if empty then
-        f.empty:SetText(view == "held" and L["None of your characters holds a Waylaid Crate or a Craftsman's Writ."]
+        f.empty:SetText(view == "held" and hidden > 0 and L["Only writs you have already delivered are held. Tick Show Delivered Writs to list them."]
+            or view == "held" and L["None of your characters holds a Waylaid Crate or a Craftsman's Writ."]
             or not FP.Prices:Available() and L["Auction prices need Auctionator (Options, Integrations)."]
             or L["Nothing here has an auction price yet. Scan the auction house with Auctionator."])
     end
@@ -581,6 +610,17 @@ function Panel:Create()
         Panel:Update()
     end)
     f.tabs.first:SetPoint("TOPLEFT", 12, -34)
+    -- Held leaves out the writs this character has delivered, which can't be delivered again, unless this is ticked.
+    f.showDelivered = UI:CheckBox(f)
+    f.showDelivered:SetScript("OnClick", function(s)
+        db.orderShowDelivered = s:GetChecked() and true or false
+        Panel:Update()
+    end)
+    f.showDelivered.label = UI:Text(f.showDelivered, 0)
+    f.showDelivered.label:SetPoint("RIGHT", f, "TOPRIGHT", -16, -45)
+    f.showDelivered.label:SetText(L["Show Delivered Writs"])
+    f.showDelivered:SetPoint("RIGHT", f.showDelivered.label, "LEFT", -2, 0)
+    UI:Tooltip(f.showDelivered, L["A writ can be delivered only once, so the writs this character has delivered are left out of the list. Tick this to list them, grayed, so you can find the ones to sell or pass on."], "ANCHOR_TOP")
     -- The box the tabs stand on under the game's art: from their bottoms, 56 below the window's top, to its foot.
     local box = UI:TabBox(f)
     UI.BoxPanel(f) -- the list and its scroll bar keep inside the box

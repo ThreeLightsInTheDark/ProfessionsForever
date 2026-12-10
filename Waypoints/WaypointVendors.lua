@@ -36,6 +36,7 @@ end
 -- Merchants you open are recorded with their stock; shipped data adds the rest.
 ---------------------------------------------------------------------------
 local itemVendors, recipeVendors = {}, nil -- caches, cleared when a merchant is recorded
+local unlimited = {} -- [item ID] = W:SoldWithoutLimit's answer, cleared with them
 -- [recipe ID] = W.KnownRecipeVendors' list, and [recipe ID][npc id] = W.LimitedSupply's answer: the Skill Up Route and
 -- Recipe Scout ask for every recipe of a profession. Cleared with the two above.
 local knownVendors, limitedSupply = {}, {}
@@ -196,12 +197,14 @@ end
 -- A vendor of your faction that always has the recipe's item, for the leveling route to count on: not one with a
 -- limited supply of it, not one seen without it, not one that wants a quest done first, and not a holiday's vendor
 -- while the holiday is off. Nil when none.
+local function Steady(recipeID, spot)
+    return not spot.doubtful and not DARKMOON_NPCS[spot.id] and not (spot.holiday and not W.HolidayOn(spot.holiday))
+        and not W.LimitedSupply(recipeID, spot.id) and not W.AfterQuest(recipeID, spot.id)
+end
+
 function W.SteadyVendor(recipeID)
     for _, spot in ipairs(W.KnownRecipeVendors(recipeID)) do
-        if not spot.doubtful and not DARKMOON_NPCS[spot.id] and not (spot.holiday and not W.HolidayOn(spot.holiday))
-            and not W.LimitedSupply(recipeID, spot.id) and not W.AfterQuest(recipeID, spot.id) then
-            return spot
-        end
+        if Steady(recipeID, spot) then return spot end
     end
 end
 
@@ -256,13 +259,14 @@ local function RememberVendor()
     -- The window can be filtered by class, which hides items: only an unfiltered one shows the whole stock.
     local whole = GetMerchantFilter() == LE_LOOT_FILTER_ALL
     if whole then entry.full, entry.partial = true, nil elseif not entry.full then entry.partial = true end
-    -- The recipe items seen with a limited supply and with none: Forever's vendors don't always follow 1.12's.
+    -- The recipe items and reagents seen with a limited supply and with none: Forever's vendors don't always follow
+    -- 1.12's (its fishing suppliers sell raw fish, in a limited supply).
     local limited, noLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
     local ids = {}
     for i = 1, GetMerchantNumItems() do
         local id = GetMerchantItemID(i)
         if id then ids[#ids + 1] = id end
-        if id and FP.RecipeItems[id] then
+        if id and (FP.RecipeItems[id] or FP.Uses.IsReagent(id)) then
             local scarce = C_MerchantFrame.GetItemInfo(i).numAvailable >= 0
             limited[id], noLimit[id] = scarce or nil, not scarce or nil
         end
@@ -286,6 +290,7 @@ local function RememberVendor()
     end
     entry.items = "," .. table.concat(ids, ",") .. ","
     wipe(itemVendors)
+    wipe(unlimited)
     wipe(knownVendors)
     wipe(limitedSupply)
     recipeVendors = nil
@@ -319,40 +324,62 @@ local function CleanSource(text)
     return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", "\n"))
 end
 
--- One-line vendor summary for tooltips and the recipe detail. Second return is true while Questie's item index is still building.
+-- Every spot where a vendor sells the recipe, nearest first (W.SortNearest): the known vendors (W.KnownRecipeVendors),
+-- then, once Questie's item index is ready, its vendors that aren't known, one spot per area each spawns in. A new list
+-- each call, as the order follows the player.
+local function RecipeVendorSpots(recipeID, recipeName, db, zoneDB)
+    local spots, have = {}, {}
+    for _, spot in ipairs(W.KnownRecipeVendors(recipeID)) do
+        spots[#spots + 1] = spot
+        have[spot.id] = true
+    end
+    if db and indexes.item and indexes.item.map then
+        for _, npcId in ipairs(VendorsForRecipe(db, recipeName, recipeID)) do
+            if not have[npcId] then
+                local name, doubt = db.QueryNPCSingle(npcId, "name"), W.Doubtful(recipeID, npcId)
+                for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
+                    spot.id, spot.name, spot.holiday, spot.doubtful = npcId, name, HOLIDAY_NPCS[npcId], doubt
+                    spots[#spots + 1] = spot
+                end
+            end
+        end
+    end
+    return W.SortNearest(spots)
+end
+
+local MAX_SUMMARY = 3
+
+-- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
+-- more. Second return is true while Questie's item index is still building.
 function W:Summary(recipeID)
     local e = FP.Recipes.byID[recipeID]
     local recipeName = e and e.name or C_Spell.GetSpellName(recipeID) -- a recipe of a profession that isn't open
     local db, zoneDB = Questie()
-    local sure, doubtful, seen, loading = {}, {}, {}, false
-    local function Add(id, name, area, holiday, doubt)
-        name = name or "?"
-        if not seen[name] then
-            seen[name] = true
-            local list = doubt and doubtful or sure
-            list[#list + 1] = Label(name, area, holiday, doubt, W.AfterQuest(recipeID, id))
-        end
-    end
+    local loading = false
     if db then
         local st = indexes.item
-        if st and st.map then
-            for _, npcId in ipairs(VendorsForRecipe(db, recipeName, recipeID)) do
-                local spot = Spawns(db, zoneDB, npcId)[1]
-                Add(npcId, db.QueryNPCSingle(npcId, "name"), spot and spot.area, HOLIDAY_NPCS[npcId], W.Doubtful(recipeID, npcId))
-            end
-        else
+        if not (st and st.map) then
             loading = true
             if not (st and st.building) then W.Index("item", db, RefreshUI) end
         end
     end
-    for _, s in ipairs(W.KnownRecipeVendors(recipeID)) do Add(s.id, s.name, s.area, s.holiday, s.doubtful) end
-    -- Three at most, the doubtful ones last.
+    local sure, doubtful, seen = {}, {}, {}
+    for _, spot in ipairs(RecipeVendorSpots(recipeID, recipeName, db, zoneDB)) do
+        local name = spot.name or "?"
+        if not seen[name] then
+            seen[name] = true
+            local list = spot.doubtful and doubtful or sure
+            list[#list + 1] = Label(name, spot.area, spot.holiday, spot.doubtful, W.AfterQuest(recipeID, spot.id))
+        end
+    end
     local parts = {}
     for _, list in ipairs({ sure, doubtful }) do
         for _, label in ipairs(list) do
-            if #parts < 3 then parts[#parts + 1] = label end
+            if #parts < MAX_SUMMARY then parts[#parts + 1] = label end
         end
     end
+    local more = #sure + #doubtful - #parts
+    if more > 0 then parts[#parts + 1] = L["+%d more"]:format(more) end
     return #parts > 0 and table.concat(parts, ", ") or nil, loading
 end
 
@@ -368,39 +395,49 @@ function W:ForSpot(spot, who, recipeName)
     if self:CheckNav() then SetWaypoint(spot, who, recipeName) end
 end
 
--- The nearest known vendor of the recipe (a doubtful one only when no other is known), else the nearest giver of a
--- quest that rewards it, else the nearest creature or object that drops it (for one in a dungeon, the dungeon's
--- entrance).
-local function GoToKnownVendor(e)
-    local vendors, sure = W.KnownRecipeVendors(e.id), {}
-    for _, s in ipairs(vendors) do
-        if not s.doubtful then sure[#sure + 1] = s end
+-- Waypoint to a vendor of the recipe among `vendors` (RecipeVendorSpots; the known ones when not given), nearest
+-- first, the doubtful ones after the others; else to a giver of a quest that rewards it; else to a creature or
+-- object that drops it (for one in a dungeon, the dungeon's entrance). Asked again, the next one (W.PlaceNext).
+local function GoToKnownVendor(e, vendors)
+    local Title = function(where) return ("%s (%s)"):format(where, e.name) end
+    local sure, doubtful = {}, {}
+    for _, s in ipairs(W.Nearest(vendors or W.KnownRecipeVendors(e.id))) do
+        local list = s.doubtful and doubtful or sure
+        list[#list + 1] = s
     end
-    local pick = W.PickNearest(sure) or W.PickNearest(vendors)
-    if pick then
-        SetWaypoint(pick, pick.name, e.name)
-        return true
+    for _, s in ipairs(doubtful) do sure[#sure + 1] = s end
+    for _, list in ipairs({ sure, W.Nearest(W:QuestsFor(e.id)), W.Nearest(W:DropTargets(e.id)) }) do
+        if #list > 0 then
+            W.PlaceNext("recipe:" .. e.id, list, Title)
+            return true
+        end
     end
-    pick = W.PickNearest(W:QuestsFor(e.id))
-    if pick then
-        SetWaypoint(pick, pick.npc, e.name)
-        return true
-    end
-    pick = W.PickNearest(W:DropTargets(e.id))
-    if pick then SetWaypoint(pick, pick.name, e.name) end
-    return pick ~= nil
+    return false
 end
 
--- Waypoint to whoever teaches or sells the recipe: a trainer first, then a vendor.
-function W:ForRecipe(recipeID)
+-- Waypoint to whoever teaches or sells the recipe: a trainer first (the ones that train you now, nearest first),
+-- then a vendor. Any recipe, whatever profession is open. With `steady` only the vendors that always have it count
+-- (W.SteadyVendor), as the Skill Up Route counts on them, and nothing else is fallen back on. Asked again while the
+-- waypoint stands, it goes to the next one (W.PlaceNext), or with `stay` to the same trainer again.
+function W:ForRecipe(recipeID, steady, stay)
     if not self:CheckNav() then return end
-    local e = FP.Recipes.byID[recipeID]
-    if not e then return end
+    local known = FP.Recipes.byID[recipeID]
+    local e = { id = recipeID, name = known and known.name or C_Spell.GetSpellName(recipeID) or "?" }
     if FP.RecipeHidden(recipeID) then return FP:Print(L["%s: nobody has found what it makes yet, so there is nowhere to send you."]:format(e.name)) end
     W.WantRecipe(recipeID) -- the waypoint this places is the recipe's (W:ActiveRecipe)
+    local Title = function(where) return ("%s (%s)"):format(where, e.name) end
 
-    local trainer = self:TrainersFor(recipeID)[1]
-    if trainer then return SetWaypoint(trainer, trainer.npc, e.name) end
+    local trainers = self:TrainersFor(recipeID)
+    if #trainers > 0 then return W.PlaceNext("recipe:" .. recipeID, trainers, Title, nil, nil, stay) end
+
+    if steady then
+        local vendors = {}
+        for _, spot in ipairs(W.Nearest(W.KnownRecipeVendors(recipeID))) do
+            if Steady(recipeID, spot) then vendors[#vendors + 1] = spot end
+        end
+        if #vendors > 0 then return W.PlaceNext("recipe:" .. recipeID, vendors, Title) end
+        return FP:Print(L["No known location for %s."]:format(e.name))
+    end
 
     local db, zoneDB = Questie()
     if not db then
@@ -408,29 +445,26 @@ function W:ForRecipe(recipeID)
         return FP:Print(L["No known vendor for %s. Questie can find more."]:format(e.name))
     end
 
-    -- Blizzard's source text, when the client provides it, names the vendor directly.
-    local raw = C_TradeSkillUI.GetRecipeSourceText(recipeID)
-    local vendorName = raw and raw ~= "" and CleanSource(raw):match("[Vv]endor:%s*([^\n]+)")
-    if vendorName then
+    W.Search("item", db, function()
+        if GoToKnownVendor(e, RecipeVendorSpots(recipeID, e.name, db, zoneDB)) then return end
+        -- No vendor known anywhere: the game's source text, when the client gives one, may name one.
+        local raw = C_TradeSkillUI.GetRecipeSourceText(recipeID)
+        local vendorName = raw and raw ~= "" and CleanSource(raw):match("[Vv]endor:%s*([^\n]+)")
+        if not vendorName then return FP:Print(L["Questie knows no vendor for %s."]:format(e.name)) end
         vendorName = strtrim(vendorName)
-        return W.SearchNpc(db, vendorName, function(ids)
+        W.SearchNpc(db, vendorName, function(ids)
             local spot = ids[1] and Spawns(db, zoneDB, ids[1])[1]
             if spot then return SetWaypoint(spot, vendorName, e.name) end
-            if not GoToKnownVendor(e) then FP:Print(L["No known location for %s."]:format(vendorName)) end
+            FP:Print(L["No known location for %s."]:format(vendorName))
         end)
-    end
-
-    W.Search("item", db, function()
-        local vendors = VendorsForRecipe(db, e.name, recipeID)
-        for _, npcId in ipairs(vendors) do
-            local spot = Spawns(db, zoneDB, npcId)[1]
-            if spot then
-                if #vendors > 1 then FP:Print(L["%d vendors sell this; showing the first."]:format(#vendors)) end
-                return SetWaypoint(spot, db.QueryNPCSingle(npcId, "name"), e.name)
-            end
-        end
-        if not GoToKnownVendor(e) then FP:Print(L["Questie knows no vendor for %s."]:format(e.name)) end
     end)
+end
+
+-- The waypoint to a recipe's trainer that nobody clicked for (the Skill Up Route's queue buttons): nothing, and no
+-- word, without a navigator or a known trainer, and asked again it stays on the trainer it is on.
+function W:ToTrainerOf(recipeID)
+    if not self:NavAvailable() or #self:TrainersFor(recipeID) == 0 then return end
+    self:ForRecipe(recipeID, true, true)
 end
 
 ---------------------------------------------------------------------------
@@ -457,12 +491,33 @@ local function VendorSpots(itemID)
     return spots
 end
 
--- Whether any known vendor sells the item: the recipe list's Have Main Materials filter counts such a reagent as one
--- that can always be bought.
-function W:SoldByVendor(itemID)
-    return #VendorSpots(itemID) > 0
+-- Whether a known vendor that serves you sells the item without a limit, for Have Main Materials: only such a reagent
+-- (spices, thread, flux) can always be bought. What a vendor was seen to do in Forever wins; with no recording of it,
+-- its 1.12 stock says (data.classicStock, WaypointRecord.lua). A limited supply, or a vendor only Questie or an
+-- Auctionator price knows of, doesn't count.
+local function NoLimit(id, v, key)
+    if v.noLimit and v.noLimit:find(key, 1, true) then return true end
+    if v.limited and v.limited:find(key, 1, true) then return false end
+    -- A whole stock seen in Forever without it: 1.12's no longer applies.
+    if v.full and not (v.items or ""):find(key, 1, true) then return false end
+    local base = FP.NpcData.vendors[id] or v
+    return (base.classicStock or ""):find(key, 1, true) ~= nil and not (base.classicLimited or ""):find(key, 1, true)
 end
 
+function W:SoldWithoutLimit(itemID)
+    local known = unlimited[itemID]
+    if known == nil then
+        known = false
+        local key = "," .. itemID .. ","
+        for id, v in W.Known("vendors") do
+            if Serves(id, v) and NoLimit(id, v, key) then known = true break end
+        end
+        unlimited[itemID] = known
+    end
+    return known
+end
+
+-- Waypoint to a vendor of the item, nearest first; asked again while it stands, the next one (W.PlaceNext).
 -- Only offered when a navigator is usable and a vendor with a location is known.
 function W:VendorNavAvailable(itemID)
     return self:NavAvailable() and #VendorSpots(itemID) > 0
@@ -481,10 +536,6 @@ end
 
 function W:NearestVendor(itemID)
     if not self:VendorNavAvailable(itemID) then return end
-    local pick, dist = W.PickNearest(VendorSpots(itemID))
-    if not pick then return end
     local item = C_Item.GetItemNameByID(itemID) or "?"
-    local where = W.Where(pick.name, pick.area)
-    W.PlaceNearest(pick, dist, ("%s (%s)"):format(where, item),
-        "Nearest vendor for %s: %s (about %d yards)", "Nearest vendor for %s: %s (on another continent)", item, where)
+    W.PlaceNext("item:" .. itemID, W.Nearest(VendorSpots(itemID)), function(where) return ("%s (%s)"):format(where, item) end, item)
 end

@@ -150,7 +150,7 @@ local professionTrainers = builtIn.ClassicNpcs.trainers
 local skippedNames = 0
 
 local function newSet()
-    local set = { trainerRecipes = {}, trainerNot = {}, trainerLearn = {} }
+    local set = { trainerRecipes = {}, trainerNot = {}, trainerLearn = {}, trainerRanks = {} }
     for _, kind in ipairs(KINDS) do set[kind] = {} end
     return set
 end
@@ -211,11 +211,30 @@ local function addLearn(set, source)
     end
 end
 
+-- What a trainer asked for a profession's rank, [skill line] = { [cap] = cost }: the trainer's own price, a
+-- reputation discount already taken back out (Waypoints/WaypointTrainers.lua). Of two files, the dearer is kept.
+local RANK_CAPS = { [75] = true, [150] = true, [225] = true, [300] = true }
+local function addRanks(set, source)
+    for line, caps in pairs(type(source.trainerRanks) == "table" and source.trainerRanks or {}) do
+        if number(line, 1, 1e6) and type(caps) == "table" then
+            for cap, cost in pairs(caps) do
+                cost = RANK_CAPS[cap] and number(cost, 1, 1e8)
+                if cost then
+                    local t = set.trainerRanks[line] or {}
+                    set.trainerRanks[line] = t
+                    t[cap] = math.floor(math.max(cost, t[cap] or 0))
+                end
+            end
+        end
+    end
+end
+
 local FP = {}
 load(TARGET, "ProfessionsForever", FP)
 local data = newSet()
 add(data, FP.NpcData or {})
 addLearn(data, FP.NpcData or {})
+addRanks(data, FP.NpcData or {})
 local before = {}
 for _, kind in ipairs(KINDS) do before[kind] = count(data[kind]) end
 
@@ -252,6 +271,7 @@ for i = 1, #arg do
     hiddenCredits = hiddenCredits + dropHiddenRecipes(db)
     add(incoming, db)
     addLearn(incoming, db)
+    addRanks(incoming, db)
 end
 -- Stock, top ranks and factions are still combined with the shipped entry: sold-out limited-supply items drop off a
 -- vendor's list, a trainer's top rank follows mergeTop, and each faction only adds its own flag.
@@ -299,6 +319,12 @@ end
 for recipe, e in pairs(incoming.trainerLearn) do
     local old = data.trainerLearn[recipe]
     data.trainerLearn[recipe] = { e[1], math.max(e[2], old and old[2] or 0) }
+end
+-- A newly recorded rank price replaces the shipped one: Forever may have changed it.
+for line, caps in pairs(incoming.trainerRanks) do
+    local t = data.trainerRanks[line] or {}
+    data.trainerRanks[line] = t
+    for cap, cost in pairs(caps) do t[cap] = cost end
 end
 
 -- Output ---------------------------------------------------------------
@@ -366,6 +392,14 @@ for _, recipe in ipairs(sortedKeys(data.trainerLearn)) do
     out[#out + 1] = ("        [%d] = { %d, %d },"):format(recipe, data.trainerLearn[recipe][1], data.trainerLearn[recipe][2])
 end
 out[#out + 1] = "    },"
+out[#out + 1] = "    -- [skill line] = { [cap] = cost in copper } a trainer's window asked for the rank giving that cap, seen in Forever"
+out[#out + 1] = "    trainerRanks = {"
+for _, line in ipairs(sortedKeys(data.trainerRanks)) do
+    local parts = {}
+    for _, cap in ipairs(sortedKeys(data.trainerRanks[line])) do parts[#parts + 1] = ("[%d] = %d"):format(cap, data.trainerRanks[line][cap]) end
+    out[#out + 1] = ("        [%d] = { %s },"):format(line, table.concat(parts, ", "))
+end
+out[#out + 1] = "    },"
 out[#out + 1] = "}"
 
 local f = assert(io.open(TARGET, "w"))
@@ -388,6 +422,7 @@ if wrongSide > 0 then
     print(("%d trainer credits were dropped: the recipe is the other faction's"):format(wrongSide))
 end
 print(("trainerLearn: %d"):format(count(data.trainerLearn)))
+print(("trainerRanks: %d professions"):format(count(data.trainerRanks)))
 print("Now run tools/gen_npcs.py to correct Data/RecipeSources.lua from these.")
 if skippedNames > 0 then
     print(("%d recipes listed by name were skipped: open the game once with this version, then merge that file again"):format(skippedNames))

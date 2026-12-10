@@ -143,7 +143,7 @@ local function BuildFilterRow(h, parent, opts, row3)
             if filter.header then
                 item = { text = L[filter.header], header = true }
             elseif value ~= nil then
-                item = { text = L[filter[2]], key = key, value = value, indent = 1, keepOpen = true, onSelect = function()
+                item = { text = L[filter[2]], key = key, value = value, indent = 1, keepOpen = true, dim = filter.dim, onSelect = function()
                     db[key] = value
                     Recheck()
                     opts.onFilter()
@@ -192,7 +192,8 @@ end
 --   buttons (optional); hideCollapse() -> true hides them (optional)
 --   onDensity(): after the row spacing changed
 --   filters() -> the Filters menu's rows, each one of: { key (a db key), label, dim (shown, can't be switched) }, a
---   switch; { key, label, value = v }, one choice of a group sharing the key (db[key] is the picked value);
+--   switch; { key, label, value = v, dim }, one choice of a group sharing the key (db[key] is the picked value; dim
+--   draws it faded, still pickable);
 --   { header = label }, a heading. filterDefaults = { [key] = default },
 --   onFilter(): after a filter changed or was reset; filterActive() -> true when something besides the filters
 --   counts as filtered (optional); onReset(): extra reset work before onFilter (optional)

@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local DE = FP.Disenchant
 
 -- Records what each of your disenchants gives, account-wide, so the chances in Data/Disenchant.lua can be checked
@@ -7,6 +8,9 @@ local DE = FP.Disenchant
 -- FP.db.deObserved[key] = { n = disenchants, items = { [itemID] = { drops = times it dropped, qty = total amount,
 --   min, max = smallest and largest amount in one drop (recorded since 2026-11-13, so missing on older records) } },
 --   first = WoW build of the first one, last = WoW build of the latest one }
+-- FP.db.deLog = { { t = when (time()), c = the character's key, k = the record key, link = the item, level = its item
+--   level, loot = { [itemID] = amount } }, ... } is every disenchant in order, oldest first, kept without a limit and
+--   started on 2026-12-09: the disenchants before that are only in deObserved's totals.
 -- key is "class:quality:item level" (weapons are class 2, armor 4), or "i" .. itemID for an item with its own loot
 -- table. Keying by item level rather than by our loot table keeps the record useful when a level bracket is wrong.
 --
@@ -45,7 +49,10 @@ end
 -- a table that is clearly wrong for Forever. Below it they are shown with a warning.
 DE.ENOUGH_DISENCHANTS = 100
 
-local byTable -- [loot table] = { n, items = { [itemID] = { drops, qty } } }, built from deObserved when first asked
+-- [loot table] = { n, items = { [itemID] = { drops, qty, min, max } }, enough, records = { { key, n, items, classID,
+-- quality, level, or itemID for an item with its own table } } }, built from deObserved when first asked. [0] holds
+-- the records the data has no loot table for (see DE:SeenReport).
+local byTable
 
 -- The table a record key counts toward: an item with its own table by that table, the rest by their level's bracket.
 local function TableOfKey(key)
@@ -55,30 +62,40 @@ local function TableOfKey(key)
     if class then return DE:BracketTable(tonumber(class), tonumber(quality), tonumber(level)) end
 end
 
+local function ByTable()
+    if byTable then return byTable end
+    byTable = {}
+    for key, e in pairs(FP.db.deObserved) do
+        local id = TableOfKey(key) or 0
+        local t = byTable[id] or { n = 0, items = {}, records = {} }
+        t.n = t.n + e.n
+        for itemID, i in pairs(e.items) do
+            local sum = t.items[itemID] or { drops = 0, qty = 0 }
+            sum.drops, sum.qty = sum.drops + i.drops, sum.qty + i.qty
+            if i.min then sum.min, sum.max = math.min(sum.min or i.min, i.min), math.max(sum.max or i.max, i.max) end
+            t.items[itemID] = sum
+        end
+        local class, quality, level = key:match("^(%d+):(%d+):(%d+)$")
+        t.records[#t.records + 1] = { key = key, n = e.n, items = e.items, classID = tonumber(class),
+            quality = tonumber(quality), level = tonumber(level), itemID = tonumber(key:match("^i(%d+)$")) }
+        byTable[id] = t
+    end
+    for _, t in pairs(byTable) do
+        t.enough = t.n >= DE.ENOUGH_DISENCHANTS
+        -- By item level, armor before weapons at the same level, then the items with a table of their own.
+        table.sort(t.records, function(a, b)
+            if (a.level or 1000) ~= (b.level or 1000) then return (a.level or 1000) < (b.level or 1000) end
+            if a.classID ~= b.classID then return (a.classID or 0) > (b.classID or 0) end
+            return a.key < b.key
+        end)
+    end
+    return byTable
+end
+
 -- Every character's disenchants of items that use `tableID`, added up: { n, items = { [itemID] = { drops, qty } },
 -- enough }, or nil when there are none. Records are kept by item level (or item) and added up here, so a wrong level
 -- bracket or item table can still be spotted in the stored records.
-function DE:Observed(tableID)
-    if not byTable then
-        byTable = {}
-        for key, e in pairs(FP.db.deObserved) do
-            local id = TableOfKey(key)
-            if id then
-                local t = byTable[id] or { n = 0, items = {} }
-                t.n = t.n + e.n
-                for itemID, i in pairs(e.items) do
-                    local sum = t.items[itemID] or { drops = 0, qty = 0 }
-                    sum.drops, sum.qty = sum.drops + i.drops, sum.qty + i.qty
-                    if i.min then sum.min, sum.max = math.min(sum.min or i.min, i.min), math.max(sum.max or i.max, i.max) end
-                    t.items[itemID] = sum
-                end
-                byTable[id] = t
-            end
-        end
-        for _, t in pairs(byTable) do t.enough = t.n >= DE.ENOUGH_DISENCHANTS end
-    end
-    return byTable[tableID]
-end
+function DE:Observed(tableID) return ByTable()[tableID] end
 
 -- Your observed share of one result of `tableID`, as text ("75%"), and whether there are enough disenchants to rely
 -- on it; nil when none are recorded.
@@ -134,6 +151,89 @@ function DE:ObservedNote(tableID, results)
     return note, #extra > 0 and L["Also seen: %s"]:format(table.concat(extra, ", ")) or nil
 end
 
+---------------------------------------------------------------------------
+-- Seen Results: every record against the data (UI/DisenchantHistory.lua)
+---------------------------------------------------------------------------
+-- A seen rate is only held against the data's chance from this many disenchants of a loot table.
+DE.FLAG_DISENCHANTS = 10
+
+-- True when `drops` in `n` disenchants is further from chance `p` than luck explains: outside the 95% range of a
+-- result with that chance (the normal approximation, with the half-a-drop correction).
+local function RateOff(p, drops, n)
+    if n < DE.FLAG_DISENCHANTS then return false end
+    return math.abs(drops / n - p) > 1.96 * math.sqrt(p * (1 - p) / n) + 0.5 / n
+end
+
+local tableInfo -- [loot table] = { quality, lo, hi (item levels), [2] = weapons use it, [4] = armor uses it }
+
+-- What a loot table is for, from the level brackets: "Uncommon Armor, Item Level 5-15". A table only single
+-- items use (none of the brackets) is "Items with Their Own Results"; 0 or nil is the records the data
+-- has no table for.
+function DE:TableLabel(tableID)
+    if not tableInfo then
+        tableInfo = {}
+        for classID, byQuality in pairs(FP.DisenchantBrackets) do
+            for quality, brackets in pairs(byQuality) do
+                for _, b in ipairs(brackets) do
+                    local info = tableInfo[b[3]] or { quality = quality, lo = b[1], hi = b[2] }
+                    info[classID], info.lo, info.hi = true, math.min(info.lo, b[1]), math.max(info.hi, b[2])
+                    tableInfo[b[3]] = info
+                end
+            end
+        end
+    end
+    if not tableID or tableID == 0 then return L["No Results in the Data"] end
+    local info = tableInfo[tableID]
+    if not info then return L["Items with Their Own Results"] end
+    local classes = info[2] and info[4] and L["Weapons and Armor"] or info[2] and L["Weapons"] or L["Armor"]
+    return L["%s %s, Item Level %d-%d"]:format(_G["ITEM_QUALITY" .. info.quality .. "_DESC"], classes, info.lo, info.hi)
+end
+
+-- What one record is of: "Armor, Item Level 12", or the item's name for an item with its own table.
+function DE:RecordLabel(rec)
+    if rec.itemID then return FP.ItemName(rec.itemID) end
+    return L["%s, Item Level %d"]:format(rec.classID == 2 and L["Weapons"] or L["Armor"], rec.level)
+end
+
+-- Everything recorded, a group per loot table in table order (uncommon armor, uncommon weapons, rare, epic, then
+-- the records without a table), each held against the data:
+-- { { tableID (nil without one), n, enough, off (something differs), records (as in byTable),
+--     rows = { { itemID, chance, min, max (the data's; nil for a result it doesn't list: unlisted), drops, qty,
+--                seenMin, seenMax (nil on old records), rateOff, amountOff, unlisted } } } }, and the total disenchants.
+-- A result differs when the data doesn't list it, when an amount fell outside the data's range, or when its rate is
+-- further from the data's chance than luck explains (RateOff).
+function DE:SeenReport()
+    local groups, total = {}, 0
+    for id, t in pairs(ByTable()) do
+        local g = { tableID = id ~= 0 and id or nil, n = t.n, enough = t.enough, records = t.records, rows = {} }
+        local listed = {}
+        for _, r in ipairs(g.tableID and self:Results(id) or {}) do
+            listed[r.itemID] = true
+            local i = t.items[r.itemID] or { drops = 0, qty = 0 }
+            local average = i.drops > 0 and i.qty / i.drops
+            local row = { itemID = r.itemID, chance = r.chance, min = r.min, max = r.max, drops = i.drops, qty = i.qty,
+                seenMin = i.min, seenMax = i.max, rateOff = RateOff(r.chance, i.drops, t.n),
+                amountOff = average and (average < r.min or average > r.max or (i.min ~= nil and (i.min < r.min or i.max > r.max))) or false }
+            g.off = g.off or row.rateOff or row.amountOff
+            g.rows[#g.rows + 1] = row
+        end
+        local extra = {}
+        for itemID in pairs(t.items) do
+            if not listed[itemID] then extra[#extra + 1] = itemID end
+        end
+        table.sort(extra)
+        for _, itemID in ipairs(extra) do
+            local i = t.items[itemID]
+            g.rows[#g.rows + 1] = { itemID = itemID, drops = i.drops, qty = i.qty, seenMin = i.min, seenMax = i.max, unlisted = true }
+            g.off = true
+        end
+        groups[#groups + 1] = g
+        total = total + t.n
+    end
+    table.sort(groups, function(a, b) return (a.tableID or math.huge) < (b.tableID or math.huge) end)
+    return groups, total
+end
+
 -- One disenchant of the item recorded under key gave loot ({ [itemID] = amount }).
 function DE:Record(key, loot)
     byTable = nil -- added up again when next asked
@@ -150,6 +250,12 @@ function DE:Record(key, loot)
         i.min, i.max = math.min(i.min or qty, qty), math.max(i.max or qty, qty)
         e.items[itemID] = i
     end
+end
+
+-- The same disenchant, added to the log.
+function DE:Log(key, link, level, loot)
+    local log = FP.db.deLog
+    log[#log + 1] = { t = time(), c = FP.Alts:GetCharacterKey(), k = key, link = link, level = level, loot = loot }
 end
 
 -- The loot window: the slots that came from one remembered item are its disenchant.
@@ -170,7 +276,9 @@ local function OnLoot()
         local _, link, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(gear[guid])
         if link then
             recorded[guid] = true
-            DE:Record(DE:RecordKey(C_Item.GetItemInfoInstant(link), classID, quality, level), loot)
+            local key = DE:RecordKey(C_Item.GetItemInfoInstant(link), classID, quality, level)
+            DE:Record(key, loot)
+            DE:Log(key, link, level, loot)
         end
     end
 end

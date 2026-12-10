@@ -177,10 +177,15 @@ local function Remember(slot)
     end
 end
 
--- Saves every slot the gear set will change.
+-- Saves every slot the gear set will change. A two-handed weapon (a pole) in the set's main hand empties the off hand
+-- too, though the set doesn't list it, so a main hand change saves the off hand as well; one left as it was is simply
+-- marked done when the gear goes back.
 local function RememberSet(setID)
     for slot, id in pairs(C_EquipmentSet.GetItemIDs(setID)) do
-        if id > 0 and GetInventoryItemID("player", slot) ~= id then Remember(slot) end
+        if id > 0 and GetInventoryItemID("player", slot) ~= id then
+            Remember(slot)
+            if slot == MAIN_HAND then Remember(INVSLOT_OFFHAND) end
+        end
     end
 end
 
@@ -197,7 +202,9 @@ button:SetScript("PreClick", function(self, mouseButton, down)
         RememberSet(setID)
         C_EquipmentSet.UseEquipmentSet(setID)
         if withPole then
-            FP:Print(L["Fishing gear equipped, with %s."]:format(select(2, C_Item.GetItemInfo(poleID))))
+            -- The pole's name may not be loaded yet (its link reads []), so the message waits for it
+            local pole = Item:CreateFromItemID(poleID)
+            pole:ContinueOnItemLoad(function() FP:Print(L["Fishing gear equipped, with %s."]:format(pole:GetItemLink())) end)
         else
             FP:Print(L["Fishing gear equipped."])
         end

@@ -18,12 +18,22 @@ local SCAN_INTERVAL = 5 -- seconds before the same profession is scanned again
 local CLOCK = "|TInterface\\Icons\\INV_Misc_PocketWatch_01:12|t"
 local lastScan = {}
 
--- A reading longer than the recipe's own cooldown is wrong (the game reported about 49 days when it was handing out
--- secret values), so it is thrown away like a secret one.
+-- GetTime() counts from the computer's start, so a cooldown begun before a restart is reported with its start wrapped
+-- by 2^32 ms: 49.7 days too long (seen in a player's saved file, 2026-12-06: every such time less exactly that was a
+-- believable end). No cooldown is near half that, so a time over it is a wrapped one, and taking WRAP off gives the
+-- real one. Camp.lua uses it too.
+local WRAP = 2 ^ 32 / 1000
+function Cooldowns.Unwrap(left)
+    if left > WRAP / 2 then return left - WRAP end
+    return left
+end
+
+-- Unwrapped, a reading still longer than the recipe's own cooldown is wrong, so it is thrown away like a secret one.
 local function Plausible(recipeID, left)
+    left = Cooldowns.Unwrap(left)
     local d = Data[recipeID]
     if d and left > d[1] then return false end
-    return left
+    if left > 0 then return left end
 end
 
 -- Seconds left on a recipe's cooldown, nil when it has none, or false when the game won't say right now: secret values
@@ -39,8 +49,7 @@ local function ReadRemaining(recipeID)
     local info = C_Spell.GetSpellCooldown(recipeID)
     if info and (issecretvalue(info.duration) or issecretvalue(info.startTime)) then return false end
     if info and (info.duration or 0) > MIN_SPELL_COOLDOWN then
-        local left = info.startTime + info.duration - GetTime()
-        if left > 0 then return Plausible(recipeID, left) end
+        return Plausible(recipeID, info.startTime + info.duration - GetTime())
     end
 end
 
@@ -213,15 +222,7 @@ end
 function Cooldowns:Probe()
     local mine = Mine()
     if not mine then return end
-    local changed
-    local now = GetServerTime()
-    for id, c in pairs(mine) do
-        local d = Data[id]
-        if d and c.readyAt > now + d[1] then
-            c.readyAt = 0
-            changed = true
-        end
-    end
+    local changed = self:RepairSaved()
     for id, d in pairs(Data) do
         local info = IsPlayerSpell(id) and C_Spell.GetSpellInfo(id)
         if info and info.name then
@@ -236,6 +237,23 @@ function Cooldowns:Probe()
 end
 
 function Cooldowns:Changed() FP:Changed("cooldowns") end
+
+-- End times saved wrapped (0.11.0 and earlier), on every character, so alts show right before they log in: WRAP comes
+-- off, and what is still longer than the recipe's cooldown is set to ready. True when anything changed.
+function Cooldowns:RepairSaved()
+    local now, changed = GetServerTime(), false
+    for _, rec in pairs(FP.db.characters) do
+        for id, c in pairs(rec.cooldowns or {}) do
+            local d = Data[id]
+            if d and c.readyAt > now + d[1] then
+                local fixed = c.readyAt - floor(WRAP)
+                c.readyAt = (fixed > now and fixed <= now + d[1]) and fixed or 0
+                changed = true
+            end
+        end
+    end
+    return changed
+end
 
 ---------------------------------------------------------------------------
 -- Every character

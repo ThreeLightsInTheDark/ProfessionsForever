@@ -138,9 +138,14 @@ local defaults = {
     confirmVendorBuy = true, -- the Buy List button on a vendor asks first
     queueStopRefused = false, -- the client build on which stopping a batch part way was refused (Core/QueueRunner.lua): not tried again on it
     guideGoal = "cheapest", -- the Skill Up Route's goal: "cheapest" (the least spent at your prices), "profit" (the most left after selling what you make) or "crafts" (the fewest crafts)
+    guideCurrent = {}, -- [character key] = { [skill line] = recipe spell ID }: the recipe of the Skill Up Route step that character is partway through
+    guidePlans = {}, -- [character key] = { [skill line] = { goal, from, time, steps } }: the Skill Up Route kept once acted on (Core/Guide.lua)
+    guideSkipped = {}, -- [character key] = { [recipe spell ID] = true }: recipes skipped in that character's Skill Up Route
+    guideShowSkipped = false, -- the Skill Up Route lists the skipped recipes at its end, so they can be put back
     ownedFree = false, -- costs count only the materials still missing: what you hold is free, not priced at what it would sell for
     trainerRecipes = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers seen teaching it
     trainerLearn = {}, -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it: the trainer's own price, with { ..., what you were charged, your standing } after it when you had a reputation discount
+    trainerRanks = {}, -- [skill line] = { [cap] = cost in copper } a trainer's window asked for the rank giving that cap: the trainer's own price
     trainerNot = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers the data names for it whose full list lacked it
     hiddenItems = {}, -- [item ID] = true for items the server has no item for: not found by any player yet (FP.ItemHidden)
     trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen), topRank, topKnown (Waypoints/WaypointTrainers.lua) } for trainers you've opened
@@ -196,6 +201,8 @@ local defaults = {
     fishSwapSeconds = 120,
     fishSwapCombat = true, -- ... when combat ends
     -- Integrations: each is used only when its addon is loaded and its switch here is on.
+    guideTrainerWaypoint = true, -- queuing a Skill Up Route step whose recipe a trainer teaches now sets the waypoint to the trainer
+    navigator = "auto", -- where waypoints go: "auto" (Polestar, WaypointUI, TomTom: the first usable) or one of those (Waypoints/Waypoint.lua)
     printRoutes = true, -- print Polestar's route to a ProfessionsForever waypoint when it has more than one step
     useAuctionator = true, -- prices for profit, costs and the shopping list
     syncAuctionator = true, -- keep Auctionator's "ProfessionsForever" shopping list the same as what is still to buy
@@ -219,6 +226,7 @@ local defaults = {
     deCollapsed = {}, -- [group] = true for Disenchanting Mode groups the user collapsed: "bags", "bank" or a character key
     -- Crates and Writs (Core/Orders.lua, Panels/Orders.lua)
     orderTab = "held", -- the list the window shows: held (what your characters hold) | crates | writs (worth buying)
+    orderShowDelivered = false, -- list the writs this character has delivered (they can't be delivered again) in Held
     orderCollapsed = {}, -- [group] = true for its groups the user collapsed
     orderTooltip = true, -- the cheapest way to fill it, on a crate's or a writ's item tooltip
     cratePay = {}, -- [Sealed crate item ID] = the least Merchant's Favor a hand-in of it has paid
@@ -263,6 +271,8 @@ local defaults = {
     deRecord = true, -- record what each disenchant gives, in deObserved
     deShowObserved = true, -- show your observed disenchant rates next to the expected ones
     deObserved = {}, -- what your disenchants gave, see Core/DisenchantRecord.lua
+    deLog = {}, -- every disenchant in order, see Core/DisenchantRecord.lua
+    writsDone = {}, -- the writs each character has delivered, for good: [character key] = { [quest ID] = true } (Core/Orders.lua)
     deTooltipAuctionator = true, -- leave it out while Auctionator shows its own disenchant prices
     shopping = {}, -- the shared list from before it was per faction, moved into shoppingFaction at login (Core/Shopping.lua)
     neutralPrices = {}, -- home and neutral auction prices kept apart (Core/NeutralPrices.lua)
@@ -277,7 +287,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { trainerRecipes = true, trainerLearn = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -299,7 +309,8 @@ function FP:LoadSettings()
     Merge(ProfessionsForeverDB, FP.filterDefaults)
     Merge(ProfessionsForeverDB, FP.deFilterDefaults)
     Merge(ProfessionsForeverDB, defaults)
-    Merge(ProfessionsForeverCharDB, { shopping = {}, makes = {}, fishSaved = {}, fishWeapons = {}, writsDone = {}, zoneIgnored = {} })
+    Merge(ProfessionsForeverCharDB, { shopping = {}, makes = {}, fishSaved = {}, fishWeapons = {}, zoneIgnored = {} })
+    ProfessionsForeverCharDB.writsDone = nil -- from when a writ could be delivered every day: the times they reset
     self.db, self.chardb = ProfessionsForeverDB, ProfessionsForeverCharDB
 end
 

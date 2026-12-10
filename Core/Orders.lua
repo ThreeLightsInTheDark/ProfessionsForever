@@ -5,7 +5,8 @@ local _, FP = ...
 --
 -- A crate is filled with any one of its bundles, becomes a Sealed crate, and is handed in at your faction's camp for
 -- Merchant's Favor: nothing else. A writ asks for one crafted item, handed to a customer out in the world for
--- reputation with the camp's faction; each writ can be done once a day.
+-- reputation with the camp's faction and some coin. A character can deliver each writ only once, ever (since the
+-- hotfix of 2026-12-09; before it, once a day), and Expert and Artisan writs need level 20 and 35.
 local Orders = {}
 FP.Orders = Orders
 
@@ -22,6 +23,10 @@ local KNOWN_PAY = { [248765] = 5, [248766] = 10, [248767] = 15, [248770] = 10, [
 -- into a Notarized Shipping Container, handed in for reputation.
 Orders.RECEIPT_FAVOR, Orders.RECEIPT_REP = 15, 50
 local FRIENDLY, EXALTED = 5, 8
+-- By writ tier (2 Journeyman to 4 Artisan), as told by the owner on 2026-12-10: the level a character needs to
+-- deliver one, and the most coin a delivery pays besides its reputation, in copper.
+Orders.WRIT_LEVEL = { [3] = 20, [4] = 35 }
+Orders.WRIT_COIN = { [2] = 10000, [3] = 25000, [4] = 60000 }
 
 ---------------------------------------------------------------------------
 -- Performance Bonus, standing, Favor
@@ -212,10 +217,38 @@ FP:RegisterEvent("QUEST_DATA_LOAD_RESULT", function(_, questID, success)
     if success then LearnQuantity(questID) else asked[questID] = nil end -- asked again the next time it is looked at
 end)
 
--- Whether this character has handed the writ in today.
-function Orders:Delivered(questID)
-    return C_QuestLog.IsQuestFlaggedCompleted(questID) or (FP.chardb.writsDone[questID] or 0) > GetServerTime()
+-- The writs this character has delivered, kept for good and account-wide (FP.db.writsDone[character key]): the game
+-- says so for the character logged in, and this is its copy, for the other characters' windows.
+local function Done()
+    local key = FP.Alts:GetCharacterKey()
+    local done = FP.db.writsDone[key]
+    if not done then
+        done = {}
+        FP.db.writsDone[key] = done
+    end
+    return done
 end
+
+-- Whether this character has delivered the writ: it can't be delivered again.
+function Orders:Delivered(questID)
+    return C_QuestLog.IsQuestFlaggedCompleted(questID) or Done()[questID] == true
+end
+
+-- Whether another character has delivered the writ, as far as is known: only what that character delivered, or
+-- logged in with, since delivered writs were kept (2026-12-10).
+function Orders:DeliveredBy(key, questID)
+    local done = FP.db.writsDone[key]
+    return done ~= nil and done[questID] == true
+end
+
+-- Notes every writ the game says this character has delivered, at login: those from before they were kept, and any
+-- delivered while the addon was off.
+FP:RegisterEvent("PLAYER_LOGIN", function()
+    local done = Done()
+    for _, d in pairs(FP.Writs) do
+        if C_QuestLog.IsQuestFlaggedCompleted(d[1]) then done[d[1]] = true end
+    end
+end)
 
 -- The writ's customer: { name, uiMap, x, y }, as you recorded it handing one in, else from the data; nil when unknown.
 function Orders:Customer(writID)
@@ -240,12 +273,15 @@ local function Crafters(itemID)
 end
 
 -- A writ as the window lists it: { kind = "writ", id, quest, item, qty, qtyKnown (false until the game has said how
--- many it asks for: its cost is then for one), tier, rep, customer, done (handed in today), get (Orders:Get for its
--- item), cost, perRep (copper per reputation; nil without a price), crafters }.
+-- many it asks for: its cost is then for one), tier, rep, coin (the most it pays, copper), level (needed to deliver
+-- it; nil for none), tooLow (this character is below it), customer, done (this character has delivered it, so can't
+-- again), get (Orders:Get for its item), cost, perRep (copper per reputation; nil without a price), crafters }.
 function Orders:Writ(writID)
     local d = FP.Writs[writID]
     local e = { kind = "writ", id = writID, quest = d[1], item = d[2], tier = d[3], rep = d[4],
+        coin = self.WRIT_COIN[d[3]], level = self.WRIT_LEVEL[d[3]],
         customer = self:Customer(writID), done = self:Delivered(d[1]), crafters = Crafters(d[2]) }
+    e.tooLow = e.level ~= nil and UnitLevel("player") < e.level
     e.qty, e.qtyKnown = WritQuantity(d[1])
     e.get = self:Get(e.item, e.qty)
     e.cost = e.get.cost
@@ -296,7 +332,7 @@ local function MarkReceipts(crates, writs, standing)
     if receipts == 0 or not cheapest then return end
     local writ
     for _, w in ipairs(writs) do -- sorted ByRep
-        if not w.done and w.perRep then
+        if not w.done and not w.tooLow and w.perRep then
             writ = w.perRep
             break
         end
@@ -314,9 +350,9 @@ end
 
 -- Everything this character and the others hold: { crates, writs (entries with count, the number this character
 -- holds, and holders, the other characters with some; crates cheapest per Favor first, writs cheapest per reputation
--- first with today's delivered ones last), sealed ({ id, count, pay, expected } Sealed crates ready to hand in),
+-- first with the delivered ones last), sealed ({ id, count, pay, expected } Sealed crates ready to hand in),
 -- containers (Notarized Shipping Containers held), unopened ({ id, count, tier }: crates and writs not yet opened),
--- standing (Orders:Standing), repHeld (reputation the writs not yet delivered today would give) }.
+-- standing (Orders:Standing), repHeld (reputation the writs this character holds and can still deliver would give) }.
 -- A crate or writ in hand could be sold instead, so each one's cost, and perFavor or perRep, count the sale given up:
 -- its auction price less the cut, as e.sale (nil without a price: only the fill is counted then).
 -- picked: [crate item ID] = how many of the copies this character holds to fill; all of them when not said.
@@ -347,7 +383,7 @@ function Orders:Held(picked, fills)
                 e.perRep = e.cost / e.rep
             end
             out.writs[#out.writs + 1] = e
-            if count > 0 and not e.done then out.repHeld = out.repHeld + e.rep end
+            if count > 0 and not e.done and not e.tooLow then out.repHeld = out.repHeld + e.rep end
         end
     end
     table.sort(out.crates, ByFavor)
@@ -372,12 +408,15 @@ function Orders:Held(picked, fills)
 end
 
 -- Counts only, for the footer cell and the quick button: crates and writs held (this character's and what the other
--- characters would send), and Sealed crates and Notarized Shipping Containers this character can hand in.
+-- characters would send; a writ this character has delivered isn't counted, it can't be delivered again), and Sealed
+-- crates and Notarized Shipping Containers this character can hand in.
 Orders.Counts = FP.Cached(function()
     local Alts = FP.Alts
     local crates, writs, ready = 0, 0, C_Item.GetItemCount(FP.OrderItems.container, true)
     for id in pairs(FP.Crates) do crates = crates + C_Item.GetItemCount(id, true) + Alts:GetEnabledAltTotal(id) end
-    for id in pairs(FP.Writs) do writs = writs + C_Item.GetItemCount(id, true) + Alts:GetEnabledAltTotal(id) end
+    for id, d in pairs(FP.Writs) do
+        if not Orders:Delivered(d[1]) then writs = writs + C_Item.GetItemCount(id, true) + Alts:GetEnabledAltTotal(id) end
+    end
     for id in pairs(FP.SealedCrates) do ready = ready + C_Item.GetItemCount(id, true) end
     return crates, writs, ready
 end)
@@ -400,22 +439,27 @@ function Orders:CrateMarket()
     return out
 end
 
--- What is worth buying for reputation: { sealed = one entry per sealed writ tier, { id, tier, rep, price (the sealed
--- writ's auction price), orders (how many writs the tier has), priced (how many of them have a price for their item
--- and a known quantity),
--- average (their items' mean cost to you), perRep }, writs = Orders:Writ entries of the writs with an auction price,
--- with price, total and perRep counting it, cheapest first }. A sealed writ opens into a random writ of its tier, so
--- its cost is only an average.
+-- What is worth buying for reputation: { sealed = one entry per sealed writ tier, { id, tier, rep, level, tooLow,
+-- price (the sealed writ's auction price), orders (how many writs the tier has), open (how many of them this character
+-- hasn't delivered), priced (how many of the open ones have a price for their item and a known quantity),
+-- average (their items' mean cost to you), perRep }, writs = Orders:Writ entries of the writs with an auction price
+-- that this character hasn't delivered, with price, total and perRep counting it, cheapest first }.
+-- A sealed writ opens into a random writ of its tier, so its cost is only an average; and it is taken to open into
+-- any of them, delivered or not, so only `open` in `orders` of them are worth anything: the sealed writ's price is
+-- counted that many times over per writ that can be delivered.
 function Orders:WritMarket()
     local out, byTier = { sealed = {}, writs = {} }, {}
     for id in pairs(FP.Writs) do
         local e = self:Writ(id)
         local t = byTier[e.tier]
-        if not t then t = { orders = 0, priced = 0, sum = 0, rep = e.rep } byTier[e.tier] = t end
+        if not t then t = { orders = 0, open = 0, priced = 0, sum = 0, rep = e.rep, level = e.level, tooLow = e.tooLow } byTier[e.tier] = t end
         t.orders = t.orders + 1
-        if e.cost and e.qtyKnown then t.priced, t.sum = t.priced + 1, t.sum + e.cost end
+        if not e.done then
+            t.open = t.open + 1
+            if e.cost and e.qtyKnown then t.priced, t.sum = t.priced + 1, t.sum + e.cost end
+        end
         e.price = FP.Prices:Unit(id)
-        if e.price then
+        if e.price and not e.done then
             e.total = e.cost and e.price + e.cost
             e.perRep = e.total and e.total / e.rep
             out.writs[#out.writs + 1] = e
@@ -425,9 +469,10 @@ function Orders:WritMarket()
     for id, tier in pairs(FP.SealedWrits) do
         local t = byTier[tier]
         if t then
-            local e = { kind = "sealedWrit", id = id, tier = tier, rep = t.rep, orders = t.orders, priced = t.priced,
+            local e = { kind = "sealedWrit", id = id, tier = tier, rep = t.rep, level = t.level, tooLow = t.tooLow,
+                orders = t.orders, open = t.open, priced = t.priced,
                 price = FP.Prices:Unit(id), average = t.priced > 0 and t.sum / t.priced or nil }
-            e.perRep = e.price and e.average and (e.price + e.average) / e.rep
+            e.perRep = e.price and e.average and (e.price * t.orders / t.open + e.average) / e.rep
             out.sealed[#out.sealed + 1] = e
         end
     end
@@ -482,7 +527,7 @@ function Orders:Fetch(g)
 end
 
 ---------------------------------------------------------------------------
--- Recording: what a hand-in pays, who takes a writ, what was delivered today
+-- Recording: what a hand-in pays, who takes a writ, which writs were delivered
 ---------------------------------------------------------------------------
 -- A Sealed crate leaving the bags and Favor arriving within MATCH seconds of each other, in either order, is that
 -- crate's hand-in. Performance Bonus doubles one now and then, so the lowest amount seen for a crate is its pay.
@@ -525,7 +570,7 @@ end)
 FP:RegisterEvent("QUEST_TURNED_IN", function(_, questID)
     local writID = WritOf(questID)
     if not writID then return end
-    FP.chardb.writsDone[questID] = GetServerTime() + C_DateAndTime.GetSecondsUntilDailyReset()
+    Done()[questID] = true
     -- You are standing at the customer: the data has none for some writs, and a customer may have moved.
     local uiMap = C_Map.GetBestMapForUnit("player")
     local pos = uiMap and C_Map.GetPlayerMapPosition(uiMap, "player")

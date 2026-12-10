@@ -445,8 +445,8 @@ end
 
 -- What the Materials filter and the craftable sort go by, from the stock the Craftable column counts (bags, bank and
 -- enabled alts, Planner:Available): whole crafts, whether every reagent no vendor sells is there for one craft (a
--- recipe made only of vendor reagents passes), and whether any reagent is held at all. A vendor sells a reagent when
--- a known vendor stocks it or, with Auctionator in use, it has a vendor price there. Not kept with the evaluation:
+-- recipe made only of vendor reagents passes), and whether any reagent is held at all. Only a reagent a vendor sells
+-- without a limit counts as one (W:SoldWithoutLimit): not raw fish from a fishing supplier. Not kept with the evaluation:
 -- the vendors known change as merchants are opened and Questie loads. Kept until the next full refresh instead: the
 -- Materials filter and the craftable sort both ask, for every recipe.
 function R:Stock(recipeID)
@@ -460,7 +460,7 @@ function R:Stock(recipeID)
         local have = P:Available(r.itemID, crafter)
         crafts = min(crafts, floor(have / r.qty))
         if have > 0 then some = true end
-        if have < r.qty and not (FP.Waypoint:SoldByVendor(r.itemID) or FP.Prices:VendorUnit(r.itemID)) then main = false end
+        if have < r.qty and not FP.Waypoint:SoldWithoutLimit(r.itemID) then main = false end
     end
     stockCache[recipeID] = { crafts, main, some }
     return crafts, main, some

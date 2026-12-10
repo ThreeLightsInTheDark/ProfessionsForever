@@ -5,8 +5,8 @@ Crates, from the Forever client (wago.tools): a "Waylaid Crate: <tier> <kind>" i
 bundles that fill it, one per line of its description ("- $M3 Peacebloom": the item's name, with the quantity in the
 spell's effect of that number). A crate's quality says which Sealed crate it becomes: a white or a green one.
 
-Writs: a "Craftsman's Writ: <item>" item starts a quest (the client). What the quest asks for, the reputation it pays
-(75, 125 or 200: its tier) and the customer who takes it come from forever-db (foreverfraddons/forever-db, a merge of
+Writs: a "Craftsman's Writ: <item>" item starts a quest (the client). What the quest asks for, its tier (from the
+reputation it paid, which is all that tells the tiers apart) and the customer who takes it come from forever-db (foreverfraddons/forever-db, a merge of
 open databases, read at its newest commit by tools/recipe_sources.py), which has no customer for some writs.
 
 Run it by hand when Forever patches.
@@ -28,7 +28,11 @@ TABLES = ("ItemSparse", "ItemEffect", "ItemXItemEffect", "SpellEffect", "SpellRe
 TARGET = Path(__file__).resolve().parent.parent / "Data" / "Orders.lua"
 
 TIERS = ("Apprentice", "Journeyman", "Expert", "Artisan", "Elite")
-REP_TIER = {75: 2, 125: 3, 200: 4}
+# A writ's tier by the reputation forever-db has for its quest: what it paid before the hotfix of 2026-12-09, or what
+# it pays since. What is written out is always what it pays now (TIER_REP): 175, 225 and 300, seen in game by the owner
+# on 2026-12-10.
+REP_TIER = {75: 2, 125: 3, 200: 4, 175: 2, 225: 3, 300: 4}
+TIER_REP = {2: 175, 3: 225, 4: 300}
 SEALED = "Sealed %s Crate"
 SEALED_WRIT = "Sealed %s's Writ"
 BUNDLE = re.compile(r"-\s*\$M(\d)\s+(.+?)\s*(?:\|r)?\s*$")
@@ -115,8 +119,8 @@ def generate(tables, build):
         quest = int(r["StartQuestID"])
         detail = db.get("qx", quest)
         wanted = next(i for i in detail[9] if i != item)
-        rep = detail[14][1]
-        entry = f"{quest}, {wanted}, {REP_TIER[rep]}, {rep}"
+        tier = REP_TIER[detail[14][1]]
+        entry = f"{quest}, {wanted}, {tier}, {TIER_REP[tier]}"
         for ender in db.get("qe", quest) or ():
             at = spot(db, ender)
             who = db.get("npc" if ender[0] == "c" else "obj", ender[1:])

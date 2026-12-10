@@ -4,12 +4,12 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.11.0
+## Version: 0.11.1
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
 ## SavedVariablesPerCharacter: ProfessionsForeverCharDB
-## OptionalDeps: Auctionator, BlackwaterForever, Syndicator, TomTom, Polestar, Questie, QuestieDB, EllesmereUI
+## OptionalDeps: Auctionator, BlackwaterForever, Syndicator, TomTom, WaypointUI, Polestar, Questie, QuestieDB, EllesmereUI
 ## AddonCompartmentFunc: ProfessionsForever_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: ProfessionsForever_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
@@ -87,6 +87,7 @@ UI\Detail.lua
 UI\DisenchantMode.lua
 UI\DisenchantList.lua
 UI\DisenchantDetail.lua
+UI\DisenchantHistory.lua
 Tooltips\Tooltips.lua
 Tooltips\QueueNeeds.lua
 Tooltips\Disenchant.lua

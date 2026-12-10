@@ -21,3 +21,7 @@ TomTom = nil
 QuestieLoader = nil
 ---@type any
 LibQuestieDB = nil
+---@type any
+WaypointUIAPI = nil
+---@type any
+WaypointDB_Global = nil

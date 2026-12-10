@@ -52,7 +52,7 @@ local function CardTooltip(s)
         if nav then
             UI.AddHint(GameTooltip, L["Click: waypoint to the nearest trainer"])
         else
-            GameTooltip:AddLine(L["Polestar or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true)
+            GameTooltip:AddLine(L["Polestar, WaypointUI or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true)
         end
     else
         UI.AddSkillLine(GameTooltip, s.rank, s.maxRank)
@@ -210,7 +210,7 @@ local function MakeEmptySlot(o)
     slot.find:Sync()
     UI:Tooltip(slot.find, function(tip)
         if FP.Waypoint:NavAvailable() then return false end
-        tip:AddLine(L["Polestar or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true)
+        tip:AddLine(L["Polestar, WaypointUI or TomTom is needed for waypoints."], 0.6, 0.6, 0.6, true)
     end)
     return slot
 end

@@ -97,6 +97,7 @@ Tooltips
 Disenchant advice and your own results
 - Weapons and armor that can be disenchanted say what to do with them on their tooltip: Disenchant, Vendor or Auction, with the best lit and what it earns. Hold Shift for every result with its chance and value. Options, Tooltips, Disenchant Results sets when and how much it shows.
 - Every disenchant your characters do is recorded, by item level. Under each expected chance, Disenchanting Mode and the tooltip show how often you've really seen that result, your average amount, and what your disenchants were really worth, grayed until 100 disenchants of that kind are recorded.
+- Disenchanting Mode's Seen Results view lists everything recorded, by kind of item and item level, next to the addon's chances and amounts, in red where they disagree: a result the data doesn't list, an amount outside its range, or a rate too far from its chance to be luck. Its Log view lists each disenchant, newest first: when, which character, the item and what it gave.
 
 Recipe Search
 - Find any recipe in the game, in any profession, learned or not, by name or by reagent. Hover a recipe for what it makes, its reagents, which of your characters know it and where it comes from (trainer, vendor, quest or drop); Ctrl-click one you have not learned for a waypoint there; click one of your recipes to open it.
@@ -122,13 +123,14 @@ Camp
 
 Crates and Writs
 - The Crates and Writs window (footer cell, quick button or /pf crates) helps you pick which Waylaid Crates and Craftsman's Writs to do. Crates pay Merchant's Favor and writs pay reputation with your faction's camp. Your standing, Favor and Performance Bonus are along the top.
-- Held lists the crates and writs your characters hold. Each crate shows its cheapest fill and how you would come by it: from what you have in hand, then what your alts can send, then crafting it or buying it. The right column is the cost per Favor (per reputation for a writ). What you already hold counts at its full price, since you could sell it instead, and so does the crate or writ itself, at its auction price less the cut; the cost is green when it is all in hand. The column before it is what the hand-in pays. Holding several of one crate, pick how many to fill in the number box beside the row's button: the fill, the Favor and the button follow it. A writ handed in today reads Delivered (Resets in 5h), in Buy Writs too.
+- Held lists the crates and writs your characters hold. Each crate shows its cheapest fill and how you would come by it: from what you have in hand, then what your alts can send, then crafting it or buying it. The right column is the cost per Favor (per reputation for a writ). What you already hold counts at its full price, since you could sell it instead, and so does the crate or writ itself, at its auction price less the cut; the cost is green when it is all in hand. The column before it is what the hand-in pays. Holding several of one crate, pick how many to fill in the number box beside the row's button: the fill, the Favor and the button follow it. A writ this character has delivered reads Delivered.
 - The row's button does the next step: Queue queues the crafts (with the crafts of their reagents first), Shop puts what is missing on the shopping list, Fill fills a crate once its fill is in your bags, and Waypoint points to the customer or the camp. Right-click a row for the waypoint; hover it for every fill and its cost.
 - Buy Crates ranks every crate by what buying it at the auction house and filling it costs per Favor. Buy Writs rates writs with an auction price per reputation, and sealed writs as an average over the orders they can open into. Shop on a row puts that crate or writ on the shopping list; Ctrl-click any row to search the auction house for it.
+- A character can deliver each writ only once. The writs each of your characters has delivered are remembered for good: a delivered writ you still hold is hidden from Held until you tick Show Delivered Writs (it is then grayed and marked Delivered), it is left out of Buy Writs, the footer and the quick button, and a sealed writ's cost counts the chance of opening one you have already done. A delivery also pays coin (up to 1g, 2g 50s or 6g by tier), and Expert and Artisan writs need level 20 and 35, shown on the row when your character is below it. Under On Other Characters, a green check mark after the holder's name means that character has delivered the writ and can't use it.
 - A crate has a Forged Delivery Receipt's icon before its name when a receipt is the cheaper reputation: only between Friendly and Exalted, and only when it beats your cheapest writ. Its tooltip shows the numbers.
 - What Artisan, Elite and blue crates pay isn't known yet: hand one in and the addon remembers it. A Performance Bonus double is not mistaken for the base pay.
 - Crate and writ tooltips in your bags show the same pay and fills (Options, Tooltips, Crates and Writs).
-- The crates and writs come from Data/Orders.lua, generated from the game's data and forever-db by tools/gen_orders.py. 29 writs have no customer on record; yours is remembered when you hand one in.
+- The crates and writs come from Data/Orders.lua, generated from the game's data and forever-db by tools/gen_orders.py. 3 writs have no customer on record; yours is remembered when you hand one in.
 
 Recipe Scout
 - Entering a zone opens the Recipe Scout window, once per zone each session, listing the recipes you have not learned that you can get there: sold by a vendor (marked Limited Supply when the vendor's stock runs out), taught by a trainer once your skill is high enough, rewarded by a quest you can take, or dropped by a creature or held by a chest or other object. Inside a dungeon or raid it lists what its creatures and chests drop. Within a profession, recipes are grouped under whoever offers them, nearest first; each of those shows how far it is, in yards, with an arrow that points the way and turns green when you are heading toward it. /pf scout opens it again.
@@ -157,7 +159,7 @@ Bank awareness
 - With Syndicator installed, live bank counts are used instead.
 
 Navigation (optional)
-- Waypoints go through Polestar (when its integration setting is on) or TomTom.
+- Waypoints go through Polestar (when its integration setting is on), WaypointUI or TomTom; Options, Integrations, Waypoints picks one.
 - Targets: vendors for a recipe or reagent, the nearest trainer for a profession tier, the nearest banker.
 - Darkmoon Faire vendors are offered at both faire sites, Mulgore and Elwynn Forest, to either faction.
 - Track Location (the check box in the recipe panel) on an unlearned recipe sets a waypoint to the nearest trainer or vendor that teaches it, from the shipped NPC data, Questie and the trainers you have visited. Where no location is known, the recipe panel says so. Right-clicking an unlearned recipe in the recipe list, Recipe Search or the Skill Up Route, or the recipe panel's source line, sets the same waypoint.
@@ -203,7 +205,7 @@ OPTIONAL INTEGRATIONS
 - Blackwater Forever: With Auctionator: keeps the neutral auction house's prices out of Auctionator's, so costs and profits always use your faction's price, and shows both on Auctionator's tooltip lines. The Neutral Auction Price comes from it
 - Syndicator: Live bank counts, and the inventory of your other characters for the alt features
 - Questie: Vendor, trainer and banker locations. Current Questie releases keep their database in the separate QuestieDB addon, which is read directly, so QuestieDB alone is enough; older Questie releases that bundle the database work too
-- TomTom or Polestar: Waypoints and the navigation arrow; with Polestar, multi-step routes are printed to chat
+- TomTom, WaypointUI or Polestar: Waypoints and the navigation arrow; with Polestar, multi-step routes are printed to chat
 - TradeSkillMaster: At the auction house, Shift-clicking an item in the addon's windows searches it in TSM's open auction tab, when no chat box is open
 - EllesmereUI: An EllesmereUI skin for the windows; side windows dock beside its bank window
 
@@ -248,7 +250,7 @@ Open them with /pf options or the Options button in the title bar. Each category
 - Disenchanting: record your results, show seen rates, main enchanter, Auction Deposit
 - Tooltips: a page for each part of what the addon adds to tooltips (General, Queues & Shopping, Alts and Transfers, Prices and Hints, Recipes, Disenchant Results), with a live preview beside them
 - One-Click Fishing: the Fishing key, getting ready (best pole, best lure, a key to skip or add the lure, a gear set for this character), swapping back (Swap Back key, when you mount, when you stop fishing, after combat) and Louder Fishing Sounds
-- Integrations: an overview of the supported addons; under it, a page for each: Auctionator, Blackwater Forever, Polestar & TomTom, Questie, Syndicator and EllesmereUI
+- Integrations: an overview of the supported addons; under it, a page for each: Auctionator, Blackwater Forever, Waypoints (Polestar, WaypointUI and TomTom), Questie, Syndicator and EllesmereUI
 - About: version, What's New, links and credits
 - Each page and category has its own reset, and Reset all options resets everything (click twice to confirm)
 

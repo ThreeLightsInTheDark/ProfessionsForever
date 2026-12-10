@@ -41,6 +41,13 @@ end
 function FP.Waypoint.HasTrainer(recipeID)
     return (FP.RecipeSources[recipeID] or ""):find("T%l:") ~= nil or FP.NpcData.trainerRecipes[recipeID] ~= nil
 end
+-- Core/Professions.lua makes frames as it loads; this is its LineRecipes.
+function FP.LineRecipes(skillLine)
+    local ids = {}
+    for id in (FP.RecipeLines[skillLine] or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
+    return ids
+end
+FP.Alts = { OnRemove = function() end } -- Alts/AltInventory.lua: no characters are removed here
 function FP.RecipeHidden() return false end -- outside the game no item is hidden (Core/Core.lua)
 function FP.RecipeOtherFaction(recipeID) return FP.RecipeFaction[recipeID] == "H" end -- the report is an Alliance character's
 Load("Core/Guide.lua")

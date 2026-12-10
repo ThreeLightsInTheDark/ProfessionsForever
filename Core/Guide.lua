@@ -55,17 +55,67 @@ end
 
 function Guide:IsStarter(recipeID) return Starter(recipeID) or false end
 
+-- The recipes a character skipped in the Skill Up Route, left out of its routes: FP.db.guideSkipped[character key] =
+-- { [recipe ID] = true }. A profession not learned yet goes by this character's list. Nil when none is skipped.
+local function SkipKey(who) return who.key or FP.Alts:GetCharacterKey() end
+
+function Guide:Skipped(who) return FP.db.guideSkipped[SkipKey(who)] end
+
+function Guide:SetSkipped(who, recipeID, skipped)
+    local all, key = FP.db.guideSkipped, SkipKey(who)
+    local list = all[key]
+    if skipped then
+        list = list or {}
+        list[recipeID] = true
+        all[key] = list
+    elseif list then
+        list[recipeID] = nil
+        if next(list) == nil then all[key] = nil end
+    end
+    self:Forget(who)
+end
+FP.Alts:OnRemove(function(key) FP.db.guideSkipped[key], FP.db.guideCurrent[key], FP.db.guidePlans[key] = nil, nil, nil end)
+
+-- The recipe of the route step a character is partway through: FP.db.guideCurrent[character key][skill line]. A
+-- route worked out again stays on it at no switching cost, as the one it replaces would have: without that the new
+-- route charges the recipe in hand like any other and often leaves it, after its materials were bought (seen
+-- 2026-12-08).
+local function Current(who, skillLine)
+    local own = FP.db.guideCurrent[SkipKey(who)]
+    return own and own[skillLine]
+end
+
+local function SetCurrent(who, skillLine, recipeID)
+    local all, key = FP.db.guideCurrent, SkipKey(who)
+    local own = all[key]
+    if recipeID then
+        own = own or {}
+        own[skillLine] = recipeID
+        all[key] = own
+    elseif own then
+        own[skillLine] = nil
+        if next(own) == nil then all[key] = nil end
+    end
+end
+
+-- The skill a recipe is guessed to be learned at when nothing confirmed says: where it turns yellow. Of the recipes
+-- whose skill was seen in Forever, hardly any are learned above that point and most a little below it, so the guess
+-- may come a few skill ups late but never names a recipe the trainer will not teach yet. (Yellow less the width of
+-- yellow and green, the earlier guess, was too low for over half of them: Rugged Armor Kit came out at 205 and is
+-- taught at 225, seen 2026-12-08.)
+local function GuessedSkill(recipeID)
+    return math.max(1, FP.RecipeYellow[recipeID])
+end
+
 -- The skill a trainer asks for the recipe; nil when no trainer teaches it. The second result is true when it is an
--- estimate: nothing says what the trainer asks, or the only value known is 1.12's and Forever has the recipe yellow
--- before that skill, so the trainer must ask less. Recipes whose skill was seen in Forever are mostly orange for as long as they then stay yellow and
--- green, so that is the estimate.
+-- estimate (GuessedSkill): nothing says what the trainer asks, or the only value known is 1.12's and Forever has the
+-- recipe yellow before that skill, so the trainer must ask less.
 local function TrainerSkill(recipeID)
     if not FP.Waypoint.HasTrainer(recipeID) then return end
     local skill, _, seen = FP.Waypoint.TrainerLearn(recipeID)
-    local yellow, gray = FP.RecipeYellow[recipeID], FP.RecipeGray[recipeID]
-    if skill and (seen or skill <= yellow) then return skill end
+    if skill and (seen or skill <= FP.RecipeYellow[recipeID]) then return skill end
     if not skill and FP.RecipeMinSkill[recipeID] then return FP.RecipeMinSkill[recipeID] end
-    return math.max(1, yellow - (gray - yellow)), true
+    return GuessedSkill(recipeID), true
 end
 
 -- The skill a recipe asks for before it can be learned, where that is known, for "Requires skill N": its recipe
@@ -84,8 +134,7 @@ end
 -- estimate. The recipe must have thresholds in the data.
 function Guide:LearnSkill(recipeID)
     if Starter(recipeID) then return 1 end
-    local yellow, gray = FP.RecipeYellow[recipeID], FP.RecipeGray[recipeID]
-    return TrainerSkill(recipeID) or FP.RecipeMinSkill[recipeID] or math.max(1, yellow - (gray - yellow))
+    return TrainerSkill(recipeID) or FP.RecipeMinSkill[recipeID] or GuessedSkill(recipeID)
 end
 
 -- How a recipe that is not known is learned, for the route: the skill it can be learned at, whether that skill is an
@@ -95,10 +144,9 @@ local function Learnable(recipeID)
     local skill, guess = TrainerSkill(recipeID)
     if skill then return skill, guess, "trainer" end
     if FP.Waypoint.SteadyVendor(recipeID) then
-        local yellow, gray = FP.RecipeYellow[recipeID], FP.RecipeGray[recipeID]
         local need = FP.RecipeMinSkill[recipeID]
         if need then return need, nil, "vendor" end
-        return math.max(1, yellow - (gray - yellow)), true, "vendor"
+        return GuessedSkill(recipeID), true, "vendor"
     end
 end
 
@@ -225,14 +273,41 @@ local function PriceCandidates(o, list)
             table.insert(makers[item], c)
         end
     end
-    local memo, busy, Mats = {}, {}, nil
-    local function Unit(itemID)
+    -- A reagent's recipe a trainer teaches counts as one the character can craft from the skill it is taught at
+    -- (teach[recipe ID]), so a craft's cost doesn't change the day the recipe is learned: counted only once known,
+    -- the route worked out again after learning one moved its later steps (seen 2026-12-08). Guide:Price has the
+    -- recipe learned and the reagent made. Prices are kept per stretch of skill between those skills (`marks`).
+    local teach, marks = {}, {}
+    for item, ids in pairs(LineMakers(o.skillLine)) do
+        for _, id in ipairs(FP.ReagentUses[item] and ids or {}) do
+            if FP.RecipeYellow[id] and not CanCraft(o, id) and not (o.skipped and o.skipped[id]) then
+                local from, _, how = LearnFrom(o, id)
+                if from and how == "trainer" then
+                    teach[id] = from
+                    marks[#marks + 1] = from
+                end
+            end
+        end
+    end
+    table.sort(marks)
+    local function Mark(skill)
+        local at = 0
+        for _, m in ipairs(marks) do
+            if m > skill then break end
+            at = m
+        end
+        return at
+    end
+    local memos, busy, Mats = {}, {}, nil
+    local function Unit(itemID, at)
+        local memo = memos[at]
+        if not memo then memo = {} memos[at] = memo end
         if memo[itemID] ~= nil then return memo[itemID] or nil end
         local unit = o.unit(itemID)
         if not unit and makers[itemID] and not busy[itemID] then
             busy[itemID] = true
             for _, c in ipairs(makers[itemID]) do
-                local cost, unpriced = Mats(c)
+                local cost, unpriced = Mats(c.id, at)
                 local each = cost / o.made(c.id)
                 if not unpriced and not (unit and unit <= each) then unit = each end
             end
@@ -241,8 +316,8 @@ local function PriceCandidates(o, list)
         if not busy[itemID] then
             busy[itemID] = true
             for _, id in ipairs(LineMakers(o.skillLine)[itemID] or {}) do
-                if CanCraft(o, id) then
-                    local cost, unpriced = Mats({ id = id })
+                if CanCraft(o, id) or (teach[id] and teach[id] <= at) then
+                    local cost, unpriced = Mats(id, at)
                     local each = cost / o.made(id)
                     if not unpriced and not (unit and unit <= each) then unit = each end
                 end
@@ -252,10 +327,10 @@ local function PriceCandidates(o, list)
         memo[itemID] = unit or false
         return unit
     end
-    function Mats(c)
+    function Mats(id, at)
         local total, unpriced = 0, false
-        for _, r in ipairs(FP.Uses:ReagentsOf(c.id)) do
-            local unit = Unit(r.itemID)
+        for _, r in ipairs(FP.Uses:ReagentsOf(id)) do
+            local unit = Unit(r.itemID, at)
             if unit then
                 total = total + unit * r.qty * (o.factor and o.factor[r.itemID] or 1)
             else
@@ -264,10 +339,46 @@ local function PriceCandidates(o, list)
         end
         return total, unpriced
     end
+    local sales = {}
     for _, c in ipairs(list) do
-        c.mats, c.unpriced = Mats(c)
-        c.cost = o.sale and c.mats - o.sale(c.id) or math.max(1, c.mats)
+        local byMark = {}
+        -- c.priceAt(skill): the materials of one craft at that skill, and what the craft counts as.
+        function c.priceAt(skill)
+            local at = Mark(skill)
+            local e = byMark[at]
+            if not e then
+                e = {}
+                e.mats, e.unpriced = Mats(c.id, at)
+                if o.sale then
+                    sales[c.id] = sales[c.id] or o.sale(c.id)
+                    e.cost = e.mats - sales[c.id]
+                else
+                    e.cost = math.max(1, e.mats)
+                end
+                byMark[at] = e
+            end
+            return e.mats, e.cost, e.unpriced
+        end
+        c.mats, c.cost, c.unpriced = c.priceAt(math.max(o.from, c.from or 0))
     end
+end
+
+-- What a craft's materials typically cost across the whole profession, gray recipes too and each reagent at its own
+-- price, never at what crafting it costs: the cost of switching recipes is set from it. Set from the candidates it
+-- moved as recipes turned gray or were learned, and a route worked out again changed steps far ahead (seen
+-- 2026-12-08).
+local function TypicalMats(o, ids)
+    local all = {}
+    for _, id in ipairs(ids) do
+        local total = 0
+        for _, r in ipairs(FP.Uses:ReagentsOf(id)) do
+            local unit = o.unit(r.itemID)
+            total = unit and total and total + unit * r.qty
+        end
+        if total then all[#all + 1] = total end
+    end
+    table.sort(all)
+    return all[math.ceil(#all / 2)] or 0
 end
 
 -- The recipes the route may use: { id, from (the skill it can be crafted from), gray, cost (of one craft), learn
@@ -277,13 +388,15 @@ end
 -- those that come with the profession, and those a trainer teaches or a vendor always sells; none with a cooldown,
 -- none of a specialization the character doesn't have, none already gray.
 local function Candidates(o)
-    local out = {}
+    local out, every = {}, {}
     for _, id in ipairs(FP.LineRecipes(o.skillLine)) do
         local spec = FP.RecipeSpecialization[id]
         local gray = FP.RecipeGray[id]
-        if FP.RecipeYellow[id] and gray > o.from and not FP.CooldownData[id] and not (spec and not o.hasSpec(spec)) then
+        if FP.RecipeYellow[id] and not FP.CooldownData[id] and not (spec and not o.hasSpec(spec))
+                and not (o.skipped and o.skipped[id]) then
             local from, guess, how, known, learnAt = LearnFrom(o, id)
-            if from then
+            if from then every[#every + 1] = id end
+            if from and gray > o.from then
                 local c = { id = id, from = from, gray = gray, learn = known and 0 or o.learnCost(id, how), known = known,
                     how = how, guess = guess, learnAt = learnAt, chance = {} }
                 for s = o.from, o.to - 1 do
@@ -295,18 +408,21 @@ local function Candidates(o)
     end
     table.sort(out, function(a, b) return a.id < b.id end)
     PriceCandidates(o, out)
+    if o.unit then o.typical = TypicalMats(o, every) end
     -- c.point[skill]: what the point of skill there counts as with this recipe.
     for _, c in ipairs(out) do
         c.point = {}
         for s = o.from, o.to - 1 do
             local chance = c.chance[s]
             if chance > 0 then
-                if c.cost >= 0 then
-                    c.point[s] = c.cost / chance
+                local mats, cost = c.mats, c.cost
+                if c.priceAt then mats, cost = c.priceAt(s) end
+                if cost >= 0 then
+                    c.point[s] = cost / chance
                 elseif chance >= PROFIT_FLOOR then
-                    c.point[s] = c.cost / math.max(chance, PROFIT_CHANCE)
+                    c.point[s] = cost / math.max(chance, PROFIT_CHANCE)
                 else
-                    c.point[s] = c.mats / chance
+                    c.point[s] = mats / chance
                 end
             end
         end
@@ -338,6 +454,12 @@ local function Solve(o, list, a, b, points, costs)
     local SWITCH, GAP, active = o.switch, o.gap, o.active
     local cur, back = {}, {}
     for i = 0, n do cur[i] = math.huge end -- index 0 is the gap
+    -- The recipe of the step the character is partway through is already turned to.
+    if a == o.from and o.current then
+        for i, c in ipairs(list) do
+            if c.id == o.current then cur[i] = 0 end
+        end
+    end
     local best, bestIndex = 0, -1
     for s = a, b - 1 do
         local row, nextBest, nextIndex = {}, math.huge, 0
@@ -446,6 +568,14 @@ local function Demand(o, stretches, makers, byId)
         local d = st.c and not st.part and need[st.c]
         if d and st.from <= d.first then d.crafts = d.crafts - st.crafts end
     end
+    -- Parts the character already holds need no crafts: without this a route worked out again partway asked for
+    -- the parts made earlier a second time (seen 2026-12-08). A tool is not a part: holding it is ToolWay's business.
+    for c, d in pairs(o.held and need or {}) do
+        if not d.tool then
+            d.crafts = d.crafts - o.held(FP.RecipeOutputs[c.id]) / o.made(c.id)
+            if d.crafts <= 0 then need[c] = nil end
+        end
+    end
     return need
 end
 
@@ -541,12 +671,7 @@ function Guide:Route(o)
     local byId = {}
     for _, c in ipairs(list) do byId[c.id] = c end
     o.switch, o.gap = SWITCH_COST, GAP_COST
-    if o.unit then
-        local all = {}
-        for i, c in ipairs(list) do all[i] = c.mats end
-        table.sort(all)
-        o.switch, o.gap = (all[math.ceil(#all / 2)] or 0) * SWITCH_SHARE, GAP_COPPER
-    end
+    if o.unit then o.switch, o.gap = o.typical * SWITCH_SHARE, GAP_COPPER end
 
     local plain, costs = {}, {}
     Solve(o, list, o.from, o.to, plain, costs)
@@ -651,6 +776,15 @@ end
 -- for nearly every recipe item.
 local RECIPE_MARKUP = 4
 
+-- What a recipe item or skill book costs at its vendor, in copper; nil while the item has not loaded.
+local function BookPrice(item)
+    local price = FP.Prices:VendorUnit(item)
+    if price then return price end
+    local sell = select(11, C_Item.GetItemInfo(item))
+    if sell then return sell * RECIPE_MARKUP end
+    C_Item.RequestLoadItemDataByID(item)
+end
+
 -- What learning a recipe costs once, in copper: the trainer's price, or the recipe item's at its vendor.
 local function LearnCost(recipeID, how)
     if how == "trainer" then
@@ -659,14 +793,77 @@ local function LearnCost(recipeID, how)
     end
     local best
     for _, item in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
-        local price = FP.Prices:VendorUnit(item)
-        if not price then
-            local sell = select(11, C_Item.GetItemInfo(item))
-            if sell then price = sell * RECIPE_MARKUP else C_Item.RequestLoadItemDataByID(item) end
-        end
+        local price = BookPrice(item)
         if price and not (best and best <= price) then best = price end
     end
     return best or 0
+end
+
+-- What a vendor recipe's item sells for at auction, in copper, and the item: the cheapest of its recipe items that
+-- can be traded. nil when every one binds when picked up, none has an auction price, or none has loaded yet. Buying
+-- it there is often quicker than the trip to its vendor.
+function Guide:RecipeAuction(recipeID)
+    local best, bestItem
+    for _, item in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
+        local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(item)
+        if not name then
+            C_Item.RequestLoadItemDataByID(item)
+        elseif bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST then
+            local price = FP.Prices:Unit(item)
+            if price and not (best and best <= price) then best, bestItem = price, item end
+        end
+    end
+    return best, bestItem
+end
+
+-- The recipe item to get for a recipe a vendor sells, and whether it binds when picked up (nil while it has not
+-- loaded): the one cheapest at auction, else the one cheapest at its vendor.
+function Guide:RecipeToBuy(recipeID)
+    local _, item = self:RecipeAuction(recipeID)
+    if item then return item, false end
+    local best, bestPrice
+    for _, id in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
+        local price = BookPrice(id)
+        if not best or (price and not (bestPrice and bestPrice <= price)) then best, bestPrice = id, price end
+    end
+    if not best then return end
+    local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(best)
+    if not name then return best end
+    return best, bindType == FP.BIND_PICKUP or bindType == FP.BIND_QUEST
+end
+
+-- Puts on the shopping list the recipe item of each given step whose recipe is not learned and a vendor sells,
+-- unless the route's character holds one of its recipe items or one is listed already. Returns what it added:
+-- { { itemID, bound } }. Core/Shopping.lua takes it off again when the recipe is learned.
+local function ListRecipes(self, who, steps)
+    local added, seen = {}, {}
+    for _, s in ipairs(steps) do
+        if s.learn and s.how == "vendor" and s.recipeID and not seen[s.recipeID] then
+            seen[s.recipeID] = true
+            local have = false
+            for _, id in ipairs(FP.Waypoint.RecipeItemsOf(s.recipeID)) do
+                if self:Held(who, id) > 0 or FP.Shop:Quantity(id) > 0 then have = true end
+            end
+            local item, bound = self:RecipeToBuy(s.recipeID)
+            if item and not have then
+                FP.Shop:Add(item, 1)
+                added[#added + 1] = { itemID = item, bound = bound }
+            end
+        end
+    end
+    return added
+end
+
+-- What training a rank step costs, in copper, the skill book it is learned from, if any, and whether a trainer's
+-- price is 1.12's (not yet seen in Forever): a secondary profession's Expert is a book from a vendor, its Artisan a
+-- quest (nothing to pay), and any other rank what a trainer asks. The cost is nil while it isn't known: no price at
+-- all, or the book's item has not loaded.
+local function RankCost(skillLine, s)
+    if s.rank == #RANKS and ARTISAN_QUEST_SKILL[skillLine] then return 0 end
+    local book = FP.Waypoint.RankBook(skillLine, s.cap)
+    if book then return BookPrice(book), book end
+    local cost, seen = FP.Waypoint.RankPrice(skillLine, s.cap)
+    return cost, nil, cost and not seen or nil
 end
 
 -- Whether disenchanting counts as a way to sell: this character or another of yours has Enchanting. Looked up once
@@ -728,23 +925,29 @@ local function RoundCounts(route, made)
 end
 
 -- The recipe to make a reagent with instead of buying it, when that costs less (or it has no price) and every
--- reagent of the recipe has one: a recipe the character can craft or the route has learned by then. nil when buying
+-- reagent of the recipe has one: a recipe the character can craft, one the route has learned by then, or one a
+-- trainer teaches by the skill the step starts at (`teach(recipeID, skill)` gives how it is learned; the route's
+-- prices count on it, see PriceCandidates). nil when buying
 -- is the better way: also when both cost the same, as the craft gives no skill up. Making is set against what the
--- reagent costs to buy (c.buy), not against c.unit, which is already the cheaper of buying and crafting.
-local function Maker(route, c, itemID, learned)
-    local price, best, bestEach = c.buy(itemID), nil, nil
+-- reagent costs to buy (c.buy), not against c.unit, which is already the cheaper of buying and crafting. With the
+-- recipe comes what `teach` gave for one still to learn.
+local function Maker(route, c, itemID, learned, teach, skill)
+    local price, best, bestEach, bestWay = c.buy(itemID), nil, nil, nil
     for _, id in ipairs(LineMakers(route.skillLine)[itemID] or {}) do
-        if learned[id] or CanCraft(c, id) then
+        local way = not (learned[id] or CanCraft(c, id)) and teach(id, skill) or nil
+        if learned[id] or CanCraft(c, id) or way then
             local cost = 0
             for _, r in ipairs(FP.Uses:ReagentsOf(id)) do
                 local unit = c.unit(r.itemID)
                 cost = unit and cost and cost + unit * r.qty
             end
             local each = cost and cost / c.made(id)
-            if each and not (price and price <= each) and not (bestEach and bestEach <= each) then best, bestEach = id, each end
+            if each and not (price and price <= each) and not (bestEach and bestEach <= each) then
+                best, bestEach, bestWay = id, each, way
+            end
         end
     end
-    return best
+    return best, bestWay
 end
 
 -- What a step crafted for its skill ups makes is kept for the later steps that use it, as far as they need it
@@ -776,13 +979,18 @@ end
 -- costs less to make than to buy gets a step of its own just before the step that uses it, kind "part" with extra =
 -- true and from = to, for what the route's own parts and the bags don't cover; worked out again on every pricing),
 -- ownedFree (what is held costs nothing), sell (Most Profit: what a step makes is taken off its
--- cost, which can go below nothing), and learnCost(recipeID, how). Each craft and part step gets count (whole crafts), mats { { itemID, need, parts (of it
+-- cost, which can go below nothing), learnCost(recipeID, how) and rankCost(skillLine, step) (what training a rank
+-- costs, the skill book it is learned from, and whether the price is 1.12's; a rank step gets them as cost (nil when
+-- not known), book and classic). Each craft and part step gets count (whole crafts), mats { { itemID, need, parts (of it
 -- made by an earlier step), buy (the rest), have (of that, held), cost } }, cost, unpriced (true when a reagent to
 -- pay for has no price), learnCost (for a step that starts with learning the recipe), sale (Guide:Sale, craft steps
 -- only, of what later steps don't use) and net (cost less the sale, with `sell`). The route gets brackets, one per rank it passes, in order:
--- { cap, cost (the steps' net), spend (their materials), sales (what they make sells for at best), learn, items =
+-- { cap, cost (the steps' net), spend (their materials), sales (what they make sells for at best), learn (recipes
+-- and ranks), items =
 -- { { itemID, need, have, cost } } (the materials to bring, parts the route makes left out), recipes = { steps
--- that start with learning a recipe } }, and cost, spend and sales for the whole route (cost with the learning).
+-- that start with learning a recipe } }, and cost, spend and sales for the whole route (cost with the learning and
+-- the ranks), unpriced (true when a reagent to pay for has no price) and oldDays (the age in days of the oldest
+-- auction price paid at, nil when none is old; c.old(itemID) gives a reagent's).
 function Guide:Price(route, c)
     canDisenchant = nil
     local planned = {}
@@ -803,13 +1011,19 @@ function Guide:Price(route, c)
         end
         return b
     end
-    route.cost, route.spend, route.sales, route.unpriced = 0, 0, 0, nil
+    route.cost, route.spend, route.sales, route.unpriced, route.oldDays = 0, 0, 0, nil, nil
     -- The tools the steps need, as the character stands now: one it holds or an earlier step makes is there; any
     -- other gets a step of its own just ahead of the first step that needs it (extra = true, from = to), kind "buy"
     -- for one a vendor sells and kind "part" with `tool` for one to make.
     local x = { skillLine = route.skillLine, from = route.from, known = c.known, hasSpec = c.hasSpec, learnable = Learnable,
         holds = c.holds or function() return false end, otherFaction = route.otherFaction, toolWays = {} }
     local tooled, madeItem = {}, {}
+    -- How a reagent's recipe not known yet is learned, when a trainer teaches it by `skill`.
+    local function Teach(id, skill)
+        if not FP.RecipeYellow[id] or (c.skipped and c.skipped[id]) then return end
+        local from, guess, how, _, learnAt = LearnFrom(x, id)
+        if from and how == "trainer" and from <= skill then return { guess = guess, learnAt = learnAt } end
+    end
     local function MissingTool(key)
         for v in (FP.ToolItems[key] or ""):gmatch("%d+") do
             if madeItem[tonumber(v)] then return end
@@ -836,12 +1050,14 @@ function Guide:Price(route, c)
             for _, r in ipairs(c.makeParts and FP.Uses:ReagentsOf(s.recipeID) or {}) do
                 if held[r.itemID] == nil then held[r.itemID] = c.held(r.itemID) end
                 local short = r.qty * s.count - (parts[r.itemID] or 0) - held[r.itemID]
-                local maker = short > 0 and not making[r.itemID] and Maker(route, c, r.itemID, learned)
+                local maker, way
+                if short > 0 and not making[r.itemID] then maker, way = Maker(route, c, r.itemID, learned, Teach, s.from) end
                 if maker then
                     local n = math.ceil(short / c.made(maker) - 1e-6)
                     making[r.itemID] = true
                     Step({ kind = "part", extra = true, recipeID = maker, from = s.from, to = s.from, crafts = n, count = n,
-                        bracket = s.bracket, kept = 0 })
+                        bracket = s.bracket, kept = 0, learn = way and true or nil, how = way and "trainer" or nil,
+                        learnSkill = way and way.learnAt or nil, guess = way and way.guess or nil })
                     making[r.itemID] = nil
                 end
             end
@@ -859,6 +1075,8 @@ function Guide:Price(route, c)
                 local unit = c.unit(r.itemID)
                 local cost = unit and unit * charged or 0
                 if not unit and charged > 0 then s.unpriced = true end
+                local days = unit and charged > 0 and c.old(r.itemID)
+                if days then route.oldDays = math.max(route.oldDays or 0, days) end
                 s.cost = s.cost + cost
                 s.mats[i] = { itemID = r.itemID, need = need, parts = fromParts, buy = buy, have = have, cost = cost }
                 if buy > 0 then
@@ -889,6 +1107,13 @@ function Guide:Price(route, c)
             route.cost = route.cost + s.net + (s.learnCost or 0)
             route.spend, route.sales = route.spend + s.cost + (s.learnCost or 0), route.sales + sold
             route.unpriced = route.unpriced or s.unpriced
+        elseif s.kind == "rank" then
+            -- Training it is paid once, counted with the learning.
+            s.cost, s.book, s.classic = c.rankCost(route.skillLine, s)
+            if s.cost then
+                b.learn = b.learn + s.cost
+                route.cost, route.spend = route.cost + s.cost, route.spend + s.cost
+            end
         elseif s.kind == "buy" then
             -- A tool to buy is listed with the rank's materials, at its vendor's price.
             s.cost = s.price
@@ -903,11 +1128,108 @@ function Guide:Price(route, c)
     route.brackets = brackets
 end
 
+---------------------------------------------------------------------------
+-- The plan kept. Once the player acts on a route (a step queued, a skill up) its steps are kept, as
+-- FP.db.guidePlans[character key][skill line] = { goal, from, time (when it was worked out), steps }, and Guide:For
+-- gives that route back, moved on to the skill now and priced at today's prices, until Guide:Forget. Worked out again
+-- at every new price, the list changed under players who had bought its materials (seen 2026-12-08).
+---------------------------------------------------------------------------
+local PLAN_FIELDS = { "kind", "recipeID", "from", "to", "crafts", "bracket", "learn", "how", "learnSkill", "guess", "tool",
+    "rank", "cap", "skill", "level" }
+
+local function SavePlan(route)
+    local steps = {}
+    for _, s in ipairs(route.steps) do
+        if not s.extra then -- those are worked out at every pricing
+            local copy = {}
+            for _, k in ipairs(PLAN_FIELDS) do copy[k] = s[k] end
+            steps[#steps + 1] = copy
+        end
+    end
+    local all, key = FP.db.guidePlans, SkipKey(route.who)
+    all[key] = all[key] or {}
+    all[key][route.skillLine] = { goal = route.goal, from = route.from, time = route.time, steps = steps }
+end
+
+-- Keeps the route's steps from now on.
+function Guide:Lock(route)
+    route.locked = true
+    SavePlan(route)
+end
+
+-- Drops the plan kept for `who`, so its route is worked out again.
+function Guide:Forget(who)
+    local all, key = FP.db.guidePlans, SkipKey(who)
+    local own = all[key]
+    if own then
+        own[who.skillLine] = nil
+        if next(own) == nil then all[key] = nil end
+    end
+end
+
+-- The route of a kept plan as the character stands now: ranks trained and recipes learned since are taken off, and
+-- it is moved on to the skill now. nil when nothing is left of it.
+local function Restore(self, who, goal, plan, c, o, priced)
+    local steps = {}
+    for _, p in ipairs(plan.steps) do
+        if not (p.kind == "rank" and p.cap <= who.maxRank) then
+            local s = {}
+            for _, k in ipairs(PLAN_FIELDS) do s[k] = p[k] end
+            if s.learn and who.known(s.recipeID) then s.learn = nil end
+            steps[#steps + 1] = s
+        end
+    end
+    local route = { skillLine = who.skillLine, from = plan.from, to = MAX_SKILL, steps = steps, bonus = who.bonus,
+        otherFaction = o.otherFaction, priced = priced, goal = goal, who = who, context = c, locked = true, time = plan.time }
+    if o.from > plan.from then return self:Advance(route, o.from) and route or nil end
+    self:Price(route, c)
+    for _, s in ipairs(route.steps) do
+        if s.kind ~= "rank" then
+            SavePlan(route)
+            return route
+        end
+    end
+end
+
+-- What working a kept route out again would save, in copper, or nil when the new route is the same, saves next to
+-- nothing or can't be compared. Both are counted at what is still to buy, so materials already bought for the kept
+-- route weigh against leaving it.
+local SAVING_MIN, SAVING_SHARE = 100, 0.01
+function Guide:Better(route)
+    if not (route.locked and route.priced) or route.goal == "crafts" then return end
+    local fresh = self:For(route.who, route.goal, true)
+    local function Crafts(r)
+        local out = {}
+        for _, s in ipairs(r.steps) do
+            if s.recipeID and not s.extra then out[#out + 1] = s end
+        end
+        return out
+    end
+    local a, b = Crafts(route), Crafts(fresh)
+    local same = #a == #b
+    for i = 1, same and #a or 0 do
+        if a[i].recipeID ~= b[i].recipeID or a[i].from ~= b[i].from or a[i].to ~= b[i].to then same = false break end
+    end
+    if same then return end
+    local function Outlay(r)
+        self:Price(r, setmetatable({ ownedFree = true }, { __index = r.context }))
+        local cost, unpriced = r.cost, r.unpriced
+        self:Reprice(r)
+        return cost, unpriced
+    end
+    local old, oldUnpriced = Outlay(route)
+    local new, newUnpriced = Outlay(fresh)
+    if newUnpriced and not oldUnpriced then return end
+    local saving = old - new
+    return saving >= math.max(SAVING_MIN, math.abs(old) * SAVING_SHARE) and saving or nil
+end
+
 -- The route of `who` (an entry of Guide:Subjects) from its skill now, priced. `goal` is "cheapest" (the least spent
 -- on materials and recipes), "profit" (the most left after selling what the crafts make, each the best way) or
 -- "crafts"; without prices (no Auctionator, or it is switched off) the route is the one with the fewest crafts and
 -- its steps carry no costs (route.priced is false).
-function Guide:For(who, goal)
+-- A plan kept for it (Guide:Lock) is given back in place of a new route, unless `fresh`.
+function Guide:For(who, goal, fresh)
     local P, db = FP.Prices, FP.db
     local priced = P:Available()
     canDisenchant = nil
@@ -915,6 +1237,11 @@ function Guide:For(who, goal)
     local function Unit(itemID) return (P:ReagentUnit(itemID)) end
     local function Buy(itemID) return (P:BuyUnit(itemID)) end
     local function HeldBy(itemID) return self:Held(who, itemID) end
+    -- Days since a reagent's auction price was seen, when it is priced at auction and that price is old.
+    local function OldDays(itemID)
+        local _, source = P:ReagentUnit(itemID)
+        return source == "auction" and P:OldDays(itemID) or nil
+    end
     -- A tool counts where the character itself has it: bags, bank, mailbox, or worn (the crafted hammers are
     -- weapons; only this character's worn items are known). Another character's tool does not count, though its
     -- materials do when alts count toward planning: it needs its rod itself (seen 2026-12-04, an enchanter's rod
@@ -926,11 +1253,20 @@ function Guide:For(who, goal)
     end
     local o = { skillLine = who.skillLine, from = math.max(1, who.rank), maxRank = who.maxRank, bonus = who.bonus,
         otherFaction = who.key and FP.Alts:IsOtherFaction(FP.db.characters[who.key]) or false, holds = Holds,
-        known = who.known, hasSpec = who.hasSpec, made = Made }
+        known = who.known, hasSpec = who.hasSpec, made = Made, skipped = self:Skipped(who),
+        current = Current(who, who.skillLine), held = HeldBy }
     local c = { unit = priced and Unit or function() end, buy = priced and Buy or function() end, held = HeldBy, holds = Holds, made = Made, ownedFree = db.ownedFree,
+        skipped = self:Skipped(who),
         known = who.known, hasSpec = who.hasSpec, makeParts = priced and goal ~= "crafts",
-        sell = priced and goal == "profit", sale = priced, learnCost = LearnCost }
+        sell = priced and goal == "profit", sale = priced, learnCost = LearnCost, rankCost = RankCost, old = OldDays }
     local route
+    local plan = not fresh and FP.db.guidePlans[SkipKey(who)]
+    plan = plan and plan[who.skillLine]
+    if plan and plan.goal == goal and o.from >= plan.from then
+        route = Restore(self, who, goal, plan, c, o, priced)
+        if route then return route end
+        self:Forget(who)
+    end
     if priced and goal ~= "crafts" then
         o.unit, o.learnCost = Unit, LearnCost
         if goal == "profit" then
@@ -964,6 +1300,7 @@ function Guide:For(who, goal)
     self:Price(route, c)
     route.priced, route.goal, route.who = priced, goal, who
     route.context = c
+    route.time = time()
     return route
 end
 
@@ -973,8 +1310,9 @@ function Guide:Reprice(route) self:Price(route, route.context) end
 -- Moves a route on to `skill` after skill ups, without working it out again: the steps behind it go, and the one
 -- it is in keeps the crafts still expected of it. Returns false when the route has no step left.
 function Guide:Advance(route, skill)
-    local steps = {}
+    local steps, current = {}, nil
     for _, s in ipairs(route.steps) do
+        if s.kind == "craft" and s.from < skill and s.to > skill then current = s.recipeID end
         if s.kind == "rank" then
             steps[#steps + 1] = s
             s.skill = math.max(s.skill, skill)
@@ -993,10 +1331,15 @@ function Guide:Advance(route, skill)
         end
     end
     route.steps, route.from = steps, skill
+    SetCurrent(route.who, route.skillLine, current)
     self:Reprice(route)
     for _, s in ipairs(steps) do
-        if s.kind ~= "rank" then return true end
+        if s.kind ~= "rank" then
+            if route.locked then SavePlan(route) end
+            return true
+        end
     end
+    if route.locked then self:Forget(route.who) end
     return false
 end
 
@@ -1020,8 +1363,9 @@ end
 -- skill its last step ends at, where the queue stops it (Core/QueueRunner.lua). That includes a step whose items later
 -- steps use (kind "part" without `extra`): stopped early, the route asks for the rest when it is next priced, as the
 -- part step ahead of the step that uses them. Only those part steps (`extra`, materials for the step right after)
--- are made in full, and a recipe queued as one is made in full whatever else it is queued as. Returns the recipes
--- and the crafts added.
+-- are made in full, and a recipe queued as one is made in full whatever else it is queued as. A step's recipe that
+-- is not learned and comes from a vendor's recipe item goes on the shopping list (ListRecipes). Returns the recipes
+-- and the crafts added, and the recipe items listed.
 function Guide:QueueSteps(route, steps)
     local who = route.who
     local byRecipe, order = {}, {}
@@ -1042,7 +1386,8 @@ function Guide:QueueSteps(route, steps)
         local e = byRecipe[recipeID]
         crafts = crafts + FP.Queue:SetGuide(self:QueueInfo(recipeID, route.skillLine), e.crafts, not e.part and e.untilSkill or nil, who.key)
     end
+    local listed = ListRecipes(self, who, steps)
     if who.key then FP.Outgoing:AnnouncePlan(who.key) end
     FP:Changed("queue")
-    return #order, crafts
+    return #order, crafts, listed
 end
