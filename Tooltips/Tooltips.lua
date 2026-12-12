@@ -95,6 +95,29 @@ function Tips:AddKeyHint(tip)
     tip:AddLine(L["Hold %s for details"]:format(self:KeyName()), 0.5, 0.5, 0.5)
 end
 
+local function AddReagentProfessions(tip, itemID)
+    if not FP.db.tipReagentProfessions then return end
+    local uses = FP.ReagentUses[itemID]
+    if not uses then return end
+
+    local names, seenLines, seenNames = {}, {}, {}
+    for recipe, line in uses:gmatch("(%d+),%d+,(%d+)") do
+        local skillLine = tonumber(line)
+        if not seenLines[skillLine] and not FP.RecipeOtherFaction(tonumber(recipe)) then
+            seenLines[skillLine] = true
+            local name = C_TradeSkillUI.GetTradeSkillDisplayName(skillLine)
+            if name and name ~= "" and not seenNames[name] then
+                seenNames[name] = true
+                names[#names + 1] = name
+            end
+        end
+    end
+    if #names == 0 then return end
+    table.sort(names)
+    tip:AddLine(L["Used in: %s"]:format(table.concat(names, ", ")), 1, 0.82, 0, true)
+    return true
+end
+
 local function Run(tip, data)
     Tips.hidden = false
     local preview = Tips.preview
@@ -103,7 +126,7 @@ local function Run(tip, data)
     -- Checked before anything tests the id: even its truth test errors while it is secret.
     if issecretvalue(itemID) then return end
     if not itemID then return end
-    local added, hidden
+    local added, hidden = AddReagentProfessions(tip, itemID)
     for _, p in ipairs(Providers()) do
         local a, h = p.add(tip, data, itemID)
         added, hidden = added or a, hidden or h

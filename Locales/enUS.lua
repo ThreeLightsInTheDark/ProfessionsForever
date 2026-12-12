@@ -6,6 +6,9 @@ local L = FP.L
 
 -- Template of every translatable key, for translators (enUS maps each to itself).
 for _, k in ipairs({
+    -- Reagent tooltip
+    "Used in: %s", "Show Professions That Use the Reagent",
+    "List the professions with recipes that use this item.",
     -- Main window
     "Close", "Shopping List", "Options", "Queue", "Clear Waypoint", "Overview",
     "Removes the waypoint ProfessionsForever set in Polestar, WaypointUI or TomTom. It also clears itself when you arrive.",
