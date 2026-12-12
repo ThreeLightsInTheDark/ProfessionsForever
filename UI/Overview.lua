@@ -332,7 +332,7 @@ local function FillCard(card, p, accent, nav)
     end
     if p.learnable then
         card.name:SetTextColor(0.6, 0.6, 0.6)
-        card.tier:SetText(L["Not Learned"])
+        card.tier:SetText(L["Unlearned"])
         card.maxed:SetTextColor(unpack(UI.HINT_COLOR))
         card.maxed:SetText(nav and L["Find a Trainer"] or "")
         card.bar:Hide()

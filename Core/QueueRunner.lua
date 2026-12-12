@@ -308,7 +308,7 @@ function Queue:NextEntry()
             elseif not self:IsLearned(q) then
                 self.skip[q] = true
                 self.unlearned = self.unlearned + 1
-                FP:Print(L["Skipping %s: not learned."]:format(q.name))
+                FP:Print(L["Skipping %s: unlearned."]:format(q.name))
             elseif AtCap(q) then
                 self.skip[q] = true
                 self.capped = self.capped + 1
@@ -361,7 +361,7 @@ function Queue:Step(fromClick)
         if self.skipped > 0 then msg = msg .. " " .. L["%d recipes skipped (missing materials)."]:format(self.skipped) end
         if self.cooling > 0 then msg = msg .. " " .. L["%d recipes skipped (on cooldown)."]:format(self.cooling) end
         if self.noTools > 0 then msg = msg .. " " .. L["%d recipes skipped (missing tools)."]:format(self.noTools) end
-        if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (not learned)."]:format(self.unlearned) end
+        if self.unlearned > 0 then msg = msg .. " " .. L["%d recipes skipped (unlearned)."]:format(self.unlearned) end
         if self.capped > 0 then msg = msg .. " " .. L["%d recipes skipped (rank to train)."]:format(self.capped) end
         if self.enchants > 0 then msg = msg .. " " .. L["%d enchant(s) left to apply with the Enchant button."]:format(self.enchants) end
         local e = FirstEnchant(self)

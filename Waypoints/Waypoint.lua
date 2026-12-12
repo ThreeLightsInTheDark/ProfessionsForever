@@ -383,8 +383,10 @@ local function WatchRoute(mine, title)
     if not (type(N.GetRoute) == "function" and type(Polestar.On) == "function" and type(Polestar.Off) == "function") then return end
     C_Timer.After(0, function()
         if active ~= mine then return end
+        -- On a flight or in a fight Polestar plans later and still holds the route to its last target: a route is
+        -- ours only when its last leg carries our title (the walk into the target is labeled with the target's).
         local legs = N.GetRoute()
-        if legs then return PrintRoute(legs, title) end
+        if legs and legs[#legs] and legs[#legs].label == title then return PrintRoute(legs, title) end
         routeHandle = Polestar.On("ROUTE_CHANGED", function(planned)
             if active ~= mine then return StopRouteWatch() end
             if not planned then return end

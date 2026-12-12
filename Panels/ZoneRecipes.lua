@@ -6,7 +6,7 @@ local UI = FP.UI
 -- it a row per source, the nearest first (who sells or teaches, the quest that rewards, what drops), with how far
 -- that is and an arrow that points the way, and under each source a row per recipe it offers, a dropped one with
 -- its chance on a line of its own below the name. A click on a recipe
--- opens it, a right-click on a recipe or its source sets a waypoint. It reopens where it was dragged to. Pinned, it stays open (Escape does not close it) and
+-- opens it, a right-click on a recipe or any click on its source sets a waypoint. It reopens where it was dragged to. Pinned, it stays open (Escape does not close it) and
 -- follows you from zone to zone.
 
 local W, PAD, TOP, BOTTOM = 380, 14, 40, 46
@@ -190,7 +190,7 @@ local function RowTooltip(tip, row)
     if row.isSource then
         tip:AddLine(SourceText(e), 1, 1, 1)
         if CanWaypoint(e) then
-            UI:AddHints(tip, { { L["Right-click: Waypoint"], L["Right-click: waypoint to %s"]:format(e.npc) } }, false, HINT_COLOR)
+            UI:AddHints(tip, { { L["Click: Waypoint"], L["Click: waypoint to %s"]:format(e.npc) } }, false, HINT_COLOR)
         end
         return
     end
@@ -214,11 +214,11 @@ local function RowTooltip(tip, row)
 end
 
 -- A recipe row. Click: the recipe in the main window. Right-click: a waypoint to its source. Shift-click: ignores
--- the recipe in this zone, or stops ignoring it. A source row takes the right-click only.
+-- the recipe in this zone, or stops ignoring it. A source row has the waypoint alone, so either button sets it.
 local function RowClick(row, button)
     local e = row.entry
     if row.isSource then
-        if button == "RightButton" and not e.spot.dungeon then FP.Waypoint:ForSpot(e.spot, e.npc, e.name) end
+        if not e.spot.dungeon then FP.Waypoint:ForSpot(e.spot, e.npc, e.name) end
     elseif IsShiftKeyDown() then
         FP.ZoneRecipes:SetIgnored(e.recipe, not e.ignored)
     elseif button == "RightButton" then

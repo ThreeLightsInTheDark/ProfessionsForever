@@ -90,6 +90,12 @@ function W.TrainsAt(npcId, skill)
     return not (t and t.minSkill and t.minSkill > skill)
 end
 
+-- Whether the trainer stands inside a dungeon (Annora in Uldaman): the shipped data says, also for one you recorded.
+local function InDungeon(npcId)
+    local t = FP.NpcData.trainers[npcId]
+    return t ~= nil and t.dungeon ~= nil
+end
+
 local function Filter(list, pred)
     local out = {}
     for _, c in ipairs(list) do if pred(c) then out[#out + 1] = c end end
@@ -202,6 +208,9 @@ function W:NearestTrainer(profession, cap)
         if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == nil end) end
 
         if #pool == 0 then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
+        -- A trainer inside a dungeon (Annora in Uldaman) only when no other teaches the rank.
+        local outside = Filter(pool, function(c) return not InDungeon(c.id) end)
+        if #outside > 0 then pool = outside end
         -- Nearest first; asked again while the waypoint stands, the next one.
         local label = ("%s (%s)"):format(profession, _G[RANK_GLOBALS[wanted / RANK_STEP]])
         W.PlaceNext("trainer:" .. profession .. ":" .. wanted, W.SortNearest(pool),
@@ -262,8 +271,8 @@ end
 
 -- Every recorded or shipped trainer of your faction that teaches the recipe (the built-in sources, your own
 -- recordings and other players' shipped ones, all by the recipe's ID): the ones that train you at your skill
--- (W.TrainsAt) nearest first, then the ones that don't yet, nearest first. A trainer whose full list you saw without
--- the recipe is left out.
+-- (W.TrainsAt) nearest first, those inside a dungeon after the others, then the ones that don't yet, nearest first.
+-- A trainer whose full list you saw without the recipe is left out.
 function W:TrainersFor(recipeID)
     local all, seen, skip = {}, {}, FP.db.trainerNot[recipeID]
     AddUsable(all, seen, W.SourceIds(recipeID, "T"), skip)
@@ -271,12 +280,14 @@ function W:TrainersFor(recipeID)
     AddUsable(all, seen, FP.NpcData.trainerRecipes[recipeID], skip)
     local idOf = {}
     for id, t in pairs(seen) do idOf[t] = id end
-    local skill, out, later = SkillIn(nil, RecipeLine(recipeID)), {}, {}
+    local skill, out, inside, later = SkillIn(nil, RecipeLine(recipeID)), {}, {}, {}
     for _, t in ipairs(W.SortNearest(all)) do
-        local list = W.TrainsAt(idOf[t], skill) and out or later
+        local list = not W.TrainsAt(idOf[t], skill) and later or InDungeon(idOf[t]) and inside or out
         list[#list + 1] = t
     end
-    for _, t in ipairs(later) do out[#out + 1] = t end
+    for _, rest in ipairs({ inside, later }) do
+        for _, t in ipairs(rest) do out[#out + 1] = t end
+    end
     return out
 end
 

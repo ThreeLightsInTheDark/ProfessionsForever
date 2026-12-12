@@ -276,9 +276,9 @@ local function StepTooltip(tip, route, s)
     if s.learn then
         local line
         if s.how == "vendor" then
-            line = s.guess and L["Not learned: a vendor sells it, usable from about skill %d (estimated)."] or L["Not learned: a vendor sells it, usable from skill %d."]
+            line = s.guess and L["Unlearned: Available from Vendor, usable from about skill %d (estimated)"] or L["Unlearned: Available from Vendor, usable from skill %d"]
         else
-            line = s.guess and L["Not learned: a trainer teaches it at about skill %d (estimated)."] or L["Not learned: a trainer teaches it at skill %d."]
+            line = s.guess and L["Unlearned: Available from Trainer at about skill %d (estimated)"] or L["Unlearned: Available from Trainer at skill %d"]
         end
         tip:AddLine(line:format(s.learnSkill), 1, 0.82, 0, true)
         -- A vendor's recipe that can be traded also shows what it sells for at auction: often quicker than the trip.
@@ -301,7 +301,7 @@ local function StepTooltip(tip, route, s)
         if s.unpriced then tip:AddLine(L["Some reagents have no price, so the real cost is higher."], 1, 0.5, 0.3, true) end
         if s.sale then
             tip:AddLine(" ")
-            tip:AddLine(L["What They Are Worth"], 1, 0.82, 0)
+            tip:AddLine(L["Craft Value"], 1, 0.82, 0)
             for _, line in ipairs(SALE_LINES) do
                 local value = s.sale[line[1]]
                 if value then
@@ -642,7 +642,7 @@ local function GoalLabel(goal)
 end
 
 local function SubjectLabel(who)
-    if who.unlearned then return ("%s (%s)"):format(who.name, L["Not Learned"]) end
+    if who.unlearned then return ("%s (%s)"):format(who.name, L["Unlearned"]) end
     local text = ("%s (%d)"):format(who.name, who.rank)
     return who.key and (who.owner .. ": " .. text) or text
 end

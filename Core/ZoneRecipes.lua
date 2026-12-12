@@ -252,13 +252,13 @@ local function Check()
     end
     local here = Zone:Here()
     if not here then return end -- no map during a loading screen
-    -- A pinned window follows you: every zone, with or without recipes. With opening by itself off, only once it
-    -- is open.
-    if FP.db.zonePinned then
-        if FP.db.zoneRecipes or FP.UI:ZoneRecipesShown() then Open(here, Zone:Find(here)) end
-        return
+    -- An open window follows you, pinned or not: every zone, with or without recipes, and one looked at before
+    -- too. A pinned one also opens by itself in every zone, unless opening by itself is off.
+    if FP.UI:ZoneRecipesShown() or (FP.db.zonePinned and FP.db.zoneRecipes) then
+        checked[here.key] = true
+        return Open(here, Zone:Find(here))
     end
-    if not FP.db.zoneRecipes or checked[here.key] then return end
+    if FP.db.zonePinned or not FP.db.zoneRecipes or checked[here.key] then return end
     checked[here.key] = true
     local found = Zone:Find(here)
     -- Recipes already bought and waiting to be learned, and ignored ones, are listed, but don't open the window on

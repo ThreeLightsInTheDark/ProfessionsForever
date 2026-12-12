@@ -324,7 +324,7 @@ local function CreateQueueButtons(d, c)
         local enchant = FP.Recipes:IsEnchant(e.id)
         if e.learned and not enchant then return false end
         if not e.learned then
-            tip:AddLine(L["Not Learned"], 1, 0.3, 0.3)
+            tip:AddLine(L["Unlearned"], 1, 0.3, 0.3)
             tip:AddLine(L["You can queue it to plan and shop for its materials. The queue skips it until it is learned."], 0.8, 0.8, 0.8, true)
         end
         if enchant then
