@@ -96,6 +96,19 @@ function Tips:AddKeyHint(tip)
     tip:AddLine(L["Hold %s for details"]:format(self:KeyName()), 0.5, 0.5, 0.5)
 end
 
+local function QueuedProfessions(itemID)
+    local queued = {}
+    for _, recipe in ipairs(FP.Queue:Data()) do
+        for _, reagent in ipairs(recipe.reagents) do
+            if reagent.itemID == itemID and recipe.skillLine then
+                queued[recipe.skillLine] = true
+                break
+            end
+        end
+    end
+    return queued
+end
+
 local function AddReagentProfessions(tip, itemID)
     if not FP.db.tipReagentProfessions then return end
     local uses = FP.ReagentUses[itemID]
@@ -103,7 +116,7 @@ local function AddReagentProfessions(tip, itemID)
 
     local colors = UI.STATUS_COLORS
     local showFavorites = FP.db.tipFavoriteReagents
-    local showTracked = FP.db.tipTrackedReagents
+    local queued = FP.db.tipTrackedReagents and QueuedProfessions(itemID)
     local byLine, byName = {}, {}
     for recipe, line in uses:gmatch("(%d+),%d+,(%d+)") do
         local skillLine, recipeID = tonumber(line), tonumber(recipe)
@@ -133,9 +146,7 @@ local function AddReagentProfessions(tip, itemID)
                 if showFavorites and not entry.favorite then
                     entry.favorite = FP.Recipes:IsFavorite(recipeID)
                 end
-                if showTracked and not entry.tracked then
-                    entry.tracked = C_TradeSkillUI.IsRecipeTracked(recipeID, false)
-                end
+                entry.queued = entry.queued or (queued and queued[skillLine])
             end
         end
     end
@@ -152,7 +163,7 @@ local function AddReagentProfessions(tip, itemID)
     for i, name in ipairs(names) do
         local entry = byName[name]
         local label = UI.Hex(palette[entry.rank]) .. name .. "|r"
-        if entry.tracked then
+        if entry.queued then
             label = label .. " |TInterface\\AddOns\\ProfessionsForever\\Media\\tracked-check:12:12|t"
         end
         if entry.favorite then

@@ -147,8 +147,8 @@ function O.BuildTipGeneral(page)
         L["Hold it over an item for the detail: each character's queued recipes, and every disenchant result."])
     Check(page, L["Show Professions That Use the Reagent"], "tipReagentProfessions",
         L["List the professions with recipes that use this item."])
-    Check(page, L["Mark Tracked Recipes"], "tipTrackedReagents",
-        L["Mark professions with a tracked recipe that uses this item."])
+    Check(page, L["Mark Queued Reagents"], "tipTrackedReagents",
+        L["Mark professions whose recipes in your crafting queue need this reagent."])
     Check(page, L["Mark Favorite Recipes"], "tipFavoriteReagents",
         L["Show a star if a favorite recipe uses this reagent."])
     Check(page, L["Show the Detail Key Hint"], "tipKeyHint",
