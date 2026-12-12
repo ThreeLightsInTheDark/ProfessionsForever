@@ -9,6 +9,8 @@ for _, k in ipairs({
     -- Reagent tooltip
     "Used in: %s", "Show Professions That Use the Reagent",
     "List the professions with recipes that use this item.",
+    "[tracked]", "Mark Tracked Recipes", "Mark professions with a tracked recipe that uses this item.",
+    "Favorite Professions", "Select Professions", "Show a star beside the selected professions in reagent tooltips.",
     -- Main window
     "Close", "Shopping List", "Options", "Queue", "Clear Waypoint", "Overview",
     "Removes the waypoint ProfessionsForever set in Polestar, WaypointUI or TomTom. It also clears itself when you arrive.",
