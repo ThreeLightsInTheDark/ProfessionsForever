@@ -9,7 +9,7 @@ for _, k in ipairs({
     -- Reagent tooltip
     "Used in: %s", "Show Professions That Use the Reagent",
     "List the professions with recipes that use this item.",
-    "[tracked]", "Mark Tracked Recipes", "Mark professions with a tracked recipe that uses this item.",
+    "Mark Tracked Recipes", "Mark professions with a tracked recipe that uses this item.",
     "Mark Favorite Recipes", "Show a star if a favorite recipe uses this reagent.",
     -- Main window
     "Close", "Shopping List", "Options", "Queue", "Clear Waypoint", "Overview",

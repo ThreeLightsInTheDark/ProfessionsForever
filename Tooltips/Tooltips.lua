@@ -152,7 +152,9 @@ local function AddReagentProfessions(tip, itemID)
     for i, name in ipairs(names) do
         local entry = byName[name]
         local label = UI.Hex(palette[entry.rank]) .. name .. "|r"
-        if entry.tracked then label = label .. " " .. L["[tracked]"] end
+        if entry.tracked then
+            label = label .. " |TInterface\\AddOns\\ProfessionsForever\\Media\\tracked-check:12:12|t"
+        end
         if entry.favorite then
             label = label .. " |TInterface\\Common\\ReputationStar:12:12:0:0:64:64:0:32:0:32|t"
         end
