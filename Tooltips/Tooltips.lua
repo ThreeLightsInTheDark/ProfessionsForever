@@ -102,7 +102,7 @@ local function AddReagentProfessions(tip, itemID)
     if not uses then return end
 
     local colors = UI.STATUS_COLORS
-    local favorites = FP.db.tipFavoriteProfessions
+    local showFavorites = FP.db.tipFavoriteReagents
     local showTracked = FP.db.tipTrackedReagents
     local byLine, byName = {}, {}
     for recipe, line in uses:gmatch("(%d+),%d+,(%d+)") do
@@ -130,7 +130,9 @@ local function AddReagentProfessions(tip, itemID)
                 entry.rank = 4
             end
             if entry then
-                entry.favorite = entry.favorite or favorites[skillLine]
+                if showFavorites and not entry.favorite then
+                    entry.favorite = FP.Recipes:IsFavorite(recipeID)
+                end
                 if showTracked and not entry.tracked then
                     entry.tracked = C_TradeSkillUI.IsRecipeTracked(recipeID, false)
                 end
@@ -151,7 +153,9 @@ local function AddReagentProfessions(tip, itemID)
         local entry = byName[name]
         local label = UI.Hex(palette[entry.rank]) .. name .. "|r"
         if entry.tracked then label = label .. " " .. L["[tracked]"] end
-        if entry.favorite then label = label .. " ★" end
+        if entry.favorite then
+            label = label .. " |TInterface\\Common\\ReputationStar:12:12:0:0:64:64:0:32:0:32|t"
+        end
         names[i] = label
     end
     tip:AddLine(L["Used in: %s"]:format(table.concat(names, ", ")), 1, 0.82, 0, true)

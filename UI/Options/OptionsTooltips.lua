@@ -141,23 +141,6 @@ local function OrderList(page)
     page.y = page.y - ORDER_ROW * count - 8
 end
 
-local function FavoriteProfessions()
-    local selected = FP.db.tipFavoriteProfessions
-    local items = {}
-    for skillLine in pairs(FP.RecipeLines) do
-        local name = C_TradeSkillUI.GetTradeSkillDisplayName(skillLine)
-        if name and name ~= "" then
-            items[#items + 1] = { text = name, checked = selected[skillLine] == true, keepOpen = true,
-                onSelect = function()
-                    selected[skillLine] = not selected[skillLine] or nil
-                    O:Refresh()
-                end }
-        end
-    end
-    table.sort(items, function(a, b) return a.text < b.text end)
-    return items
-end
-
 function O.BuildTipGeneral(page)
     O.Section(page, L["General"])
     Drop(page, L["Detail Key"], "tipDetailKey", Tips.KEY_ORDER, KEY_LABELS,
@@ -166,9 +149,8 @@ function O.BuildTipGeneral(page)
         L["List the professions with recipes that use this item."])
     Check(page, L["Mark Tracked Recipes"], "tipTrackedReagents",
         L["Mark professions with a tracked recipe that uses this item."])
-    local favorites = O.DropList(page, L["Favorite Professions"], function() return L["Select Professions"] end,
-        FavoriteProfessions)
-    Tip(favorites, L["Show a star beside the selected professions in reagent tooltips."])
+    Check(page, L["Mark Favorite Recipes"], "tipFavoriteReagents",
+        L["Show a star if a favorite recipe uses this reagent."])
     Check(page, L["Show the Detail Key Hint"], "tipKeyHint",
         L["A gray \"Hold Shift for details\" line while there is detail to show; in the addon's windows it joins the click hints."])
     Check(page, L["Blank Line Before Each Block"], "tipSpacing",
@@ -184,8 +166,7 @@ end
 
 function O.ResetTipGeneral()
     O.ResetKeys("tipDetailKey", "tipKeyHint", "tipSpacing", "tipIndent", "tipOrder", "tipReagentProfessions",
-        "tipTrackedReagents")
-    FP.db.tipFavoriteProfessions = {}
+        "tipTrackedReagents", "tipFavoriteReagents")
 end
 
 ---------------------------------------------------------------------------
