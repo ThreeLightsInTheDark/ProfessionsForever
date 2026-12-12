@@ -10,6 +10,7 @@ for _, k in ipairs({
     "Used in: %s", "Show Professions That Use the Reagent",
     "List the professions with recipes that use this item.",
     "Mark Queued Reagents", "Mark professions whose recipes in your crafting queue need this reagent.",
+    "Mark Tracked Reagents", "Mark professions whose recipes in the objective tracker need this reagent.",
     "Mark Favorite Recipes", "Show a star if a favorite recipe uses this reagent.",
     -- Main window
     "Close", "Shopping List", "Options", "Queue", "Clear Waypoint", "Overview",

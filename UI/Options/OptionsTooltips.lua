@@ -149,6 +149,8 @@ function O.BuildTipGeneral(page)
         L["List the professions with recipes that use this item."])
     Check(page, L["Mark Queued Reagents"], "tipTrackedReagents",
         L["Mark professions whose recipes in your crafting queue need this reagent."])
+    Check(page, L["Mark Tracked Reagents"], "tipObjectiveReagents",
+        L["Mark professions whose recipes in the objective tracker need this reagent."])
     Check(page, L["Mark Favorite Recipes"], "tipFavoriteReagents",
         L["Show a star if a favorite recipe uses this reagent."])
     Check(page, L["Show the Detail Key Hint"], "tipKeyHint",
@@ -166,7 +168,7 @@ end
 
 function O.ResetTipGeneral()
     O.ResetKeys("tipDetailKey", "tipKeyHint", "tipSpacing", "tipIndent", "tipOrder", "tipReagentProfessions",
-        "tipTrackedReagents", "tipFavoriteReagents")
+        "tipTrackedReagents", "tipObjectiveReagents", "tipFavoriteReagents")
 end
 
 ---------------------------------------------------------------------------
