@@ -15,6 +15,7 @@
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
 
 Locales\enUS.lua
+Locales\ruRU.lua
 Core\Core.lua
 Core\Professions.lua
 Core\Commands.lua

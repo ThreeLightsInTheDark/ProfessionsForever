@@ -236,6 +236,7 @@ local defaults = {
     tipDetailKey = "shift", -- the key that shows the detail (queued recipes, every disenchant result): shift | ctrl | alt
     tipKeyHint = true, -- "Hold Shift for details" while there is detail to show
     tipSpacing = true, -- a blank line before each block
+    tipReagentProfessions = false,
     tipIndent = 3, -- spaces each level of detail is indented by
     tipOrder = "queue,disenchant,alts", -- the blocks' order, top to bottom (a string: a reset can't share a table)
     shopTooltip = true, -- "On Shopping List" on item tooltips, for any item on the list
