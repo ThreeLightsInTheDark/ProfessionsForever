@@ -132,7 +132,12 @@ local function AddReagentProfessions(tip, itemID)
     local names = {}
     for name in pairs(byName) do names[#names + 1] = name end
     if #names == 0 then return end
-    table.sort(names)
+    table.sort(names, function(a, b)
+        local groupA = math.min(byName[a].rank, 3)
+        local groupB = math.min(byName[b].rank, 3)
+        if groupA ~= groupB then return groupA > groupB end
+        return a < b
+    end)
     local palette = { colors.none, UI.ALT_COLOR, colors.partial, colors.full }
     for i, name in ipairs(names) do
         names[i] = UI.Hex(palette[byName[name].rank]) .. name .. "|r"
