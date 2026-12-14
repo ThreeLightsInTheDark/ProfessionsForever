@@ -284,6 +284,11 @@ class ForeverDB:
                 for source_id, chance in pairs:
                     if kind in "VLD" and source_id in ptr:
                         continue
+                    # A creature or object the drop table names before anyone has uploaded its name: there is nobody
+                    # to show yet. It comes in with the run after its name does.
+                    if kind in "DO" and not self.get("obj" if kind == "O" else "npc", source_id):
+                        print(f"  item {item}: dropped by {'object' if kind == 'O' else 'creature'} {source_id}, which forever-db has no name for: left out")
+                        continue
                     sources.add(spell, kind, source_id, "f", chance)
                     self.count += 1
 

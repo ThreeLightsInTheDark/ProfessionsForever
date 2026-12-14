@@ -293,7 +293,7 @@ function RowDetail(row)
         GameTooltip:AddLine(L["The queue plans and shops for this enchant's materials. Apply it with the Enchant button: each one applied comes off the queue."], 0.8, 0.8, 0.8, true)
     end
     if row.unlearned then
-        GameTooltip:AddLine(L["Not Learned"], MISSING[1], MISSING[2], MISSING[3])
+        GameTooltip:AddLine(L["Unlearned"], MISSING[1], MISSING[2], MISSING[3])
         GameTooltip:AddLine(L["The queue skips this recipe until it is learned. Its materials are still planned and put on the shopping list."], 0.8, 0.8, 0.8, true)
     end
     if row.noTools then
@@ -394,22 +394,22 @@ local function BuildRow(row)
     row.name:SetWordWrap(false)
 end
 
--- The window buttons, Clear Queue and the three craft buttons.
+-- The window buttons, in the order they are used: Craft Queue at the left, the two stop buttons a run brings after
+-- it, and Clear Queue alone at the right, away from the one clicked again and again.
 local function BuildButtons(f)
     -- What the queue is short of goes on the shopping list by itself (Core/Shopping.lua).
     UI:AddWindowButtons(f, 46)
-    local clear = UI:Button(f, L["Clear Queue"], 100, 24, function() SettleAllTyped() Queue:Clear(Queue:ViewKey()) end)
-    clear:SetPoint("BOTTOMLEFT", 14, 14)
     f.craft = UI:Button(f, L["Craft Queue"], 104, 24, function() SettleAllTyped() Queue:StartRun() end, true)
-    f.craft:SetPoint("LEFT", clear, "RIGHT", 6, 0)
+    f.craft:SetPoint("BOTTOMLEFT", 14, 14)
     f.craft:SetAttribute("macrotext", "")
     f.stopQueue = UI:Button(f, L["Stop Queue"], 104, 24, function() Queue:StopRun() end, true)
     f.stopQueue:SetPoint("LEFT", f.craft, "RIGHT", 6, 0)
     f.stopCraft = UI:Button(f, L["Stop Craft"], 100, 24, function() Queue:SkipCurrent() end, true)
     -- Before their /stopcasting runs, so the interrupt it causes is known to be ours (Core/QueueRunner.lua).
     for _, b in ipairs({ f.stopQueue, f.stopCraft }) do b:SetScript("PreClick", function() Queue:MarkStopping() end) end
-    f.stopCraft:SetPoint("BOTTOMLEFT", f.stopQueue, "BOTTOMRIGHT", 6, 0)
-    f.stopCraft:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 14)
+    f.stopCraft:SetPoint("LEFT", f.stopQueue, "RIGHT", 6, 0)
+    local clear = UI:Button(f, L["Clear Queue"], 100, 24, function() SettleAllTyped() Queue:Clear(Queue:ViewKey()) end)
+    clear:SetPoint("BOTTOMRIGHT", -14, 14)
     UI:Tooltip(f.stopCraft, L["Stops the current craft and moves on to the next recipe in the queue."], "ANCHOR_TOP")
     f.stopQueue:Hide()
     f.stopCraft:Hide()

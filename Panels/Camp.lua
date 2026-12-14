@@ -13,7 +13,7 @@ local ROWS, ROW_H = 18, 22
 local LIST_TOP = 62
 local REFRESH = 5 -- seconds between redraws while open, for the cooldowns counting down
 local GROUP_NAMES = { extras = "Essentials", ready = "Camp Features (In Bags)", craft = "Camp Features (Craftable)",
-    alts = "Camp Features (On Alts)", unknown = "Camp Features (Not Learned)" }
+    alts = "Camp Features (On Alts)", unknown = "Camp Features (Unlearned)" }
 local GRAY, WHITE = { 0.6, 0.6, 0.6 }, { 0.92, 0.92, 0.92 }
 
 local function Collapsed(group) return FP.db.campCollapsed[group] end

@@ -168,7 +168,7 @@ function UpdateDetailHeader(d, e)
     local hidden = FP.Recipes:SkillUpsHidden(skill) -- at 300 with the option on: no skill up color, label or chance
     local dc = not hidden and DIFF_COLORS[e.difficulty] or WHITE_RGB
     d.name:SetTextColor(dc[1], dc[2], dc[3])
-    local status = e.learned and L["Learned"] or L["Not Learned"]
+    local status = e.learned and L["Learned"] or L["Unlearned"]
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then status = status .. "  -  " .. required end
     status = status .. (not hidden and DIFF_LABELS[e.difficulty] and ("  -  " .. L[DIFF_LABELS[e.difficulty]]) or "")

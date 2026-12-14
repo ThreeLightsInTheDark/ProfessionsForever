@@ -27,6 +27,7 @@ do
                 data[kind][id] = entry
             end
             data[kind][id].classicRanks = ranks
+            data[kind][id].dungeon = entry.dungeon -- inside a dungeon, whoever recorded it
             data[kind][id].minSkill = minSkill
             -- A vendor's 1.12 stock and its limited part, for Have Main Materials when no recording says (W:SoldWithoutLimit).
             data[kind][id].classicStock, data[kind][id].classicLimited = entry.items, entry.limited

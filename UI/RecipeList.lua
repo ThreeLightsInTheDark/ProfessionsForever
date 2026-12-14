@@ -123,7 +123,7 @@ function UI.FillRecipeTooltip(e, tip, pv)
     elseif output and output.itemID then tip:SetItemByID(output.itemID)
     else tip:AddLine(e.name, 1, 1, 1) end
     tip:AddLine(e.name, 1, 0.82, 0)
-    tip:AddLine(e.learned and L["Learned"] or L["Not Learned"], 0.6, 0.6, 0.6)
+    tip:AddLine(e.learned and L["Learned"] or L["Unlearned"], 0.6, 0.6, 0.6)
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then tip:AddLine(required) end
     local skill = select(2, RankInfo()) or 0
@@ -433,5 +433,7 @@ function UI:OpenRecipe(recipeID, skillLine)
         if self.pendingRecipe == recipeID then self.pendingRecipe = nil end
     end)
     self:Show("recipes")
-    if not FP.Recipes.byID[recipeID] then FP:OpenProfession(skillLine) end
+    -- The game keeps the last profession's recipes after its window closes, so the recipe being listed doesn't say
+    -- its profession is open: without the trade skill there is no skill to show (the bar read 0/0).
+    if not (FP.Recipes.byID[recipeID] and C_TradeSkillUI.IsTradeSkillReady()) then FP:OpenProfession(skillLine) end
 end
