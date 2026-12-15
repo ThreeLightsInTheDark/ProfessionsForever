@@ -236,7 +236,7 @@ function UI.UpdateReagentCards(d, e, ev)
             row.name:SetText(ItemName(r.itemID))
             row.name:SetTextColor(0.92, 0.92, 0.92)
             row.stripe:SetColorTexture(col[1], col[2], col[3], 1)
-            row.count:SetText(("%d / %d"):format(r.total, r.need))
+            row.count:SetText(("%d / %d"):format(FP.db.reagentBagsOnly and r.bags or r.total, r.need))
             row.count:SetTextColor(col[1], col[2], col[3])
             local mailTag = (r.mail or 0) > 0 and (UI.Hex(UI.MAIL_COLOR) .. L["%d in mail"]:format(r.mail) .. "|r") or nil
             local bankTag = r.bank > 0 and L["%d in bank"]:format(r.bank) or nil
