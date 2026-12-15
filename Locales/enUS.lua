@@ -462,6 +462,7 @@ for _, k in ipairs({
     "Skill Up Chance: %d%%", "Show Skill Up Chance in the Recipe List and Queue", "Hide Skill Ups at 300",
     "Count Only Your Bags on Reagent Cards",
     "The \"have / need\" number on each reagent card counts only what is in your bags; what is in the bank still shows as \"in bank\" under it. Display only: the shopping list, the queue and the Transfer Planner still count the bank.",
+    "%d / %d needed",
     "Animated Skill Bars", "Skill Bars", "Skin, font, accent color and animated skill bars.",
     "The skill bar at the top of the main window and the bars on the Overview's profession cards are filled with the game's animated profession art.",
     "A profession at 300 shows no skill up colors, chances or counts: recipe names are white in the recipe list, the recipe panel and the Crafting Queue.", "Mark Recipes New or Changed in Forever",
