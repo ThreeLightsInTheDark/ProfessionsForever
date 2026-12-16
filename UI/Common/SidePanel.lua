@@ -9,10 +9,12 @@ local panels, openCount = {}, 0 -- [key] = frame; counts dockings so panels stac
 
 -- A pinned side panel reopens at its saved screen position instead of docking to the main window.
 local function SavePin(f)
-    -- A docked panel's anchor is relative to the main window, so save its screen position instead.
+    -- A docked panel's anchor is relative to the main window, so save its screen position instead: in UIParent's
+    -- units, not the panel's own, so the place holds whatever the window scale is when it reopens.
     local x, y = f:GetLeft(), f:GetTop()
     if not (x and y) then return end
-    FP.db.sidePanels[f.fpPanelKey] = { "TOPLEFT", "BOTTOMLEFT", x, y }
+    local s = f:GetScale()
+    FP.db.sidePanels[f.fpPanelKey] = { "TOPLEFT", "BOTTOMLEFT", x * s, y * s }
     f.floating, f.dockX = nil, nil
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
@@ -43,8 +45,8 @@ local BASE_H = 460 -- the side panels' own height (UI:CreateSidePanel's o.height
 local function PinnedRect(p)
     local pin = FP.db.sidePanels[p.fpPanelKey]
     if not pin then return end
-    local s = p:GetEffectiveScale()
-    return pin[3] * s, (pin[4] - p:GetHeight()) * s, (pin[3] + p:GetWidth()) * s, pin[4] * s
+    local us, s = UIParent:GetEffectiveScale(), p:GetEffectiveScale()
+    return pin[3] * us, pin[4] * us - p:GetHeight() * s, pin[3] * us + p:GetWidth() * s, pin[4] * us
 end
 
 -- Where a panel the user dragged but did not pin currently sits.
@@ -79,11 +81,12 @@ local function Overlap(a, b)
 end
 
 -- The docked rows' height and how many rows there are, from the room between the main window's top and the bottom of
--- the screen: two full rows when they fit, else two shorter ones, else one.
+-- the screen, in the panels' own units (they have the window scale): two full rows when they fit, else two shorter
+-- ones, else one.
 local function DockLayout(main)
     local top = main:GetTop()
     if not top then return BASE_H, 2 end
-    local room = top * main:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local room = top * main:GetEffectiveScale() / (UIParent:GetEffectiveScale() * UI.Opt("scale"))
     if 2 * BASE_H + GAP <= room then return BASE_H, 2 end
     local half = math.floor((room - GAP) / 2)
     if half >= MIN_ROW_H then return half, 2 end
@@ -208,7 +211,7 @@ function UI:PlaceSidePanel(f)
     if pin then
         f:SetHeight(f.fpBaseHeight)
         SetOverMain(f, false)
-        f:SetPoint(pin[1], UIParent, pin[2], pin[3], pin[4])
+        f:SetPoint(pin[1], UIParent, pin[2], pin[3] / f:GetScale(), pin[4] / f:GetScale())
         RefreshPin(f)
         return
     end
@@ -247,6 +250,26 @@ function UI:ReflowSidePanels()
         if l then blocked[#blocked + 1] = { l, b, r, t } end
     end
 end
+
+-- The side panels have the main window's scale. After it changed: a pinned or dragged panel keeps its top left
+-- corner where it is on the screen, the docked ones are packed again. A panel with secure buttons can't be scaled
+-- during combat, so it follows when combat ends.
+function UI:ScaleSidePanels()
+    local scale = UI.Opt("scale")
+    for _, p in pairs(panels) do
+        local old = p:GetScale()
+        if math.abs(old - scale) > 0.001 and not UI.CombatBlocked(p) then
+            local left, top = p:GetLeft(), p:GetTop()
+            p:SetScale(scale)
+            if left and p:IsShown() and not IsDocked(p) then
+                p:ClearAllPoints()
+                p:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * old / scale, top * old / scale)
+            end
+        end
+    end
+    self:ReflowSidePanels()
+end
+FP:RegisterEvent("PLAYER_REGEN_ENABLED", function() UI:ScaleSidePanels() end)
 
 local reflowPending
 local function ScheduleReflow()
@@ -330,6 +353,7 @@ function UI:CreateSidePanel(o)
     local f = CreateFrame("Frame", o.name, UIParent, "BackdropTemplate")
     f:Hide() -- frames start shown, which would skip OnShow and leave unpopulated rows visible
     f:SetSize(o.width, o.height)
+    f:SetScale(UI.Opt("scale")) -- the main window's (UI:ScaleSidePanels follows its changes)
     f.fpBaseHeight = o.height -- docked panels can be shorter (DockLayout); pinned and dragged ones get this back
     f:SetFrameStrata("MEDIUM")
     f:SetToplevel(true)

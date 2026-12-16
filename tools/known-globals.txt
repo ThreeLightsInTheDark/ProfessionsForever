@@ -76,6 +76,7 @@ GetInboxItemLink
 GetInboxNumItems
 GetInstanceInfo
 GetInventoryItemID
+GetLocale
 GetLootSlotInfo
 GetLootSlotLink
 GetLootSourceInfo

@@ -38,6 +38,15 @@ QUESTIE_BASE = "data/Forever/foreverItemDB.lua"
 QUESTIE_DELTAS = ("src/corrections/Forever/generated/foreverBaseItem.lua", "src/corrections/Forever/foreverItemFixes.lua")
 QUESTIE_DUNGEONS = "support/Forever/Zones/dungeons.lua"  # where each dungeon's entrance is, in Forever percentages
 QUESTIE_TRACES = "src/corrections/Forever/traces/foreverItemTraces.lua"
+# Its NPCs, for the trainers and bankers no other source has: the same layers, traces last.
+QUESTIE_NPC_BASE = "data/Forever/foreverNpcDB.lua"
+QUESTIE_NPC_DELTAS = ("src/corrections/Forever/generated/foreverBaseNpc.lua", "src/corrections/Forever/foreverNPCFixes.lua",
+                      "src/corrections/Forever/traces/foreverNpcTraces.lua")
+QUESTIE_ZONES = "src/corrections/enum/zones.lua"  # the names its hand-written fixes give area IDs (zoneIDs.THE_BARRENS)
+# QuestieDB.npcKeys: the fields read here -> their place in a base entry.
+QUESTIE_NPC_INDEX = {"name": 1, "spawns": 7, "friendlyToFaction": 13, "subName": 14, "npcFlags": 15}
+# The npcFlags its fixes name where the other layers give a number; any other name counts as no trainer and no banker.
+QUESTIE_NPC_FLAGS = {"VENDOR": 0x4, "TRAINER": 0x10, "BANKER": 0x100}
 # QuestieDB.itemKeys: the field of an item's entry -> the kind of source it lists.
 QUESTIE_FIELDS = {"npcDrops": "D", "objectDrops": "O", "questRewards": "Q", "vendors": "V"}
 QUESTIE_INDEX = {"npcDrops": 2, "objectDrops": 3, "questRewards": 6, "vendors": 14}
@@ -230,6 +239,46 @@ def questie(item_spell, sources):
             sources.add(item_spell[item], QUESTIE_FIELDS[field], source_id, "t" if (item, field, source_id) in traced else "q")
             count += 1
     return count
+
+
+def questie_npcs():
+    """QuestieDB's Forever NPCs that have a title: {npc id: {"name", "subName", "friendlyToFaction" ("A", "H", "AH" or
+    ""), "npcFlags" (None where no layer says), "spawns": {area ID: [[x, y], ...]}}}, x and y in hundredths of the
+    area's zone map. An NPC's title and position are all QuestieDB knows of what it does: it has no list of what a
+    trainer teaches, and its flags are partly worked out from the title."""
+    commit = newest_commit(QUESTIE)
+    npcs = {}
+    with open(cached_file(QUESTIE, commit, QUESTIE_NPC_BASE), encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"\[(\d+)\] = (\{.*\}),$", line)
+            if m:
+                entry = lua_value(m.group(2))
+                npcs[int(m.group(1))] = {k: entry[i - 1] if i <= len(entry) else None for k, i in QUESTIE_NPC_INDEX.items()}
+    zones = dict(re.findall(r"^\s*(\w+) = (\d+),", cached_file(QUESTIE, commit, QUESTIE_ZONES).read_text(encoding="utf-8"), re.M))
+
+    def spots(text):
+        return lua_value(re.sub(r"zoneIDs\.(\w+)", lambda m: zones[m.group(1)], text)) or {}
+
+    for path in QUESTIE_NPC_DELTAS:
+        text = cached_file(QUESTIE, commit, path).read_text(encoding="utf-8")
+        for block in re.finditer(r"^        \[(\d+)\] = \{[^\n]*\n(.*?)^        \},", text, re.M | re.S):
+            npc = npcs.setdefault(int(block.group(1)), dict.fromkeys(QUESTIE_NPC_INDEX))
+            for m in re.finditer(r"^\s*\[npcKeys\.(\w+?)(_add|_remove)?\] = (.*?),?\s*(?:--.*)?$", block.group(2), re.M):
+                field, how, value = m.groups()
+                if field == "spawns":
+                    old = {} if how is None else {area: list(points) for area, points in (npc["spawns"] or {}).items()}
+                    for area, points in spots(value).items():
+                        if how == "_remove":
+                            old[area] = [p for p in old.get(area, []) if p not in points]
+                        else:
+                            old[area] = old.get(area, []) + points
+                    npc["spawns"] = {area: points for area, points in old.items() if points}
+                elif field == "npcFlags":
+                    npc[field] = int(value) if value.isdigit() else sum(QUESTIE_NPC_FLAGS.get(n, 0) for n in re.findall(r"npcFlags\.(\w+)", value))
+                elif field in QUESTIE_NPC_INDEX and how is None:
+                    npc[field] = lua_value(value)
+    return {npc_id: {**npc, "friendlyToFaction": npc["friendlyToFaction"] or "", "spawns": npc["spawns"] or {}}
+            for npc_id, npc in npcs.items() if npc["name"] and npc["subName"]}
 
 
 def dungeon_doors():

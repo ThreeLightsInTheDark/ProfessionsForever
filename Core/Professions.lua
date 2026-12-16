@@ -77,7 +77,7 @@ end
 -- The three secondary professions every character can have beside its two primary ones, in the Overview's order.
 local SECONDARY_SKILLS = { 185, 356, 129 } -- Cooking, Fishing, First Aid
 local PRIMARY_SKILLS = { 171, 164, 333, 202, 182, 773, 755, 165, 186, 393, 197 }
-FP.SECONDARY_SKILLS = SECONDARY_SKILLS
+FP.PRIMARY_SKILLS, FP.SECONDARY_SKILLS = PRIMARY_SKILLS, SECONDARY_SKILLS
 FP.ENCHANTING = 333 -- the skill line whose spells include Disenchant (Core/Disenchant.lua)
 local isSecondary = {}
 for _, id in ipairs(SECONDARY_SKILLS) do isSecondary[id] = true end

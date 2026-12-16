@@ -22,9 +22,9 @@ function Shop:Open()
     UI:ShowSidePanel(self) -- OnShow refreshes the list
 end
 
--- Loads a listed item and its quantity into the add box, to retype the number.
+-- Opens the quantity box on a listed item's Need number (BuildNeedEdit); the item's row has to be in view.
 function Shop:EditItem(itemID)
-    if self.frame and self.frame.loadItem then self.frame.loadItem(itemID) end
+    if self.frame then self.frame.editNeed(itemID) end
 end
 
 function Shop:LayoutColumns(f, showAlts)
@@ -95,6 +95,7 @@ function Shop:Update()
             row.alts:SetText(e.alts > 0 and e.alts or "")
             row.plan, row.queue, row.mine, row.cover = e.plan, e.queue, e.mine, e.cover
             row.buy:SetText(e.toBuy)
+            row.toBuy = e.toBuy
             row.cost:SetShown(hasPrices)
             row.cost:SetText(e.toBuy == 0 and "" or (e.cost and FP.Prices:Format(e.cost) or "-"))
             local c = e.toBuy == 0 and colors.full or (e.owned > 0 and colors.partial or colors.missing)
@@ -106,6 +107,7 @@ function Shop:Update()
             row:Hide()
         end
     end
+    f.placeNeedEdit()
     f.coverHint:SetShown(not FP.Planner:Applies() and self:CoveredByOthers())
 end
 
@@ -179,10 +181,9 @@ function Shop:FillRowTooltip(row, tip)
             tip:AddLine(L["Binds when Picked Up: buy it from its vendor."], 1, 0.5, 0.3, true)
         end
     end
-    local hints = { { L["Click: Quantity"], L["Click: change the quantity"] } }
-    if vendor then hints[#hints + 1] = { L["Right: Vendor Waypoint"], L["Right-click: waypoint to the nearest vendor"] } end
-    hints[#hints + 1] = { L["Ctrl: Auction House"], L["Ctrl-click: search the auction house"] }
-    hints[#hints + 1] = { L["Alt: Recipes"], L["Alt-click: find the recipes that use this reagent"] }
+    local hints = { { L["Click: Auction House"], L["Click: search the auction house"] } }
+    hints[#hints + 1] = { L["Need: Quantity"], L["Click the Need number: change the quantity"] }
+    hints[#hints + 1] = { L["Right: Menu"], L["Right-click: more actions"] }
     UI:AddHints(tip, hints, hidden, GRAY)
 end
 
@@ -192,12 +193,27 @@ local function RowTooltip(row)
     Shop:FillRowTooltip(row)
 end
 
+-- A row's right-click menu: everything that can be done with its item, the same entries at all times. One that
+-- can't be used now is dimmed: the search away from the auction house (it says to open it), the waypoint of an item
+-- no known vendor sells.
+local function RowMenu(row)
+    local id, toBuy = row.itemID, row.toBuy
+    local ah = _G.AuctionHouseFrame
+    local hasVendor = FP.Waypoint:VendorNavAvailable(id)
+    UI:OpenMenu(row, {
+        { text = L["Search the Auction House"], dim = not (ah and ah:IsShown()), onSelect = function() Shop:SearchAuctionHouse(id, toBuy) end },
+        { text = L["Waypoint to Vendor"], dim = not hasVendor, onSelect = function() FP.Waypoint:NearestVendor(id) end },
+        { text = L["Change Quantity"], onSelect = function() Shop:EditItem(id) end },
+        { text = L["Find Recipes"], onSelect = function() FP.ReagentSearch:Open(id) end },
+        { text = L["Remove"], onSelect = function() Shop:Remove(id) end },
+    }, 200)
+end
+
 local function RowClick(row, button)
+    Shop.frame.closeNeedEdit()
     if not row.itemID or UI.LinkItemToChat(row.itemID) then return end
-    if button == "RightButton" then return FP.Waypoint:NearestVendor(row.itemID) end
-    if IsControlKeyDown() then return Shop:SearchAuctionHouse(row.itemID) end
-    if IsAltKeyDown() then return FP.ReagentSearch:Open(row.itemID) end
-    Shop:EditItem(row.itemID)
+    if button == "RightButton" then return RowMenu(row) end
+    Shop:SearchAuctionHouse(row.itemID, row.toBuy)
 end
 
 local function RowRemove(button)
@@ -240,6 +256,7 @@ local function BuildList(f)
     UI:AddPanelList(f, { name = "ProfessionsForeverShopScroll", top = 56, bottom = 140, rows = ROWS, rowH = ROW_H,
         update = function() Shop:Update() end, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
         build = function(row)
+            row.libRowMenus = true -- its menu opens at the mouse (UI:OpenMenu)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(ROW_H - 4, ROW_H - 4)
             row.icon:SetPoint("LEFT", 2, 0)
@@ -253,6 +270,19 @@ local function BuildList(f)
             row.alts:SetTextColor(unpack(UI.STATUS_COLORS.bank))
             row.name = UI:Text(row, 0)
             row.name:SetWordWrap(false)
+            -- The Need number is its own button: a click opens the quantity box on it (BuildNeedEdit). It lights
+            -- under the mouse to say so, and shows the row's tooltip.
+            local hit = CreateFrame("Button", nil, row)
+            hit:SetPoint("TOP")
+            hit:SetPoint("BOTTOM")
+            hit:SetPoint("LEFT", row.need, "LEFT", -2, 0)
+            hit:SetPoint("RIGHT", row.need, "RIGHT", 2, 0)
+            hit.hl = hit:CreateTexture(nil, "HIGHLIGHT")
+            hit.hl:SetAllPoints()
+            hit.hl:SetColorTexture(1, 1, 1, 0.15)
+            hit:SetScript("OnClick", function() Shop:EditItem(row.itemID) end)
+            hit:SetScript("OnEnter", function() row:GetScript("OnEnter")(row) end)
+            hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end })
     Shop:LayoutColumns(f, false)
 
@@ -289,6 +319,57 @@ local function BuildList(f)
     f.totalLabel:SetTextColor(0.7, 0.7, 0.7)
 end
 
+-- Quantity: a click on a row's Need number puts this one box over it, with the number selected. Enter sets the item
+-- to the number typed (zero removes it); Escape, a click on a row, or closing the window leaves it as it was. The box
+-- follows its item while the list redraws or scrolls, and closes when the item leaves the view.
+local function BuildNeedEdit(f)
+    local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    box:SetSize(COL_W, 18)
+    UI:SkinInput(box, "numbox")
+    box:SetAutoFocus(false)
+    box:SetNumeric(true)
+    box:SetMaxLetters(4)
+    box:SetJustifyH("RIGHT")
+    box:Hide()
+    local function Close()
+        box.itemID = nil
+        box:Hide()
+        for _, row in ipairs(f.rows) do row.need:SetAlpha(1) end
+    end
+    -- Over its item's Need number, which is hidden under it.
+    local function Place()
+        local found
+        for _, row in ipairs(f.rows) do
+            local on = box.itemID ~= nil and row:IsShown() and row.itemID == box.itemID
+            row.need:SetAlpha(on and 0 or 1)
+            if on then
+                found = true
+                box:ClearAllPoints()
+                box:SetPoint("RIGHT", row.need, "RIGHT", 0, 0)
+                box:SetFrameLevel(row:GetFrameLevel() + 3)
+            end
+        end
+        if box.itemID and not found then Close() end
+    end
+    box:SetScript("OnEnterPressed", function(s)
+        local id, count = s.itemID, tonumber(s:GetText())
+        Close()
+        if id and count then Shop:SetQuantity(id, count) end
+    end)
+    box:SetScript("OnEscapePressed", Close)
+    f:HookScript("OnHide", Close)
+    f.placeNeedEdit, f.closeNeedEdit = Place, Close
+    f.editNeed = function(itemID)
+        box.itemID = itemID
+        Place()
+        if not box.itemID then return end
+        box:SetText(Shop:Quantity(itemID))
+        box:Show()
+        box:SetFocus()
+        box:HighlightText()
+    end
+end
+
 -- Manual add: accepts an item ID, pasted item link, or a (cached) item name.
 local function BuildManualAdd(f)
     local item = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
@@ -307,17 +388,7 @@ local function BuildManualAdd(f)
     qty:SetMaxLetters(4)
     qty:SetText("1")
     local ph = UI:AddPlaceholder(item, L["Item ID / link / name"])
-    local add
-    -- Set when a list row was loaded into the box: Add then replaces that item's quantity instead of adding to it.
-    local editing, editName
-    local function SetEditing(id)
-        editing = id
-        add.text:SetText(id and L["Set"] or L["Add"])
-    end
-    item:SetScript("OnTextChanged", function(s)
-        ph:SetShown(s:GetText() == "")
-        if editing and s:GetText() ~= editName then SetEditing(nil) end
-    end)
+    item:SetScript("OnTextChanged", function(s) ph:SetShown(s:GetText() == "") end)
     local AddManual
     local suggest = UI:ItemSuggest(item, function(_, name)
         item:SetText(name)
@@ -325,15 +396,9 @@ local function BuildManualAdd(f)
     end, { complete = true, up = true })
     AddManual = function()
         local text = suggest:Selected() or strtrim(item:GetText())
-        local id = editing or (text ~= "" and suggest:Resolve(text))
+        local id = text ~= "" and suggest:Resolve(text)
         if not id then return end
-        local count = tonumber(qty:GetText()) or 1
-        if editing then
-            Shop:SetQuantity(id, count)
-            qty:SetText("1")
-        else
-            Shop:Add(id, count)
-        end
+        Shop:Add(id, tonumber(qty:GetText()) or 1)
         item:SetText("")
         item:ClearFocus()
         qty:ClearFocus()
@@ -345,24 +410,13 @@ local function BuildManualAdd(f)
     UI:AddClearButton(item, L["Clear Search"])
     suggest:IconSlot(ICON_SLOT):SetPoint("BOTTOMLEFT", 13, 112) -- where the box's left cap started
     UI:Stepper(qty, 1, 9999)
-    add = UI:Button(f, L["Add"], 60, ACTION_BUTTON_H, AddManual)
+    local add = UI:Button(f, L["Add"], 60, ACTION_BUTTON_H, AddManual)
     add:SetPoint("LEFT", qty.plus, "RIGHT", 8, 0)
     local find = FP.ReagentSearch:CreateButton(f, ACTION_BUTTON_H, function()
         local text = strtrim(item:GetText())
         FP.ReagentSearch:Open(text ~= "" and suggest:Resolve(text) or nil)
     end)
     find:SetPoint("LEFT", add, "RIGHT", 6, 0)
-    -- A list row loads its item and quantity here, with the quantity ready to retype.
-    f.loadItem = function(itemID)
-        local name = C_Item.GetItemNameByID(itemID)
-        if not name then return end
-        editName = name
-        item:SetText(name)
-        SetEditing(itemID)
-        qty:SetText(math.max(1, Shop:Quantity(itemID)))
-        qty:SetFocus()
-        qty:HighlightText()
-    end
 end
 
 local function BuildButtons(f)
@@ -398,6 +452,7 @@ function Shop:Create()
     self.frame = f
     BuildTracking(f)
     BuildList(f)
+    BuildNeedEdit(f)
     BuildManualAdd(f)
     BuildButtons(f)
 end

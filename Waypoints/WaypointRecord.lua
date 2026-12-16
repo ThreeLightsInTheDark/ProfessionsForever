@@ -23,6 +23,7 @@ do
             if recorded then
                 -- A recording only knows the faction that made it; the classic database knows who else the NPC serves.
                 recorded.alliance, recorded.horde = recorded.alliance or entry.alliance, recorded.horde or entry.horde
+                recorded.line = recorded.line or entry.line -- a trainer's profession, when its window named none
             else
                 data[kind][id] = entry
             end

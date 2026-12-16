@@ -92,12 +92,19 @@ function Shop:SyncAuctionator()
     end
 end
 
-function Shop:SearchAuctionHouse(itemID)
+-- Searches the open auction house for an item: in Auctionator's Shopping tab when Auctionator is loaded (exact name,
+-- with `quantity` shown on the search as "x16"; none means any), else in the game's own Buy tab.
+function Shop:SearchAuctionHouse(itemID, quantity)
     local ah = AuctionHouseFrame
     if not (ah and ah:IsShown()) then return FP:Print(L["Open the auction house to search for items."]) end
     local name = C_Item.GetItemNameByID(itemID)
+    if not name then return end
+    local api = _G.Auctionator and Auctionator.API and Auctionator.API.v1
+    if api then
+        return api.MultiSearchAdvanced("ProfessionsForever", { { searchString = name, isExact = true, quantity = quantity or 0 } })
+    end
     local bar = ah.SearchBar
-    if not (name and bar and bar.SearchBox and bar.StartSearch) then return end
+    if not (bar and bar.SearchBox and bar.StartSearch) then return end
     if ah.SetDisplayMode and AuctionHouseFrameDisplayMode then ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy) end
     bar.SearchBox:SetText(name)
     bar:StartSearch()

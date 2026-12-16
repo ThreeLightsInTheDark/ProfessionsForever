@@ -23,7 +23,7 @@ local ADDONS = {
     { key = "int_waypoints", name = "Waypoints", loaded = function() return Loaded("Polestar", "WaypointUI", "TomTom") end,
         adds = "Waypoints and the arrow to vendors, trainers and bankers, through Polestar, WaypointUI or TomTom." },
     { key = "int_questie", name = "Questie", loaded = function() return Loaded("Questie", "QuestieDB") end,
-        adds = "More vendor, trainer and banker locations for waypoints." },
+        adds = "More vendor locations for waypoints." },
     { key = "int_syndicator", name = "Syndicator", loaded = function() return Loaded("Syndicator") end,
         adds = "Your bank and your other characters' bags, bank and mail, as Syndicator records them." },
     { key = "int_ellesmere", name = "EllesmereUI", loaded = function() return _G.EllesmereUI ~= nil end,
@@ -196,7 +196,7 @@ function O.BuildIntQuestie(page)
     Header(page, a)
     AddonCheck(page, L["Use Questie's NPC Database"], a.loaded(),
         function() return db.useQuestie end, function(v) db.useQuestie = v end,
-        L["Questie's NPC database for vendor, trainer and banker waypoints. Off: only the NPCs that ship with ProfessionsForever and the ones you have opened are used."])
+        L["Questie's NPC database for vendor waypoints. Off: only the NPCs that ship with ProfessionsForever and the ones you have opened are used."])
 end
 
 function O.ResetIntQuestie() O.ResetKeys("useQuestie") end

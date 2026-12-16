@@ -22,8 +22,8 @@ the "items" entry of tools/project.json:
       ]
   }
 
-Every key in one entry has to match. Names the game data carries as leftovers ("OLD...", "[PH]...", "Monster - ...", "... TEST")
-are always left out. When two items share a name the lower ID is kept.
+Every key in one entry has to match. Names the game data carries as leftovers ("OLD...", "[PH]...", "Monster - ...", "... TEST",
+"... (Deprecated)", "... (DNT)") are always left out. When two items share a name the lower ID is kept.
 
 Usage: tools/gen_items.py [--build 1.60.1.70707] [--refresh]
     no --build   use the newest wowf build wago.tools lists
@@ -43,8 +43,10 @@ PROJECT = json.loads((ROOT / "tools" / "project.json").read_text(encoding="utf-8
 NS = PROJECT["namespace"]
 
 JUNK_PREFIXES = ("[", "(", "zz", "old", "deprecated", "test", "nyi", "dnt", "monster -")
-# Developer leftovers named anywhere in the name: "2700 Test 2h Axe 63 blue", "UNUSED - ...", "QA Tabard of ...".
-JUNK_WORDS = re.compile(r"\b(test|qa|unused|placeholder)\b", re.I)
+# Developer leftovers named anywhere in the name: "2700 Test 2h Axe 63 blue", "UNUSED - ...", "QA Tabard of ...",
+# "Voidstone (Deprecated)", "Hidden Belt (DNT)", "Magic Knucklebone (DND)", "Gnomish Weather Machine NYI". "old" and
+# "PH" only count in brackets ("Large Moneybag (old)", "Ahn'Qiraj Wand [PH]"): real names have "Old" as a word.
+JUNK_WORDS = re.compile(r"\b(test|qa|unused|placeholder|deprecated|dnd|dnt|nyi)\b|[\[(]\s*(old|ph)\s*[\])]", re.I)
 FILTER_KEYS = {"bonding", "minQuality", "equippable", "ids", "idFile", "note"}
 
 wago.AGENT = "ThreeLightsLib-item-generator (run by hand)"

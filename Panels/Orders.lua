@@ -253,7 +253,7 @@ local function Pays(e)
 end
 
 local HINT_LINK = { "Shift-click: Link", "Shift-click: link it in chat" }
-local HINT_AH = { "Ctrl: Auction House", "Ctrl-click: search the auction house" }
+local HINT_AH = { "Click: Auction House", "Click: search the auction house" }
 local HINT_WAY = { "Right-click: Waypoint", "Right-click: set a waypoint to where it is handed in" }
 
 -- On a held crate or writ: the sale it gives up, which its cost counts, and the cost with it.
@@ -290,7 +290,7 @@ local function RowTooltip(row)
     local tip, OT, Orders = GameTooltip, FP.OrderTips, FP.Orders
     tip:SetItemByID(e.id)
     tip:AddLine(" ")
-    local hints = { HINT_LINK, HINT_AH }
+    local hints = { HINT_AH, HINT_LINK }
     if e.kind == "crate" then
         OT.AddCrate(tip, e)
         if e.price then
@@ -357,9 +357,7 @@ local function RowClick(row, button)
     end
     if button == "RightButton" then
         if e.kind ~= "unopened" and e.kind ~= "sealedWrit" then Waypoint(e) end
-    elseif IsModifiedClick("CHATLINK") then
-        UI.LinkItemToChat(e.id)
-    elseif IsControlKeyDown() then
+    elseif not UI.LinkItemToChat(e.id) then
         FP.Shop:SearchAuctionHouse(e.id)
     end
 end

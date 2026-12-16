@@ -14,7 +14,8 @@ local UI = ns.UI
 
 local STEP, THUMB_MIN, TRACK_W, HIT_W, RIGHT_INSET = 45, 30, 4, 14, 2
 
--- How far rows and scroll frames stop short of the right edge, leaving the bar's column clear.
+-- How far rows and scroll frames stop short of the right edge, leaving the bar's column clear, under the skins with
+-- the thin bar. UI:BarGutter() gives it for the skin in use.
 UI.BAR_GUTTER = RIGHT_INSET + TRACK_W + 4
 
 -- Under the game's art (the Forever skin) a bar is the game's own thin one (MinimalScrollBar): an 8 wide thumb in
@@ -84,16 +85,39 @@ local function BuildArt(track)
     track.up, track.down = ArrowButton(track, 1), ArrowButton(track, -1)
 end
 
+-- The width of the border the game's art draws around an inset box (its edge piece, InsetFrameTemplate), the measure
+-- every spacing inside such a box is taken from; 0 under the skins that draw a 1 pixel line instead.
+function UI:InsetEdge()
+    return UI:UsesGameArt() and (UI.AtlasSize("!UI-Frame-InnerRightTile")) or 0
+end
+
+-- Where a bar stands in from its host's right edge. Under the game's art: in a box, ART_CLEAR clear of the box's
+-- border, so the bar reads as standing in the box and not as part of its edge; in a window, inside the window
+-- frame's own border; host.libBarInset is a host's own distance, for a window that boxes its list.
+local ART_CLEAR = 6
+local function BarInset(host)
+    if not UI:UsesGameArt() then return RIGHT_INSET end
+    if host.libBarInset then return host.libBarInset end
+    if host.libKind == "window" then return 10 end
+    return host.libKind and UI:InsetEdge() + ART_CLEAR or 1
+end
+
+-- How far content beside a bar in a box stops short of the box's right edge: past the bar, and a border's width
+-- more under the game's art.
+function UI:BarGutter()
+    if not UI:UsesGameArt() then return UI.BAR_GUTTER end
+    return UI:InsetEdge() * 2 + ART_CLEAR + ART_W
+end
+
 local function Restyle(track)
     local art = UI:UsesGameArt()
     local thumb, pad = track.thumb, art and ARROW_H + ARROW_GAP or 0
     track:SetWidth(art and ART_W or TRACK_W)
-    -- The game's bar is twice as wide as ours. In a panel it sits nearly against the edge, which leaves the rows
-    -- beside it a gap; in a window it sits inside the window frame's own border.
-    -- host.libBarInset: the host's own distance, for a window that boxes its list.
-    local inset = art and (track.host.libBarInset or track.host.libKind == "window" and 10 or 1) or RIGHT_INSET
-    track:SetPoint("TOPRIGHT", track.host, "TOPRIGHT", -inset, -(track.top + pad))
-    track:SetPoint("BOTTOMRIGHT", track.host, "BOTTOMRIGHT", -inset, track.bottom + pad)
+    local inset = BarInset(track.host)
+    -- In a box under the game's art the arrows keep clear of the border at the top and bottom too.
+    local edge = track.host.libKind and track.host.libKind ~= "window" and UI:InsetEdge() * 2 or 0
+    track:SetPoint("TOPRIGHT", track.host, "TOPRIGHT", -inset, -(math.max(track.top, edge) + pad))
+    track:SetPoint("BOTTOMRIGHT", track.host, "BOTTOMRIGHT", -inset, math.max(track.bottom, edge) + pad)
     track.bg:SetColorTexture(1, 1, 1, 0.02)
     track.bg:SetShown(not art)
     thumb.grip:SetShown(not art)
@@ -293,7 +317,7 @@ end
 ---------------------------------------------------------------------------
 function UI:RowScrollbar(parent, onScroll, insets)
     local track, thumb = NewBar(parent, insets)
-    local bar = { offset = 0, total = 0, fit = 1 }
+    local bar = { offset = 0, total = 0, fit = 1, track = track }  -- track: for an owner that hides the bar itself
     function bar:Update(offset, total, fit)
         self.offset, self.total, self.fit = offset, total, fit
         PlaceThumb(track, thumb, fit, total - fit, offset)

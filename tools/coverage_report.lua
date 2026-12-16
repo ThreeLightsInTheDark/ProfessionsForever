@@ -128,25 +128,26 @@ for _, db in ipairs(recorded) do -- seen teaching wins, as in tools/merge_npcs.l
     end
 end
 
+local lineByName = {}
+for line, name in pairs(NAMES) do lineByName[name] = line end
+
 -- Every trainer known: 1.12's and Forever's own (Data/ClassicNpcs.lua), then what players recorded over them.
 local trainers = {}
 for id, e in pairs(FP.ClassicNpcs.trainers) do
-    trainers[id] = { npc = e.npc, skill = e.skill, zone = e.zone, alliance = e.alliance, horde = e.horde }
+    trainers[id] = { npc = e.npc, line = e.line, zone = e.zone, alliance = e.alliance, horde = e.horde }
 end
 for _, db in ipairs(recorded) do
     for id, e in pairs(type(db.trainers) == "table" and db.trainers or {}) do
         if type(id) == "number" and type(e) == "table" then
             local t = trainers[id] or {}
             trainers[id] = t
-            t.npc, t.skill, t.zone = e.npc or t.npc, e.skill or t.skill, e.zone or t.zone
+            -- A file saved by a version up to 0.11.2 names the profession (`skill`) where later ones have its skill line.
+            t.npc, t.line, t.zone = e.npc or t.npc, e.line or lineByName[e.skill] or t.line, e.zone or t.zone
             t.alliance, t.horde = t.alliance or e.alliance == true, t.horde or e.horde == true
             t.opened, t.full = true, t.full or e.full == true
         end
     end
 end
-
-local lineByName = {}
-for line, name in pairs(NAMES) do lineByName[name] = line end
 
 -- What a trainer asks for a recipe: seen in Forever, 1.12's, or 1.12's above the skill Forever has it yellow at
 -- (Core/Guide.lua estimates those).
@@ -177,7 +178,7 @@ local function Report(line)
         return row
     end
     for id, t in pairs(trainers) do
-        if lineByName[t.skill] == line then Row(id) end
+        if t.line == line then Row(id) end
     end
     local recipes = { total = 0, confirmed = 0, claimed = 0, none = 0, seen = 0, classic = 0, estimated = 0 }
     local open = {}

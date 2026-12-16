@@ -1,35 +1,56 @@
 local _, FP = ...
 local L = FP.L
 local W = FP.Waypoint
-local Questie, Spawns, Friendly, HasWord = W.Questie, W.Spawns, W.Friendly, W.HasWord
-local indexes = W.indexes
+local HasWord = W.HasWord
 
+-- A trainer's profession is its skill line: `line` on a shipped entry and on one you recorded. Only a recording whose
+-- window named no profession, of an NPC that is not shipped, goes by the words of its title. Those are matched in
+-- English, so such a recording finds nothing on a client in another language.
 -- Primary profession trainers are titled by rank and craft ("Expert Engineer"); the rest by "<Profession> Trainer".
-local CRAFT_TITLES = {
-    engineering = { "engineer" }, alchemy = { "alchemist" }, blacksmithing = { "blacksmith" }, mining = { "miner" },
-    herbalism = { "herbalist" }, skinning = { "skinner" }, leatherworking = { "leatherworker" }, tailoring = { "tailor" },
-    enchanting = { "enchanter" }, jewelcrafting = { "jewelcrafter" }, inscription = { "scribe" },
+-- [skill line] = { the profession, then its craft titles }
+local TITLE_WORDS = {
+    [202] = { "engineering", "engineer" }, [171] = { "alchemy", "alchemist" }, [164] = { "blacksmithing", "blacksmith" },
+    [186] = { "mining", "miner" }, [182] = { "herbalism", "herbalist" }, [393] = { "skinning", "skinner" },
+    [165] = { "leatherworking", "leatherworker" }, [197] = { "tailoring", "tailor" }, [333] = { "enchanting", "enchanter" },
+    [755] = { "jewelcrafting", "jewelcrafter" }, [773] = { "inscription", "scribe" },
+    [185] = { "cooking" }, [356] = { "fishing" }, [129] = { "first aid" },
 }
 
 -- Forever has four ranks, Apprentice to Artisan; each raises a profession's skill cap by 75, up to 300. A rank is
 -- named here by the cap it gives: 75, 150, 225 or 300.
 local RANK_STEP, MAX_CAP, RANK_GLOBALS = FP.RANK_STEP, FP.MAX_SKILL, FP.RANK_GLOBALS
 
-local function Teaches(sub, profession)
-    if not sub then return false end
-    local low, prof = sub:lower(), profession:lower()
-    if HasWord(low, prof) and HasWord(low, "trainer") then return true end
-    for _, title in ipairs(CRAFT_TITLES[prof] or {}) do
-        if HasWord(low, title) then return true end
+-- The skill a rank's service asks for, and the cap that rank gives. Keep in step with RANK_CAPS in tools/gen_npcs.py.
+local RANK_BY_SKILL = { [0] = 75, [50] = 150, [125] = 225, [200] = 300 }
+local RANK_SKILL = {} -- [cap] = the skill that rank asks for
+for skill, cap in pairs(RANK_BY_SKILL) do RANK_SKILL[cap] = skill end
+
+local function Teaches(sub, line)
+    local words = TITLE_WORDS[line]
+    if not (sub and words) then return false end
+    local low = sub:lower()
+    if HasWord(low, words[1]) and HasWord(low, "trainer") then return true end
+    for i = 2, #words do
+        if HasWord(low, words[i]) then return true end
     end
     return false
 end
 
+-- The skill line of the profession the client names so (the trainer window gives a profession by its name in the
+-- client's language); nil for any other name.
+local function LineNamed(name)
+    for _, lines in ipairs({ FP.PRIMARY_SKILLS, FP.SECONDARY_SKILLS }) do
+        for _, line in ipairs(lines) do
+            if C_TradeSkillUI.GetTradeSkillDisplayName(line) == name then return line end
+        end
+    end
+end
+
 -- The rank worth visiting a trainer for: your current one, the next once you've hit its cap, or Apprentice to learn
 -- the profession.
-local function WantedCap(profession)
+local function WantedCap(line)
     for _, p in ipairs(FP:GetProfessions()) do
-        if p.name == profession and (p.maxRank or 0) > 0 then
+        if p.skillLine == line and (p.maxRank or 0) > 0 then
             local cap = p.maxRank
             if (p.rank or 0) >= cap then cap = cap + RANK_STEP end
             return math.min(cap, MAX_CAP)
@@ -43,7 +64,8 @@ end
 -- Only what a trainer's window was seen to offer, or not to, overrides it. The 1.12 lists agree for 125 of the 139
 -- trainers so titled; 11 of the rest are the specialization trainers ("Master Gnome Engineer"), who teach few ranks
 -- or none, so only a title of exactly a rank and a craft counts.
--- [the title's first word] = the cap of the rank it names; Master stands one rank above Artisan.
+-- [the title's first word] = the cap of the rank it names; Master stands one rank above Artisan. English too: a
+-- title you recorded on a client in another language names no rank here, and the shipped entry's title is read.
 local TITLE_CAPS = { journeyman = 150, expert = 225, artisan = 300, master = 375 }
 
 local function TitleCap(sub)
@@ -68,16 +90,16 @@ function W.TeachesRank(npcId, cap, sub)
             if e.topKnown then return false end
         end
     end
-    local titleCap = TitleCap(mine and mine.sub or shipped and shipped.sub or sub)
+    local titleCap = TitleCap(mine and mine.sub) or TitleCap(shipped and shipped.sub or sub)
     if titleCap then return cap < titleCap end
     local classic = shipped and shipped.classicRanks
     if classic then return classic:find("," .. cap .. ",", 1, true) ~= nil end
 end
 
--- Your skill in a profession, by its name or skill line; 0 when you don't have it.
-local function SkillIn(profession, line)
+-- Your skill in a profession, by its skill line; 0 when you don't have it.
+local function SkillIn(line)
     for _, p in ipairs(FP:GetProfessions()) do
-        if p.name == profession or (line and p.skillLine == line) then return p.rank or 0 end
+        if p.skillLine == line then return p.rank or 0 end
     end
     return 0
 end
@@ -158,38 +180,27 @@ local function GoToArtisan(skillLine, profession)
         profession, where)
 end
 
--- Recorded and shipped trainers for the profession, plus Questie's (by NPC subtitle) for the NPCs those lack.
-local function TrainerCandidates(db, zoneDB, profession)
-    local cands, have = {}, {}
+-- Recorded and shipped trainers for the profession. A recording that names no profession goes by the shipped
+-- entry's, and by its title when there is none.
+local function TrainerCandidates(line, profession)
+    local cands = {}
     for id, t in W.Known("trainers") do
-        if W.Usable(t, "trainers", id) and (Teaches(t.sub, profession) or (t.skill and t.skill:lower() == profession:lower())) then
-            cands[#cands + 1] = { id = id, sub = t.sub or t.skill, uiMap = t.uiMap, x = t.x, y = t.y, name = t.npc, area = t.zone }
-            have[id] = true
-        end
-    end
-    if db then
-        for sub, ids in pairs(indexes.sub.map) do
-            if Teaches(sub, profession) then
-                for _, id in ipairs(ids) do
-                    if not have[id] and Friendly(db, id) then
-                        for _, spot in ipairs(Spawns(db, zoneDB, id)) do
-                            spot.id, spot.sub = id, sub
-                            cands[#cands + 1] = spot
-                        end
-                    end
-                end
-            end
+        local shipped = FP.NpcData.trainers[id]
+        local known = t.line or shipped and shipped.line
+        if W.Usable(t, "trainers", id) and (known == line or not known and Teaches(t.sub, line)) then
+            cands[#cands + 1] = { id = id, sub = t.sub or profession, uiMap = t.uiMap, x = t.x, y = t.y, name = t.npc, area = t.zone }
         end
     end
     return cands
 end
 
--- Waypoint to the nearest trainer of the profession for the rank worth a visit now, or, with `cap`, for the rank
--- with that cap (the leveling route's rank steps: 150 for Journeyman), whatever the character's rank is.
-function W:NearestTrainer(profession, cap)
+-- Waypoint to the nearest trainer of the profession (its skill line) for the rank worth a visit now, or, with `cap`,
+-- for the rank with that cap (the leveling route's rank steps: 150 for Journeyman), whatever the character's rank is.
+function W:NearestTrainer(line, cap)
     if not self:CheckNav() then return end
+    local profession = C_TradeSkillUI.GetTradeSkillDisplayName(line)
     for _, p in ipairs(FP:GetProfessions()) do
-        if p.name == profession then
+        if p.skillLine == line then
             local book = W.SkillBook(p.skillLine, p.rank, p.maxRank)
             if cap then book = cap == EXPERT_CAP and EXPERT_BOOKS[p.skillLine] or nil end
             if book then return GoToSkillBook(book, profession) end
@@ -198,25 +209,24 @@ function W:NearestTrainer(profession, cap)
             if quest then return GoToArtisan(p.skillLine, profession) end
         end
     end
-    local db, zoneDB = Questie()
-    W.Search("sub", db, function()
-        local cands = TrainerCandidates(db, zoneDB, profession)
-        -- Trainers known to teach the rank you need; failing that, the ones nothing is known about.
-        local wanted, skill = cap or WantedCap(profession), SkillIn(profession)
-        cands = Filter(cands, function(c) return W.TrainsAt(c.id, skill) end)
-        local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == true end)
-        if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == nil end) end
+    local cands = TrainerCandidates(line, profession)
+    -- Trainers known to teach the rank you need; failing that, the ones nothing is known about.
+    -- A rank asked for by its cap may be one you train later (the route's Train Artisan at 150 skill): its trainers
+    -- are the ones that train you once you have the skill it asks, not only those that do now.
+    local wanted, skill = cap or WantedCap(line), SkillIn(line)
+    if cap then skill = math.max(skill, RANK_SKILL[cap]) end
+    cands = Filter(cands, function(c) return W.TrainsAt(c.id, skill) end)
+    local pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == true end)
+    if #pool == 0 then pool = Filter(cands, function(c) return W.TeachesRank(c.id, wanted, c.sub) == nil end) end
 
-        if #pool == 0 then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
-        -- A trainer inside a dungeon (Annora in Uldaman) only when no other teaches the rank.
-        local outside = Filter(pool, function(c) return not InDungeon(c.id) end)
-        if #outside > 0 then pool = outside end
-        -- Nearest first; asked again while the waypoint stands, the next one.
-        local label = ("%s (%s)"):format(profession, _G[RANK_GLOBALS[wanted / RANK_STEP]])
-        W.PlaceNext("trainer:" .. profession .. ":" .. wanted, W.SortNearest(pool),
-            function(where, pick) return ("%s (%s)"):format(where, pick.sub) end, label,
-            function(pick) return db and db.QueryNPCSingle(pick.id, "name") end)
-    end)
+    if #pool == 0 then return FP:Print(L["No known %s trainer location. Visit one and it will be remembered."]:format(profession)) end
+    -- A trainer inside a dungeon (Annora in Uldaman) only when no other teaches the rank.
+    local outside = Filter(pool, function(c) return not InDungeon(c.id) end)
+    if #outside > 0 then pool = outside end
+    -- Nearest first; asked again while the waypoint stands, the next one.
+    local label = ("%s (%s)"):format(profession, _G[RANK_GLOBALS[wanted / RANK_STEP]])
+    W.PlaceNext("trainer:" .. line .. ":" .. wanted, W.SortNearest(pool),
+        function(where, pick) return ("%s (%s)"):format(where, pick.sub) end, label)
 end
 
 ---------------------------------------------------------------------------
@@ -280,7 +290,7 @@ function W:TrainersFor(recipeID)
     AddUsable(all, seen, FP.NpcData.trainerRecipes[recipeID], skip)
     local idOf = {}
     for id, t in pairs(seen) do idOf[t] = id end
-    local skill, out, inside, later = SkillIn(nil, RecipeLine(recipeID)), {}, {}, {}
+    local skill, out, inside, later = SkillIn(RecipeLine(recipeID)), {}, {}, {}
     for _, t in ipairs(W.SortNearest(all)) do
         local list = not W.TrainsAt(idOf[t], skill) and later or InDungeon(idOf[t]) and inside or out
         list[#list + 1] = t
@@ -355,6 +365,14 @@ function W:MoveOldRecordings()
     for _, vendor in pairs(db.vendors) do vendor.recipes = nil end
 end
 
+-- Versions up to 0.11.2 kept a trainer's profession by its name in the client's language (`skill`). On login it
+-- moves to the skill line (`line`), which reads the same on every client. Runs after W:MoveOldRecordings.
+function W:MoveSkillNames()
+    for _, entry in pairs(FP.db.trainers) do
+        if entry.skill then entry.line, entry.skill = entry.line or LineNamed(entry.skill), nil end
+    end
+end
+
 local function UnitSubtitle()
     local data = C_TooltipInfo.GetUnit("npc")
     local line = data and data.lines and data.lines[2]
@@ -367,9 +385,6 @@ end
 function W:DropRankLists()
     for _, entry in pairs(FP.db.trainers) do entry.ranks, entry.noRanks = nil, nil end
 end
-
--- The skill a rank's service asks for, and the cap that rank gives. Keep in step with RANK_CAPS in tools/gen_npcs.py.
-local RANK_BY_SKILL = { [0] = 75, [50] = 150, [125] = 225, [200] = 300 }
 
 -- A trainer's window shows one rank in a box of its own, the highest it teaches that you can learn or already know,
 -- and its other ranks as rows at the top of the list, before the recipes. The skill a rank's service asks for tells
@@ -385,7 +400,7 @@ local function RecordRanks(entry, step, rows, whole)
     if step then
         top = RANK_BY_SKILL[select(2, GetTrainerServiceSkillReq(step))]
         if not top then return end
-        entry.skill = entry.skill or GetTrainerServiceSkillLine(step)
+        entry.line = entry.line or LineNamed(GetTrainerServiceSkillLine(step))
     end
     for _, cap in ipairs(rows) do top = math.max(top or 0, cap) end
     if whole then
@@ -454,19 +469,10 @@ local function BasePrice(cost)
     return fits or cost
 end
 
--- The skill line of the profession a trainer names (GetTrainerServiceSkillLine and GetTrainerServiceSkillReq give
--- its name in the client's language), among the professions with recipes; nil for any other.
-local function LineNamed(name)
-    for line in pairs(FP.RecipeLines) do
-        if C_TradeSkillUI.GetTradeSkillDisplayName(line) == name then return line end
-    end
-end
-
 -- Notes what the trainer asks for its ranks, `prices` = [cap] = cost in copper, for the leveling route's totals:
 -- the trainer's own price, a reputation discount taken back out as for recipes. A price of nothing isn't kept, as it
 -- isn't known whether a rank you already have shows its price.
-local function RecordRankPrices(skillName, prices, reaction)
-    local line = skillName and LineNamed(skillName)
+local function RecordRankPrices(line, prices, reaction)
     if not line then return end
     for cap, cost in pairs(prices) do
         if cost > 0 then
@@ -530,14 +536,15 @@ local function ScanTrainer()
     if complete then entry.full = true end -- its whole list has been seen: tools/coverage_report.lua counts on it
     local top, topN = nil, 0
     for skill, n in pairs(skills) do if n > topN then top, topN = skill, n end end
-    entry.skill = top or entry.skill -- a list with every recipe learned and hidden names no skill
+    entry.line = top and LineNamed(top) or entry.line -- a list with every recipe learned and hidden names no skill
+    local lineName = entry.line and C_TradeSkillUI.GetTradeSkillDisplayName(entry.line)
     -- The rank rows: at the top of the list, before the first recipe, each making no item, of the trainer's
     -- profession, and asking the skill a rank asks.
     local isRecipe, rows, prices = {}, {}, {}
     for _, service in pairs(from) do isRecipe[service] = true end
     for _, service in ipairs(services) do
         if isRecipe[service] then break end
-        local cap = service.line and service.line == entry.skill and RANK_BY_SKILL[service.rank]
+        local cap = service.line and service.line == lineName and RANK_BY_SKILL[service.rank]
         if cap then
             rows[#rows + 1] = cap
             prices[cap] = service.cost
@@ -549,7 +556,7 @@ local function ScanTrainer()
     RecordRanks(entry, not boxHidden and step or nil, rows, complete and not boxHidden)
     local boxCap = step and not boxHidden and RANK_BY_SKILL[select(2, GetTrainerServiceSkillReq(step))]
     if boxCap then prices[boxCap] = (GetTrainerServiceCost(step)) end
-    RecordRankPrices(entry.skill, prices, reaction)
+    RecordRankPrices(entry.line, prices, reaction)
     FP.GuidePanel:Invalidate() -- the leveling route goes by the skill a trainer asks
     if learned > 0 then FP:Print(L["Learned %d recipes from %s."]:format(learned, npc)) end
     if noted > 0 then FP:Print(L["Noted %d recipes that %s does not teach."]:format(noted, npc)) end
