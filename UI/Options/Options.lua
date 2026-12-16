@@ -130,6 +130,22 @@ local function ResetShopping()
     FP:Changed("shop")
 end
 
+-- Crafting Queue: what it adds on its own.
+local function BuildQueue(page)
+    local db = FP.db
+    O.Section(page, L["Crafting Queue"])
+    local depth = O.Slider(page, L["Leather Conversion Depth"], 0, 5, 1, function() return db.leatherChainDepth end, function(v)
+        db.leatherChainDepth = v
+        UI:UpdateDetail()
+    end, "%d")
+    UI:Tooltip(depth, L["How many leather conversions in a row the Crafting Queue adds when a recipe is short of leather you know how to make. At 1, the leather you are short of is made from the leather below it; at 2, that leather is made from the one below it too. Each conversion takes 3 to 6 of the leather below it, so every step multiplies the crafts and the leather to buy: being 90 leather short can queue over 3,000 crafts at 3. 0 never adds them."])
+end
+
+local function ResetQueue()
+    O.ResetKeys("leatherChainDepth")
+    UI:UpdateDetail()
+end
+
 -- Costs: what every cost in the addon counts.
 local function CostsChanged()
     FP.Recipes:ResetEvalCache()
@@ -383,6 +399,8 @@ Page({ key = "main", parent = "general", label = "Main Window", build = BuildMai
     desc = "Replace Blizzard's professions window, the skill up chance in the recipe list and the minimap button." })
 Page({ key = "shopping", parent = "general", label = "Shopping List", build = BuildShopping, reset = ResetShopping,
     desc = "One shopping list for all your characters of a faction, or one each, and whether Buy List asks first." })
+Page({ key = "queue", parent = "general", label = "Crafting Queue", build = BuildQueue, reset = ResetQueue,
+    desc = "How many leather conversions the queue adds on its own when a recipe is short of leather." })
 Page({ key = "costs", parent = "general", label = "Costs", build = BuildCosts, reset = ResetCosts,
     desc = "Whether the materials you already hold count toward what a craft costs." })
 Page({ key = "alts", parent = "general", label = "Alt Inventory", build = BuildAlts, reset = ResetAlts,

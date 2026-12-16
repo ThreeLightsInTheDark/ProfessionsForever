@@ -238,11 +238,22 @@ local function SettleAllTyped()
     for _, row in ipairs(Queue.frame.rows) do SettleTyped(row) end
 end
 
--- A click on a row opens its recipe; a chat-link click links it.
-local function RowClick(row)
+-- Whether a right-click on a row sets a waypoint: to where a recipe not learned yet is learned, as in the recipe list.
+-- Not in another character's queue: the way there would be the wrong character's.
+local function CanWaypoint(row, q, view)
+    return row.unlearned and not view and FP.Waypoint:Available(q.id)
+end
+
+-- A click on a row opens its recipe; a chat-link click links it. A right-click sets the waypoint, and nothing else.
+local function RowClick(row, button)
     local view = Queue:ViewKey()
     local q = row.index and Queue:Data(view)[row.index]
-    if not q or UI.LinkToChat(C_TradeSkillUI.GetRecipeLink(q.id)) then return end
+    if not q then return end
+    if button == "RightButton" then
+        if CanWaypoint(row, q, view) then FP.Waypoint:ForRecipe(q.id) end
+        return
+    end
+    if UI.LinkToChat(C_TradeSkillUI.GetRecipeLink(q.id)) then return end
     -- Another character's recipe can't be opened here.
     if view or not q.skillLine then return end
     -- Switching profession would break a running queue; a recipe of the open one only changes what is shown.
@@ -268,6 +279,10 @@ local function RowTooltip(row)
     UI:ShowTooltipIcon(q.icon)
     RowDetail(row)
     if not view and q.skillLine then UI.AddHint(GameTooltip, L["Click: open this recipe"]) end
+    -- Only with somewhere known to go: with Questie, a waypoint can be asked for any recipe.
+    if CanWaypoint(row, q, view) and select(2, UI.SourceSummary(q.id)) then
+        UI.AddHint(GameTooltip, L["Right-click: set a waypoint"])
+    end
 end
 
 -- Its skill up plan, why it is marked, and what it still lacks from where.
@@ -490,7 +505,7 @@ function Queue:Create()
     self:AddViewPicker(f)
 
     UI:AddPanelList(f, { name = "ProfessionsForeverQueueScroll", top = 40, bottom = 100, rows = ROWS, rowH = ROW_H,
-        update = function() Queue:Update() end, onClick = RowClick, tooltip = RowTooltip, build = BuildRow })
+        update = function() Queue:Update() end, onClick = RowClick, rightClick = true, tooltip = RowTooltip, build = BuildRow })
 
     f.empty = UI:Text(f, 0, "CENTER")
     f.empty:SetPoint("CENTER", 0, 20)

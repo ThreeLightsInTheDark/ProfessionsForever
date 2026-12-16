@@ -469,7 +469,8 @@ local function ResetSize()
 end
 
 -- theme: the addon's own options under the library's on the Theme page: { build = function(page), reset = function(),
--- desc = the page's line on the Appearance page, replacing the library's }.
+-- desc = the page's line on the Appearance page, replacing the library's, size = false to leave out the Size and
+-- Window page, for an addon with no window of its own to scale, lock or reset }.
 function O:AddAppearancePages(theme)
     theme = theme or {}
     O:AddPage({ key = "appearance", label = L["Appearance"], cat = true })
@@ -483,6 +484,7 @@ function O:AddAppearancePages(theme)
             ResetTheme()
             if theme.reset then theme.reset() end
         end })
+    if theme.size == false then return end
     O:AddPage({ key = "size", parent = "appearance", label = L["Size and Window"], build = BuildSize,
         reset = ResetSize, mine = true,
         desc = L["Scale, font size, background opacity, and locking or resetting the window."] })

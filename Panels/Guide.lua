@@ -13,7 +13,7 @@ local GOALS = { { "cheapest", "Cheapest" }, { "profit", "Most Profit" }, { "craf
 local GRAY, GOLD = { 0.6, 0.6, 0.6 }, { 1, 0.82, 0 }
 local SIDE_W, COST_W = 84, 96 -- a row's two columns at the right: its skills or counts, and before it its cost
 -- The totals under the list: two rows of two columns, each a label ("To 150:") and its amount, right-aligned.
-local TOTAL_LABEL_W, TOTAL_AMOUNT_W, TOTAL_GAP, TOTAL_ROW_H = 50, 92, 24, 18
+local TOTAL_LABEL_W, TOTAL_AMOUNT_W, TOTAL_GAP, TOTAL_ROW_H = 50, 106, 16, 18
 
 local subjects -- Guide:Subjects(), until something about the professions changes
 local routes = {} -- [subject id] = its route, from Guide:For on first use and dropped by Panel:Invalidate
@@ -448,7 +448,7 @@ local function RowClick(row, button)
     local s = e.s
     if s.recipeID and button ~= "RightButton" and IsAltKeyDown() then return SetSkipped(who, s.recipeID, true) end
     if s.kind == "rank" then
-        if not who.key then FP.Waypoint:NearestTrainer(who.name, s.cap) end
+        if not who.key then FP.Waypoint:NearestTrainer(who.skillLine, s.cap) end
     elseif s.kind == "buy" then
         local W = FP.Waypoint
         if button ~= "RightButton" or who.key then return end
@@ -785,6 +785,31 @@ function Panel:Create()
 end
 
 FP:RegisterEvent("SKILL_LINES_CHANGED", SkillChanged)
+
+-- The window follows the profession you open: opening one of this character's own that has a route picks it here,
+-- once per opening, so a pick made in the window afterwards stays. Another character's or player's doesn't.
+local followed -- the skill line last followed; nil while no profession is open
+local function Follow()
+    local base = C_TradeSkillUI.GetBaseProfessionInfo()
+    local line = base and base.professionID
+    if not line or line == followed or not FP:ProfessionOpen(line) then return end
+    followed = line
+    for _, who in ipairs(Subjects()) do
+        if IsOwn(who) and who.skillLine == line then
+            if FP.chardb.guideSelected == Id(who) then return end
+            FP.chardb.guideSelected = Id(who)
+            if Panel.frame then Panel.frame.scroll.barScrollTo(0) end
+            Panel:Update()
+            if UI.frame and UI.frame:IsShown() then UI:RefreshFooter() end
+            return
+        end
+    end
+end
+-- TRADE_SKILL_LIST_UPDATE catches the profession becoming ready, which TRADE_SKILL_SHOW can come before.
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED" }) do
+    FP:RegisterEvent(e, Follow)
+end
+FP:RegisterEvent("TRADE_SKILL_CLOSE", function() followed = nil end)
 local function Changed() Panel:Invalidate() end
 FP:RegisterEvent("NEW_RECIPE_LEARNED", Changed)
 FP:RegisterEvent("TRAIT_CONFIG_UPDATED", Changed)

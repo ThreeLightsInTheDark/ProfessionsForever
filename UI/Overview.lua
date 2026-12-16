@@ -201,7 +201,7 @@ local function MakeEmptySlot(o)
     slot.find = UI:Dropdown(slot, 100, 24, function() return L["Find a Trainer..."] end, function()
         local items = {}
         for _, p in ipairs(o.trainerChoices) do
-            items[#items + 1] = { text = p.name, icon = p.icon, onSelect = function() FP.Waypoint:NearestTrainer(p.name) end }
+            items[#items + 1] = { text = p.name, icon = p.icon, onSelect = function() FP.Waypoint:NearestTrainer(p.skillLine) end }
         end
         return items
     end)

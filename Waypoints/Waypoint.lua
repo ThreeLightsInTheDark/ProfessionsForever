@@ -454,11 +454,11 @@ end
 -- `title(where)` is the waypoint's title, `what` an optional lead for the chat line ("Coal: Name in Zone"), and
 -- `nameOf(pick)` the name of a candidate that carries none. With `stay`, asking again keeps the one it is on.
 -- Returns the candidate.
-function W.PlaceNext(key, cands, title, what, nameOf, stay)
+function W.PlaceNext(key, cands, title, what, stay)
     local n = #cands
     local at = active and active.cycle == key and (stay and math.min(active.at, n) or active.at % n + 1) or 1
     local pick = cands[at]
-    local where = W.Where(pick.name or pick.npc or (nameOf and nameOf(pick)) or "?", pick.area or pick.zone)
+    local where = W.Where(pick.name or pick.npc or "?", pick.area or pick.zone)
     Place(pick.uiMap, pick.x, pick.y, title(where, pick))
     if active then active.cycle, active.at = key, at end
     local dist = W.DistanceTo(pick)
@@ -476,7 +476,7 @@ end
 function W.Nearest(cands) return W.SortNearest({ unpack(cands) }) end
 
 ---------------------------------------------------------------------------
--- Questie helpers shared by the vendor, trainer and banker files
+-- Helpers shared by the vendor, trainer and banker files, most of them for Questie
 ---------------------------------------------------------------------------
 function W.HasWord(text, word)
     return text:find("%f[%a]" .. word:gsub("%p", "%%%0") .. "%f[%A]") ~= nil
@@ -536,18 +536,9 @@ W.RECIPE_PREFIXES = { "Recipe", "Plans", "Pattern", "Schematic", "Formula", "Man
 local recipePrefix = {}
 for _, p in ipairs(W.RECIPE_PREFIXES) do recipePrefix[p] = true end
 
-local SUB_WORDS = { "trainer", "banker", "apprentice", "junior", "journeyman", "expert", "artisan" }
-
 local INDEX_SOURCES = { -- kind = { Questie pointer table, query function, field indexed, name filter }
     item = { "ItemPointers", "QueryItemSingle", "name", function(name)
         return recipePrefix[name:match("^(%a+): ")] == true
-    end },
-    sub = { "NPCPointers", "QueryNPCSingle", "subName", function(name)
-        local low = name:lower()
-        for _, word in ipairs(SUB_WORDS) do
-            if low:find(word, 1, true) then return true end
-        end
-        return false
     end },
 }
 

@@ -110,7 +110,7 @@ end
 function UI:SetScale(scale)
     UI.SetOpt("scale", math.max(UI.SCALE_MIN, math.min(UI.SCALE_MAX, math.floor(scale * 20 + 0.5) / 20)))
     if self.frame then self.frame:SetScale(UI.Opt("scale")) end
-    self:ReflowSidePanels() -- its top moved on the screen: docked panels may need other heights or places
+    self:ScaleSidePanels() -- they take the same scale, and the docked ones may need other heights or places
     FP.Options:Refresh()
 end
 

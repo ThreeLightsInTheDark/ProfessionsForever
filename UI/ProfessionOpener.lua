@@ -137,7 +137,7 @@ function UI.OnProfessionOpenerClick(button, btn)
         return
     end
     if btn == "RightButton" or button.learnable then
-        if FP.Waypoint:NavAvailable() then FP.Waypoint:NearestTrainer(button.profName) end
+        if FP.Waypoint:NavAvailable() then FP.Waypoint:NearestTrainer(button.skillLine) end
         return
     end
     UI.TabSound()

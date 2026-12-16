@@ -251,7 +251,7 @@ function O.BuildTipHints(page)
     Drop(page, L["Auction Price"], "tipAuctionPrice", PRICE, PRICE_LABELS,
         L["\"Auction Price\" with the price of one, under the item. Auctionator adds its own Auction line when its auction price tooltip setting is on, so by default this one is left off then."])
     Drop(page, L["Click Hints"], "tipHints", HINTS, HINTS_LABELS,
-        L["What a click does: \"Click: Quantity, Ctrl: Auction House, Alt: Recipes\" on one line, each action on its own line, or none."])
+        L["What a click does: \"Click: Auction House, Right: Menu\" on one line, each action on its own line, or none."])
     Check(page, L["Show Where a Vendor Sells It"], "tipVendor",
         L["\"Sold by\" with the vendor, and Right-click for a waypoint to the nearest one."])
     Check(page, L["Show Neutral Auction Price"], "tipNeutralPrice",

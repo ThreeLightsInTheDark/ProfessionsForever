@@ -28,6 +28,34 @@ end
 
 local TOP_RANKS = { [0] = true, [75] = true, [150] = true, [225] = true, [300] = true }
 
+-- A trainer's profession is kept as its skill line (`line`). Files saved by versions up to 0.11.2 have its name
+-- instead (`skill`, in the recording client's language; only the English names are read here), and a trainer whose
+-- window named no profession has neither: its English title then says (keep in step with TITLE_WORDS in
+-- Waypoints/WaypointTrainers.lua).
+local LINES = { Alchemy = 171, Blacksmithing = 164, Enchanting = 333, Engineering = 202, Herbalism = 182,
+    Inscription = 773, Jewelcrafting = 755, Leatherworking = 165, Mining = 186, Skinning = 393, Tailoring = 197,
+    Cooking = 185, Fishing = 356, ["First Aid"] = 129 }
+local TITLES = { Engineer = 202, Alchemist = 171, Blacksmith = 164, Miner = 186, Herbalist = 182, Skinner = 393,
+    Leatherworker = 165, Tailor = 197, Enchanter = 333, Jewelcrafter = 755, Scribe = 773 }
+local isLine = {}
+for _, line in pairs(LINES) do isLine[line] = true end
+
+local function hasWord(text, word)
+    return text:find("%f[%a]" .. word .. "%f[%A]") ~= nil
+end
+
+local function lineOf(e)
+    if isLine[e.line] then return e.line end
+    if LINES[e.skill] then return LINES[e.skill] end
+    if type(e.sub) ~= "string" then return end
+    for name, line in pairs(LINES) do
+        if hasWord(e.sub, name) and hasWord(e.sub, "Trainer") then return line end
+    end
+    for title, line in pairs(TITLES) do
+        if hasWord(e.sub, title) then return line end
+    end
+end
+
 local function number(v, lo, hi)
     if type(v) == "number" and v >= lo and v <= hi then return v end
 end
@@ -43,7 +71,7 @@ local function clean(e)
     if type(e) ~= "table" then return end
     local uiMap, x, y = number(e.uiMap, 1, 1e6), number(e.x, 0, 1), number(e.y, 0, 1)
     if not (uiMap and x and y) then return end
-    local c = { uiMap = math.floor(uiMap), x = x, y = y, npc = text(e.npc), sub = text(e.sub), skill = text(e.skill),
+    local c = { uiMap = math.floor(uiMap), x = x, y = y, npc = text(e.npc), sub = text(e.sub), line = lineOf(e),
         zone = text(e.zone), alliance = e.alliance == true or nil, horde = e.horde == true or nil,
         full = e.full == true or nil, partial = e.partial == true and e.full ~= true or nil }
     -- ",item:day:day,": the days a vendor's whole stock was seen without a recipe item (Waypoints/WaypointVendors.lua).
@@ -137,7 +165,7 @@ local function mergeEntry(dst, src)
     mergeAbsent(dst, src)
     mergeOpposites(dst, src, "limited", "noLimit")
     mergeTop(dst, src)
-    for _, k in ipairs({ "npc", "sub", "skill", "zone" }) do dst[k] = dst[k] or src[k] end
+    for _, k in ipairs({ "npc", "sub", "line", "zone" }) do dst[k] = dst[k] or src[k] end
     dst.alliance, dst.horde, dst.full = dst.alliance or src.alliance, dst.horde or src.horde, dst.full or src.full
     dst.partial = not dst.full and (dst.partial or src.partial) or nil
     if dst.items or src.items then dst.items = joinIds(union(ids(dst.items), ids(src.items))) end
@@ -160,7 +188,7 @@ local function add(set, source)
     for _, kind in ipairs(KINDS) do
         for id, e in pairs(type(source[kind]) == "table" and source[kind] or {}) do
             local c = type(id) == "number" and clean(e)
-            if c and kind == "trainers" and id < CLASSIC_IDS and not c.skill and not professionTrainers[id] then c = nil end
+            if c and kind == "trainers" and id < CLASSIC_IDS and not c.line and not professionTrainers[id] then c = nil end
             if c then
                 local old = set[kind][id]
                 if old then mergeEntry(old, c) else set[kind][id] = c end
@@ -342,7 +370,7 @@ local function field(k, v)
     return ("%s = %d"):format(k, v)
 end
 
-local ORDER = { "npc", "sub", "skill", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "topRank", "topKnown", "items", "limited", "noLimit", "absent" }
+local ORDER = { "npc", "sub", "line", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "topRank", "topKnown", "items", "limited", "noLimit", "absent" }
 
 local function entryText(e)
     local parts = {}

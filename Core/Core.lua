@@ -208,9 +208,10 @@ local defaults = {
     syncAuctionator = true, -- keep Auctionator's "ProfessionsForever" shopping list the same as what is still to buy
     priceAge = true, -- how old Auctionator's prices are: the last full scan's age, and a note on a price a day or more old
     priceStaleHours = 24, -- hours after which a scan or a price counts as old
+    leatherChainDepth = 1, -- leather conversions in a row the queue adds for a recipe short of leather (Core/Chain.lua)
     priceCrafted = true, -- a reagent you can craft is priced at its crafting cost when that is cheapest (Core/Prices.lua)
     priceCraftedAlts = false, -- ... counting recipes your other characters know too
-    useQuestie = true, -- Questie's NPC database for vendor, trainer and banker waypoints
+    useQuestie = true, -- Questie's NPC database for vendor waypoints
     useSyndicator = true, -- Syndicator's bank and other characters' inventory (read at login)
     -- New names in 0.11.0: until then these two switches were for SkillUp Forever's route (footerSkillUp,
     -- quickSkillUp), which many had turned off; the addon's own route starts shown for everyone.
@@ -375,6 +376,7 @@ end)
 FP:RegisterEvent("PLAYER_LOGIN", function(self)
     self.Outgoing:MoveOldTransfers()
     self.Waypoint:MoveOldRecordings()
+    self.Waypoint:MoveSkillNames()
     self.Waypoint:DropRankLists()
     self.Shop:MoveOldQueueShare()
     self.Shop:MoveToAccountList() -- after it: that one works on the list as it was

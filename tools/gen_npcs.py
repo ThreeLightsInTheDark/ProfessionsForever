@@ -73,6 +73,11 @@ SKILL_STEP = 118
 DUNGEON_EXITS = {70: (288, 1418), 129: (444, 1413)}
 # Mobs classic-db flags as trainers that teach nothing (Hillsbrad Tailor, Pyrewood Tailor).
 NOT_TRAINERS = {2264, 3530}
+# A primary profession's trainers are titled by its craft ("Expert Engineer", "Blacksmith"); the others, and the
+# starter trainers, "<Profession> Trainer". Read for QuestieDB's NPCs, which have a title and no list of what they
+# teach. Keep in step with TITLE_WORDS in Waypoints/WaypointTrainers.lua.
+CRAFT_TITLES = {202: "engineer", 171: "alchemist", 164: "blacksmith", 186: "miner", 182: "herbalist", 393: "skinner",
+                165: "leatherworker", 197: "tailor", 333: "enchanter"}
 ZONE_MAP = "3"     # UiMap.Type of a zone or a city
 WORLD_MAP = "0"    # UiMap.System of the maps a player opens (1 is the flight map's copy)
 CAPITAL_FLAG = 0x8  # AreaTable.Flags_0 of a capital city
@@ -211,6 +216,39 @@ class Maps:
                 held.append((min(mx, 1 - mx, my, 1 - my), capital, box_ui, name, mx, my))
         pool = [h for h in held if h[2] == ui] or [h for h in held if h[1] and h[0] >= CITY_MARGIN] or held
         return max(pool)[2:] if pool else None
+
+
+def has_word(text, word):
+    return re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", text) is not None
+
+
+def add_questie(out, maps, area_ui, skill_names, skip):
+    """Adds QuestieDB's profession trainers and bankers that no other source has, the lowest in rank: what a player
+    records of one replaces it (Data/Npcs.lua). QuestieDB tells a trainer by its title alone, so it comes with its
+    profession and no recipes. Only one its flags mark as a trainer or a banker is taken: a vendor can be titled
+    "Alchemist" and a mob "Shadowforge Blacksmith". One with no spot on a zone map or no side it is friendly to is
+    left out too. `skip`: NPC ids to leave out. Returns the lines
+    to report."""
+    report = []
+    for npc_id, npc in sorted(recipe_sources.questie_npcs().items()):
+        title, flags = npc["subName"].lower(), npc["npcFlags"]
+        line = next((line for line, name in sorted(skill_names.items())
+                     if has_word(title, name.lower()) and has_word(title, "trainer")
+                     or line in CRAFT_TITLES and has_word(title, CRAFT_TITLES[line])), None)
+        kinds = [kind for kind, wanted, flag in (("trainers", line is not None, FLAG_TRAINER), ("bankers", has_word(title, "banker"), FLAG_BANKER))
+                 if wanted and npc_id not in out[kind] and npc_id not in skip and flags is not None and flags & flag]
+        area = next((a for a in sorted(npc["spawns"]) if a in area_ui), None)
+        side = npc["friendlyToFaction"]
+        if not kinds or area is None or not side:
+            continue
+        x, y = npc["spawns"][area][0]
+        ui = area_ui[area]
+        for kind in kinds:
+            out[kind][npc_id] = {"npc": npc["name"], "sub": npc["subName"], "line": line if kind == "trainers" else None,
+                                 "zone": maps.zones[ui], "uiMap": ui, "x": x / 100, "y": y / 100, "alliance": "A" in side, "horde": "H" in side}
+            report.append(f"{kind[:-1]} {npc_id} {npc['name']} <{npc['subName']}>, {maps.zones[ui]}, {side}"
+                          + f", flags {flags}")
+    return report
 
 
 def hostile_to(player, npc):
@@ -454,6 +492,7 @@ def generate(tables, sql, tdb):
             skills = skills or [skill_names[recipe_skill[s]] for s in taught if s in recipe_skill]
             if skills:
                 entry["skill"] = max(set(skills), key=skills.count)
+                entry["line"] = next(line for line, name in skill_names.items() if name == entry["skill"])
                 # The spells named like the profession are its ranks; the skill each needs says which rank.
                 reqs = trainer_reqs.get((False, t["Entry"]), set()) | trainer_reqs.get((True, t["TrainerTemplateId"]), set())
                 entry["ranks"] = sorted({RANK_CAPS[need] for s, need in reqs
@@ -535,7 +574,7 @@ def generate(tables, sql, tdb):
             if not spot or not (sides["alliance"] or sides["horde"]):
                 continue
             lines = [recipes[s] for s in taught]
-            out["trainers"][npc_id] = {"npc": t["name"], "sub": t["subname"], "skill": skill_names[max(set(lines), key=lines.count)],
+            out["trainers"][npc_id] = {"npc": t["name"], "sub": t["subname"], "line": max(set(lines), key=lines.count),
                                        "zone": spot[1], "uiMap": spot[0], "x": spot[2], "y": spot[3],
                                        "alliance": sides["alliance"], "horde": sides["horde"]}
         for s in taught:
@@ -570,6 +609,12 @@ def generate(tables, sql, tdb):
     net = recipe_sources.ForeverDBNet()
     stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
     stats["ptr"] = sorted(f"{npc} {text}" for npc, text in forever_db.ptr().items())
+    # An area's zone map, as the client assigns it: QuestieDB places things by area.
+    area_ui = {}
+    for r in rows(tables["UiMapAssignment"]):
+        if int(r["UiMapID"]) in maps.zones and r["AreaID"] != "0":
+            area_ui.setdefault(int(r["AreaID"]), int(r["UiMapID"]))
+    stats["questie npcs"] = add_questie(out, maps, area_ui, skill_names, NOT_TRAINERS | forever_db.ptr().keys())
     stats["ForeverDB.net sources"] = net.count
     # A vendor classic-db doesn't have selling a recipe or a reagent is placed from forever-db, else where
     # ForeverDB.net's players saw it.
@@ -586,6 +631,19 @@ def generate(tables, sql, tdb):
             if entry:
                 quests[quest_id] = entry
     stats["recipe quests placed"] = len(quests)
+    # A creature or object another source names as dropping a recipe before forever-db has its name (QuestieDB's
+    # traces do, of Forever's new creatures): there is nobody to show yet. It comes in with the run after its name does.
+    nameless = set()
+    for by_kind in sources.by_spell.values():
+        for kind in "DO":
+            for source_id in [i for i in by_kind.get(kind, {}) if not forever_db.get("obj" if kind == "O" else "npc", i)]:
+                del by_kind[kind][source_id]
+                nameless.add(source_id)
+            if kind in by_kind and not by_kind[kind]:
+                del by_kind[kind]
+    for spell in [spell for spell, by_kind in sources.by_spell.items() if not by_kind]:
+        del sources.by_spell[spell]
+    stats["droppers without a name left out"] = len(nameless)
     # Who drops or holds each recipe, for the sources the file lists, from forever-db.
     # The dungeons, raids and battlegrounds each of them stands in, from the spawns of classic-db and ForeverTDB.
     instances = {int(r["ID"]): r["MapName_lang"] for r in rows(tables["Map"]) if r["InstanceType"] != "0"}
@@ -611,10 +669,6 @@ def generate(tables, sql, tdb):
     areas_on = {}
     for r in rows(tables["AreaTable"]):
         areas_on.setdefault(int(r["ContinentID"]), set()).add(int(r["ID"]))
-    area_ui = {}
-    for r in rows(tables["UiMapAssignment"]):
-        if int(r["UiMapID"]) in maps.zones and r["AreaID"] != "0":
-            area_ui.setdefault(int(r["AreaID"]), int(r["UiMapID"]))
     doors = [d for d in recipe_sources.dungeon_doors() if d[3] in area_ui]
     dungeons = {}
     for m in sorted({m for d in droppers.values() for e in d.values() for m in e[3]}):
@@ -656,9 +710,10 @@ def lua_string(text):
 
 def entry_text(e):
     parts = []
-    for k in ("npc", "sub", "skill", "zone"):
+    # A trainer's profession is written as its skill line (`line`), which reads the same on every client.
+    for k in ("npc", "sub", "line", "zone"):
         if e.get(k):
-            parts.append(f"{k} = {lua_string(e[k])}")
+            parts.append(f"{k} = {e[k]}" if k == "line" else f"{k} = {lua_string(e[k])}")
     parts += [f"uiMap = {e['uiMap']}", f"x = {e['x']:.4f}", f"y = {e['y']:.4f}"]
     for side in ("alliance", "horde"):
         if e[side]:
@@ -795,6 +850,8 @@ def render(out, build):
         f"-- Spawns, trainer spell lists and vendor stock: {CLASSIC_DB} (GPL-3.0), commit {classic_commit()}.",
         f"-- Forever's own trainers and the skill a trainer asks for before it trains you: {TDB} ForeverTDB (GPL-2.0 or later), release {tdb_release()[0]}.",
         f"-- Forever's own recipe vendors: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.newest_commit(recipe_sources.FOREVER_DB)}.",
+        f"-- The trainers and bankers none of those has, told by their titles: QuestieDB ({recipe_sources.QUESTIE}, commit {recipe_sources.newest_commit(recipe_sources.QUESTIE)}),",
+        "-- whose team allows copying under the GPLv3 terms. QuestieDB's data will be removed from this file on request.",
         f"-- Spells, skills, factions and maps: wago.tools DB2 tables (product wowf, build {build}).",
         "local _, FP = ...",
         "",
@@ -827,6 +884,7 @@ def main():
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
     ptr = stats.pop("ptr")
+    questie_npcs = stats.pop("questie npcs")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
     print(f"{len(corrections)} corrections from players' recordings ({RECORDED.name}):")
     for line in corrections:
@@ -838,6 +896,7 @@ def main():
     for line in supply:
         print("  " + line)
     print(f"ForeverDB.net {net_version}: {net_unlimited} vendor supplies 1.12 has as limited are not limited in Forever")
+    print(f"{len(questie_npcs)} trainers and bankers only QuestieDB has, told by their titles:" + "".join(f"\n  {line}" for line in questie_npcs))
     print(f"{len(ptr)} test realm NPCs left out:" + "".join(f"\n  {line}" for line in ptr))
     print(f"{len(net_added)} sources new from ForeverDB.net {net_version}:")
     for line in net_added:

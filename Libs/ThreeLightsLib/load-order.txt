@@ -9,8 +9,11 @@ Suggest.lua
 Completion.lua
 ItemSuggest.lua
 Drag.lua
+ItemSlot.lua
 Dialog.lua
 Form.lua
 KeyBinding.lua
+Version.lua
 Options.lua
+Launcher.lua
 WhatsNew.lua

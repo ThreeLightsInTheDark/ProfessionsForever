@@ -401,8 +401,8 @@ commands["debug trainer"] = function()
     FP:Print(("  filters: available=%s unavailable=%s used=%s"):format(tostring(GetTrainerServiceTypeFilter("available")),
         tostring(GetTrainerServiceTypeFilter("unavailable")), tostring(GetTrainerServiceTypeFilter("used"))))
     local mine, shipped = FP.db.trainers[id], FP.NpcData.trainers[id]
-    FP:Print(("  saved: skill=%s topRank=%s topKnown=%s | shipped: topRank=%s topKnown=%s classic=%s minSkill=%s"):format(
-        tostring(mine and mine.skill), tostring(mine and mine.topRank), tostring(mine and mine.topKnown),
+    FP:Print(("  saved: line=%s topRank=%s topKnown=%s | shipped: topRank=%s topKnown=%s classic=%s minSkill=%s"):format(
+        tostring(mine and mine.line), tostring(mine and mine.topRank), tostring(mine and mine.topKnown),
         tostring(shipped and shipped.topRank), tostring(shipped and shipped.topKnown), tostring(shipped and shipped.classicRanks),
         tostring(shipped and shipped.minSkill)))
     local parts = {}

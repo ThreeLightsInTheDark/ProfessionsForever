@@ -428,7 +428,7 @@ function W:ForRecipe(recipeID, steady, stay)
     local Title = function(where) return ("%s (%s)"):format(where, e.name) end
 
     local trainers = self:TrainersFor(recipeID)
-    if #trainers > 0 then return W.PlaceNext("recipe:" .. recipeID, trainers, Title, nil, nil, stay) end
+    if #trainers > 0 then return W.PlaceNext("recipe:" .. recipeID, trainers, Title, nil, stay) end
 
     if steady then
         local vendors = {}

@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.11.2
+## Version: 0.11.3
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
@@ -15,6 +15,16 @@
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
 
 Locales\enUS.lua
+Locales\deDE.lua
+Locales\esES.lua
+Locales\esMX.lua
+Locales\frFR.lua
+Locales\itIT.lua
+Locales\koKR.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
 Core\Core.lua
 Core\Professions.lua
 Core\Commands.lua
@@ -59,10 +69,13 @@ Libs\ThreeLightsLib\Suggest.lua
 Libs\ThreeLightsLib\Completion.lua
 Libs\ThreeLightsLib\ItemSuggest.lua
 Libs\ThreeLightsLib\Drag.lua
+Libs\ThreeLightsLib\ItemSlot.lua
 Libs\ThreeLightsLib\Dialog.lua
 Libs\ThreeLightsLib\Form.lua
 Libs\ThreeLightsLib\KeyBinding.lua
+Libs\ThreeLightsLib\Version.lua
 Libs\ThreeLightsLib\Options.lua
+Libs\ThreeLightsLib\Launcher.lua
 Libs\ThreeLightsLib\WhatsNew.lua
 UI\Common\ListHeader.lua
 UI\Common\CombatClose.lua
