@@ -4,12 +4,12 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.11.3
+## Version: 0.11.4
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
 ## SavedVariablesPerCharacter: ProfessionsForeverCharDB
-## OptionalDeps: Auctionator, BlackwaterForever, Syndicator, TomTom, WaypointUI, Polestar, Questie, QuestieDB, EllesmereUI
+## OptionalDeps: Auctionator, AdvancedMarketTool, BlackwaterForever, Syndicator, TomTom, WaypointUI, Polestar, ShortestPathForever, Questie, QuestieDB, EllesmereUI
 ## AddonCompartmentFunc: ProfessionsForever_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: ProfessionsForever_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
@@ -126,6 +126,7 @@ Panels\ReagentSearch.lua
 Data\ClassicNpcs.lua
 Data\RecipeSources.lua
 Data\Npcs.lua
+Data\VendorPrices.lua
 Waypoints\Waypoint.lua
 Waypoints\WaypointRecord.lua
 Waypoints\WaypointVendors.lua

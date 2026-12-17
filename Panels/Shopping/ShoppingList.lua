@@ -14,7 +14,8 @@ Shop.ACTION_BUTTON_H = ACTION_BUTTON_H
 local COLS = { { "cost", "Cost", 100 }, { "buy", "Buy" }, { "alts", "Alts" }, { "have", "Own" }, { "need", "Need" } }
 local COL_W, COL_GAP = 36, 4
 local LIST_RIGHT = UI.BAR_GUTTER -- inset of the rows and the scroll bar from the window's right edge
-local COLS_RIGHT = LIST_RIGHT + 26 -- the rightmost column's distance from the window's right edge
+local COLS_RIGHT = LIST_RIGHT + 46 -- the rightmost column's distance from the window's right edge: past the row's buttons
+local ARROW_TEXTURE = "Interface\\AddOns\\ProfessionsForever\\Media\\arrow" -- white, pointing up (tools/gen_arrow.py)
 
 -- Opens the list, or refreshes it when it is already open.
 function Shop:Open()
@@ -96,6 +97,7 @@ function Shop:Update()
             row.plan, row.queue, row.mine, row.cover = e.plan, e.queue, e.mine, e.cover
             row.buy:SetText(e.toBuy)
             row.toBuy = e.toBuy
+            row.way:SetShown(FP.Waypoint:VendorNavAvailable(e.itemID))
             row.cost:SetShown(hasPrices)
             row.cost:SetText(e.toBuy == 0 and "" or (e.cost and FP.Prices:Format(e.cost) or "-"))
             local c = e.toBuy == 0 and colors.full or (e.owned > 0 and colors.partial or colors.missing)
@@ -262,6 +264,20 @@ local function BuildList(f)
             row.icon:SetPoint("LEFT", 2, 0)
             local rm = UI:Button(row, "x", 18, 18, RowRemove)
             rm:SetPoint("RIGHT", -2, 0)
+            -- Beside it, on a row whose item a known vendor sells: a waypoint to the nearest one, as the menu's
+            -- Waypoint to Vendor.
+            row.way = UI:Button(row, "", 18, 18, function() FP.Waypoint:NearestVendor(row.itemID) end)
+            row.way:SetPoint("RIGHT", rm, "LEFT", -2, 0)
+            row.way.icon = row.way:CreateTexture(nil, "ARTWORK")
+            row.way.icon:SetPoint("TOPLEFT", 4, -4)
+            row.way.icon:SetPoint("BOTTOMRIGHT", -4, 4)
+            row.way.icon:SetTexture(ARROW_TEXTURE)
+            row.way.icon:SetRotation(-math.pi / 4) -- up and to the right: off you go
+            row.way.icon:SetVertexColor(1, 0.82, 0)
+            UI:Tooltip(row.way, function(tip)
+                tip:AddLine(L["Waypoint to Vendor"], 1, 1, 1)
+                tip:AddLine(L["Sold by: %s"]:format(FP.Waypoint:VendorSummary(row.itemID)), 1, 0.82, 0, true)
+            end)
             for _, col in ipairs(COLS) do
                 local fs = UI:Text(row, 0, "RIGHT")
                 fs:SetWidth(col[3] or COL_W)

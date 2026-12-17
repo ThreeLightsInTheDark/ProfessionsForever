@@ -1,0 +1,18 @@
+# What a vendor charges for an item in WoW: Forever where the game's item table has another price. Reviewed by hand:
+# add a line only for a price seen in the vendor's window, without a reputation discount, for an item sold without a
+# limit. tools/gen_vendor_prices.py writes the list as FP.VendorSeen; the price counts for a character the vendor serves.
+# item ID <tab> copper for one <tab> vendor NPC ID <tab> note (item, vendor, how it is known)
+12363	500000	263384	Arcane Crystal, Mister Graphed: the owner's Auctionator, 2026-12
+13468	500000	263384	Black Lotus, Mister Graphed: the owner's Auctionator, 2026-12
+248819	500000	263384	Fel Crystal, Mister Graphed: the owner's Auctionator, 2026-12
+248820	500000	263384	Torbernite, Mister Graphed: the owner's Auctionator, 2026-12
+248822	500000	263384	Death Lotus, Mister Graphed: the owner's Auctionator, 2026-12
+249274	500000	263384	Stranglevine, Mister Graphed: the owner's Auctionator, 2026-12
+249391	50000	263384	Pyrite, Mister Graphed: the owner's Auctionator, 2026-12
+249399	50000	263384	Frilled Lichen, Mister Graphed: the owner's Auctionator, 2026-12
+249424	200000	263384	Rosecap, Mister Graphed: the owner's Auctionator, 2026-12
+249425	200000	263384	Bauxite, Mister Graphed: the owner's Auctionator, 2026-12
+249426	500000	263384	Pitchblende, Mister Graphed: the owner's Auctionator, 2026-12
+249427	50000	263384	Pristine Leather, Mister Graphed: the owner's Auctionator, 2026-12
+249428	200000	263384	Pristine Hide, Mister Graphed: the owner's Auctionator, 2026-12
+249429	500000	263384	Pristine Scale, Mister Graphed: the owner's Auctionator, 2026-12

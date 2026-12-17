@@ -320,11 +320,25 @@ local function StepTooltip(tip, route, s)
     if s.learn and not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is learned"]) end
 end
 
--- What the totals at the bottom are: an estimate at the last auction prices seen, and why the real cost runs higher.
-local function StatusTooltip(tip)
+-- On total i at the bottom ("To 300:"): what makes it up from your skill now to that rank's cap (materials with the
+-- tools to buy, recipes, rank training, and with Most Profit what the crafts sell for), then what the totals are: an
+-- estimate at the last auction prices seen, and why the real cost runs higher.
+local function StatusTooltip(tip, i)
     local route = Panel.route
-    if not (route and route.priced and #route.brackets > 0) then return false end
-    tip:AddLine(L["Estimated Cost"], 1, 1, 1)
+    if not (route and route.priced and route.brackets[i]) then return false end
+    local spend, recipes, train, sales = 0, 0, 0, 0
+    for k = 1, i do
+        local b = route.brackets[k]
+        spend, recipes, train, sales = spend + b.spend, recipes + b.learn - b.train, train + b.train, sales + b.sales
+    end
+    local sold = route.goal == "profit" and sales or 0 -- only Most Profit takes the sales off the cost
+    tip:AddLine(L["Estimated Cost to Skill %d"]:format(route.brackets[i].cap), 1, 1, 1)
+    tip:AddDoubleLine(L["Materials"], Money(spend), 0.8, 0.8, 0.8, 1, 1, 1)
+    if recipes > 0 then tip:AddDoubleLine(L["Recipes to Learn"], Money(recipes), 0.8, 0.8, 0.8, 1, 1, 1) end
+    if train > 0 then tip:AddDoubleLine(L["Rank Training"], Money(train), 0.8, 0.8, 0.8, 1, 1, 1) end
+    if sold > 0 then tip:AddDoubleLine(L["What the Crafts Sell For"], Net(-sold), 0.8, 0.8, 0.8, 1, 1, 1) end
+    tip:AddDoubleLine(L["Total"], Net(spend + recipes + train - sold), 1, 0.82, 0, 1, 1, 1)
+    tip:AddLine(" ")
     tip:AddLine(L["What the materials, recipes and training cost at the lowest auction prices Auctionator last saw."], 0.8, 0.8, 0.8, true)
     tip:AddLine(L["The real cost is usually higher: only the cheapest listing's price is known, not how many are for sale at it, and the number of crafts is an average."], 0.8, 0.8, 0.8, true)
     if route.goal == "profit" then
@@ -353,7 +367,8 @@ local function RowTooltip(row)
         local b = e.b
         tip:AddLine(e.text, 1, 1, 1)
         tip:AddDoubleLine(L["Materials"], Money(b.spend), 0.8, 0.8, 0.8, 1, 1, 1)
-        if b.learn > 0 then tip:AddDoubleLine(L["Recipes to Learn"], Money(b.learn), 0.8, 0.8, 0.8, 1, 1, 1) end
+        if b.learn > b.train then tip:AddDoubleLine(L["Recipes to Learn"], Money(b.learn - b.train), 0.8, 0.8, 0.8, 1, 1, 1) end
+        if b.train > 0 then tip:AddDoubleLine(L["Rank Training"], Money(b.train), 0.8, 0.8, 0.8, 1, 1, 1) end
         tip:AddDoubleLine(L["What the Crafts Sell For"], Money(b.sales), 0.8, 0.8, 0.8, 1, 1, 1)
         AddProfit(tip, b.sales - b.spend - b.learn)
         tip:AddLine(L["Each craft sold the best way: to a vendor, at auction less the cut, or disenchanted. Selling that many of one item may not fetch the price shown."], 0.6, 0.6, 0.6, true)
@@ -690,7 +705,7 @@ function Panel:Create()
         tip:AddLine(L["Most Profit: the route that leaves the most after selling what you make, each craft the best way (vendor, auction less the cut, or disenchanting when one of your characters can). Amounts in green with a plus are a gain. A craft's gain is counted for no more than two crafts per skill point, and not at all once a recipe takes more than four."], 0.8, 0.8, 0.8, true)
         tip:AddLine(L["Fewest Crafts: the route with the fewest crafts, whatever they cost."], 0.8, 0.8, 0.8, true)
         if not FP.Prices:Available() then
-            tip:AddLine(L["Cheapest and Most Profit need Auctionator's prices; without them the route is the one with the fewest crafts."], 1, 0.5, 0.3, true)
+            tip:AddLine(L["Cheapest and Most Profit need auction prices; without them the route is the one with the fewest crafts."], 1, 0.5, 0.3, true)
         end
     end, "ANCHOR_TOP")
 
@@ -733,12 +748,14 @@ function Panel:Create()
     f.status:SetPoint("BOTTOMLEFT", 12 + totalsW + 8, 40)
     f.status:SetWordWrap(true)
     f.status:SetJustifyV("BOTTOM")
-    -- The totals are estimates: hovering them says what they assume.
-    local statusTip = CreateFrame("Frame", nil, f)
-    statusTip:SetPoint("BOTTOMLEFT", 12, 38)
-    statusTip:SetSize(totalsW, 2 * TOTAL_ROW_H)
-    statusTip:EnableMouse(true)
-    UI:Tooltip(statusTip, StatusTooltip, "ANCHOR_TOP")
+    -- Hovering a total shows what makes it up, and what the estimates assume.
+    for i, t in ipairs(f.totals) do
+        local hover = CreateFrame("Frame", nil, f)
+        hover:SetPoint("TOPLEFT", t.label, "TOPLEFT", 0, 2)
+        hover:SetPoint("BOTTOMRIGHT", t.amount, "BOTTOMRIGHT", 0, -2)
+        hover:EnableMouse(true)
+        UI:Tooltip(hover, function(tip) return StatusTooltip(tip, i) end, "ANCHOR_TOP")
+    end
 
     -- Above them, for a route whose steps are kept: that they are, or what a new one would save, and the button
     -- that works it out again.

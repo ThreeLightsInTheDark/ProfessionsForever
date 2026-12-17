@@ -1,22 +1,20 @@
 # Changelog
-## 0.11.3
+## 0.11.4
 
 ### Added
-- **Translations:** non-blizzard strings in the addon are now translated for the German, French, Spanish, Italian, Brazilian Portuguese, Russian, Korean, Simplified Chinese and Traditional Chinese clients. It follows the game's language. The translations are machine-made: report wrong lines on Discord or GitHub.
-- **More trainers and bankers built in:** 20 more trainers, among them the Junior Mining, Herbalism and Skinning trainers of the starting areas, and 4 bankers were known only with Questie installed. They are now built in, from QuestieDB's data.
-- **More trainers and vendors seen in game:** 15 more trainers, among them the ten on Zephras Isle, the Blacksmithing and Herbalism trainers in Dalaran (Alard Schmied and Edward Egan), two Tailoring trainers in Ironforge and the Artisan Enchanter Kitta Firewind, and 37 more vendors. Dalaran's other trainers were visited again, so what each teaches is current.
+- **Shortest Path Forever for waypoints:** waypoints can now go to Shortest Path Forever, which plans the journey there. Automatic picks it after Polestar and before WaypointUI and TomTom, and Navigator under Options, Integrations, Waypoints picks it by name. It marks the nameplate of the vendor, trainer or banker you are sent to.
+- **Search in the options:** a Search Options box above the page list finds settings by name, page or tooltip text. Click a result to open its page at that setting.
+- **Built-in vendor prices:** what vendors charge for reagents and recipe items is now built in, so vendor prices no longer need Auctionator to have seen the item at a vendor. Opening a vendor notes the prices your character pays there, which then take their place. The Vendor Price tooltip line and the Skill Up Route's recipe prices now work without an auction addon.
+- **Advanced Market Tool for prices:** auction prices can now come from Advanced Market Tool. Price Source under Options, Integrations, Auction Prices picks it; Automatic uses Auctionator when it is installed. The Auctionator options page is now the Auction Prices page.
+- **More trainers and vendors seen in game:** more of Zephras Isle's trainers and vendors were visited, so what each teaches and sells is current.
 
 ### Changed
-- **Shopping List rows reworked:** a row's clicks are now the same at all times. A click searches the auction house for the item, in Auctionator's Shopping tab when Auctionator is loaded, with how many are still to buy. A click on the Need number turns it into a box: type the new quantity and press Enter (zero removes the item, Escape cancels). Right-click opens a menu with Search the Auction House, Waypoint to Vendor, Change Quantity, Find Recipes and Remove. These replace Ctrl-click, Alt-click, the right-click waypoint and loading a row into the add box, which now only adds. In Crates and Writs, a click on a crate or writ searches the auction house the same way, in place of Ctrl-click.
-- **Skill Up Route follows the profession you open:** opening one of your professions now switches the Skill Up Route to it, where it stayed on the profession last picked (so Train Artisan under Tailoring could send you to an Enchanting trainer). The picker at the top still shows any other.
-- **Waypoints from the Crafting Queue:** right-click a queued recipe you haven't learned yet for a waypoint to where it is learned, as in the recipe list.
-- **Trainer waypoints in any language:** the trainers built in and the ones you recorded are now found by profession on a client in any language.
-- **Questie is used for vendors only:** trainers and bankers now come from the built-in data and the ones you have visited, so asking for one no longer searches Questie's database.
-- **Game data:** recipe, item and source data updated to the latest Forever build, forever-db, classic-db and QuestieDB.
+- **Writs by delivery zone:** in Crates and Writs, the writs under Held and Buy Writs are now listed under the zone they are delivered in. The Zones dropdown at the top sets the order of the zones or turns the grouping off, and Collapse All on the Writs header closes or opens them all.
+- **Vendor waypoint button in the Shopping List:** a row whose item a vendor sells now has a waypoint button beside its x. The right-click menu keeps Waypoint to Vendor.
+- **Cost breakdown in the Skill Up Route:** hovering a total under the list (To 300) now shows its materials, recipes and rank training, and with Most Profit what the crafts sell for.
+- **Bags and bank on a reagent card's tooltip:** hovering a reagent card in the recipe panel now shows Current Bags and Current Bank counts, in the card's colors. The card's count is the two together, and the split was only on the alts badge, which shows badges only when another character holds some.
+- **Game data:** recipe source data updated to the latest forever-db and ForeverDB.net.
 
 ### Fixed
-- **Crafting Queue added thousands of leather crafts:** short of leather, the queue added every leather conversion below it, down to Light Leather. It now adds one, and Leather Conversion Depth under Options, General, Crafting Queue sets how many.
-- **Side windows ignored the window scale:** the Crafting Queue, Shopping List, Transfer Planner and the other side windows stayed at full size whatever Scale was set to. They now have the main window's scale. A pinned one keeps its top left corner where you put it.
-- **Developer leftovers in item suggestions:** the item box still offered 18 items leftover from development, such as Voidstone (Deprecated) and Hidden Belt (DNT). They are gone.
-- **Train Artisan waypoint from the Skill Up Route too early:** clicking a rank you can't train yet (Train Artisan at 150 Tailoring) left out the trainers who ask for more skill than you have, so it went to a trainer who may not teach the rank. It now goes to the nearest trainer who teaches it.
-- **Fishing trainer updates:** Warg Deepwater in Loch Modan and Donald Rabonne in Hillsbrad Foothills were never picked for a Fishing trainer waypoint. Fixed.
+- **"Waypoint set" for a refused waypoint:** chat said Waypoint set even when the navigator addon didn't take the waypoint. It now says the addon didn't take it.
+- **Repair Bot listed as a vendor:** a Repair Bot a player had put down was listed as a vendor for reagents and recipes. It is no longer listed or recorded.

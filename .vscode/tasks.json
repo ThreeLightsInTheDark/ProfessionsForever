@@ -40,7 +40,7 @@
 			"label": "Update all data",
 			"detail": "Runs every wago.tools / classic-db generator in turn, so all the data files come from the same Forever build",
 			"dependsOrder": "sequence",
-			"dependsOn": ["Update cooldown data", "Update item data", "Update recipe data", "Update NPC data", "Update disenchant data"],
+			"dependsOn": ["Update cooldown data", "Update item data", "Update recipe data", "Update NPC data", "Update vendor price data", "Update disenchant data"],
 			"problemMatcher": []
 		},
 		{
@@ -65,6 +65,12 @@
 			"label": "Update NPC data",
 			"type": "shell",
 			"command": "python3 ${workspaceFolder}/tools/gen_npcs.py",
+			"problemMatcher": []
+		},
+		{
+			"label": "Update vendor price data",
+			"type": "shell",
+			"command": "python3 ${workspaceFolder}/tools/gen_vendor_prices.py",
 			"problemMatcher": []
 		},
 		{

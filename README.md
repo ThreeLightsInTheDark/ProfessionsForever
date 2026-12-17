@@ -78,7 +78,7 @@
 
 ### Shopping list
 - Shared by all your characters of the same faction (the default), or one list per character, with needed, owned, alts and to-buy columns.
-- Click an item to search for it at the auction house, with how many are still to buy. Click its Need number to type a new quantity. Right-click for a menu: Search the Auction House, Waypoint to Vendor, Change Quantity, Find Recipes and Remove.
+- Click an item to search for it at the auction house, with how many are still to buy. Click its Need number to type a new quantity. Right-click for a menu: Search the Auction House, Waypoint to Vendor, Change Quantity, Find Recipes and Remove. A row whose item a known vendor sells also has a waypoint button beside its x.
 - With Auctionator: a unit price per item, a cost column, an estimated total, and an Auctionator shopping list named ProfessionsForever that always holds what is still to buy.
 - Export as plain text.
 - **This Character Only:** with the shared list, list only what this character's queue needs and what it added by hand.
@@ -123,7 +123,7 @@
 ### Quick buttons and Skill Up Route
 - A movable bar of icons opens the Overview, settings, crafting queue, shopping list, transfer planner, cooldowns, Skill Up Route, Recipe Scout (hidden until switched on), Camp, Crates and Writs and Disenchanting Mode without the main window, each with a count of what is waiting. It can also have a button for each profession with a crafting window, which opens it like its tab. Lay it out in fixed columns or rows, growing from any corner (Options, Quick Buttons, Buttons).
 - Every quick button can have a key, even with the bar hidden: under Options, Quick Buttons, Key Bindings, or the game's Key Bindings, AddOns, ProfessionsForever. Profession 1 to 5 are your professions with a crafting window, in tab order. Or type `/pf bind` (or click Mouseover Keybinding on that page), hover a quick button and press a key; right-click a button to unbind it, Escape to finish. Each button shows its key in its top left corner.
-- The Skill Up Route window shows a leveling route worked out for your character: for one of your professions, one you have not learned yet, or another of your characters'. It uses the recipes you know, the ones trainers teach and the ones a vendor always sells, counts the skill ups from parts made on the way, and picks the cheapest route at your Auctionator prices, the one that leaves the most after selling what you make, or the one with the fewest crafts. The rank you are leveling comes first, with each step's cost and everything the rank takes in total. Queue Next Step and Queue to Skill N hand steps to the Crafting Queue, so the Shopping List and Transfer Planner cover a whole rank in one trip; the queue stops a step at the skill it ends at. Click a step to open its recipe, Shift-click to queue it, Ctrl-click for a waypoint to where it is learned.
+- The Skill Up Route window shows a leveling route worked out for your character: for one of your professions, one you have not learned yet, or another of your characters'. It uses the recipes you know, the ones trainers teach and the ones a vendor always sells, counts the skill ups from parts made on the way, and picks the cheapest route at your Auctionator prices, the one that leaves the most after selling what you make, or the one with the fewest crafts. The rank you are leveling comes first, with each step's cost and everything the rank takes in total. Queue Next Step and Queue to Skill N hand steps to the Crafting Queue, so the Shopping List and Transfer Planner cover a whole rank in one trip; the queue stops a step at the skill it ends at. Click a step to open its recipe, Shift-click to queue it, Ctrl-click for a waypoint to where it is learned. Under the list are the estimated totals to each rank's cap; hover one for what makes it up: materials, recipes to learn and rank training, and with Most Profit what the crafts sell for.
 
 ### Side windows
 - The crafting queue, transfer planner and shopping list share a row of buttons to open and close each other.
@@ -143,12 +143,13 @@
 - The **Crates and Writs** window (footer cell, quick button or `/pf crates`) helps you pick which Waylaid Crates and Craftsman's Writs to do. Crates pay Merchant's Favor and writs pay reputation with your faction's camp. Your standing, Favor and Performance Bonus are along the top.
 - **Held** lists the crates and writs your characters hold. Each crate shows its cheapest fill and how you would come by it: from what you have in hand, then what your alts can send, then crafting it or buying it. The right column is the cost per Favor (per reputation for a writ). What you already hold counts at its full price, since you could sell it instead, and so does the crate or writ itself, at its auction price less the cut; the cost is green when it is all in hand. The column before it is what the hand-in pays. Holding several of one crate, pick how many to fill in the number box beside the row's button: the fill, the Favor and the button follow it. A writ this character has delivered reads **Delivered**.
 - The row's button does the next step: **Queue** queues the crafts (with the crafts of their reagents first), **Shop** puts what is missing on the shopping list, **Fill** fills a crate once its fill is in your bags, and **Waypoint** points to the customer or the camp. Right-click a row for the waypoint; hover it for every fill and its cost.
-- **Buy Crates** ranks every crate by what buying it at the auction house and filling it costs per Favor. **Buy Writs** rates writs with an auction price per reputation, and sealed writs as an average over the orders they can open into. **Shop** on a row puts that crate or writ on the shopping list; Ctrl-click any row to search the auction house for it.
+- **Buy Crates** ranks every crate by what buying it at the auction house and filling it costs per Favor. **Buy Writs** rates writs with an auction price per reputation, and sealed writs as an average over the orders they can open into. **Shop** on a row puts that crate or writ on the shopping list; click any row to search the auction house for it.
+- Writs are listed under the zone they are delivered in, in Held and in Buy Writs, so one trip covers a zone. The **Zones** dropdown sets the order of the zones (Most Writs First, Cheapest Writ First, Most Reputation First, Alphabetical) or turns the grouping off with Don't Group. **Collapse All** on the Writs heading closes every zone, or opens them all.
 - A character can deliver each writ only once. The writs each of your characters has delivered are remembered for good: a delivered writ you still hold is hidden from Held until you tick **Show Delivered Writs** (it is then grayed and marked Delivered), it is left out of Buy Writs, the footer and the quick button, and a sealed writ's cost counts the chance of opening one you have already done. A delivery also pays coin (up to 1g, 2g 50s or 6g by tier), and Expert and Artisan writs need level 20 and 35, shown on the row when your character is below it. Under On Other Characters, a green check mark after the holder's name means that character has delivered the writ and can't use it.
 - A crate has a Forged Delivery Receipt's icon before its name when a receipt is the cheaper reputation: only between Friendly and Exalted, and only when it beats your cheapest writ. Its tooltip shows the numbers.
 - What Artisan, Elite and blue crates pay isn't known yet: hand one in and the addon remembers it. A Performance Bonus double is not mistaken for the base pay.
 - Crate and writ tooltips in your bags show the same pay and fills (Options, Tooltips, Crates and Writs).
-- The crates and writs come from `Data/Orders.lua`, generated from the game's data and forever-db by `tools/gen_orders.py`. 3 writs have no customer on record; yours is remembered when you hand one in.
+- The crates and writs come from `Data/Orders.lua`, generated from the game's data and forever-db by `tools/gen_orders.py`. 1 writ has no customer on record; yours is remembered when you hand one in.
 
 ### Recipe Scout
 - Entering a zone opens the **Recipe Scout** window, once per zone each session, listing the recipes you have not learned that you can get there: sold by a vendor (marked Limited Supply when the vendor's stock runs out), taught by a trainer once your skill is high enough, rewarded by a quest you can take, or dropped by a creature or held by a chest or other object. Inside a dungeon or raid it lists what its creatures and chests drop. Within a profession, recipes are grouped under whoever offers them, nearest first; each of those shows how far it is, in yards, with an arrow that points the way and turns green when you are heading toward it. `/pf scout` opens it again.
@@ -177,7 +178,7 @@
 - With Syndicator installed, live bank counts are used instead.
 
 ### Navigation (optional)
-- Waypoints go through **Polestar** (when its integration setting is on), **WaypointUI** or **TomTom**; Options, Integrations, Waypoints picks one.
+- Waypoints go through **Polestar** (when its integration setting is on), **Shortest Path Forever**, **WaypointUI** or **TomTom**; Options, Integrations, Waypoints picks one.
 - Targets: vendors for a recipe or reagent, the nearest trainer for a profession tier, the nearest banker.
 - Darkmoon Faire vendors are offered at both faire sites, Mulgore and Elwynn Forest, to either faction.
 - **Track Location** (the check box in the recipe panel) on an unlearned recipe sets a waypoint to the nearest trainer or vendor that teaches it, from the shipped NPC data, the trainers and vendors you have visited and, for vendors, Questie. Where no location is known, the recipe panel says so. Right-clicking an unlearned recipe in the recipe list, Recipe Search or the Skill Up Route, or the recipe panel's source line, sets the same waypoint.
@@ -219,10 +220,11 @@ The addon declares only **optional** dependencies, so it loads fine without any 
 | Addon | What it adds |
 | --- | --- |
 | **Auctionator** | Prices, crafting costs and profit, cost totals, an Auctionator shopping list kept in sync, disenchant values; prices update as soon as a scan or search finishes. "Auction Scan: 2h Ago" in the shopping list, Crates and Writs, Disenchanting Mode and the cost and profit tooltips, red once older than Prices Are Old After (24 hours by default), and "(3 Days Old)" on a single price last seen too long ago. While the auction house is open, a **Search** button in the recipe panel searches the Shopping tab for what the recipe makes and its reagents |
-| **Blackwater Forever** | With Auctionator: keeps the neutral auction house's prices out of Auctionator's, so costs and profits always use your faction's price, and shows both on Auctionator's tooltip lines. The Neutral Auction Price comes from it |
+| **Advanced Market Tool** | Auction prices for crafting costs, profit, cost totals and disenchant values, in place of Auctionator's: Options, Integrations, Auction Prices picks the source. It has one price for every random enchantment of an item, and no scan time or neutral auction house prices. It files a scan at the neutral auction house under your faction and shares it, so after one, by you or by a player it shares prices with, its prices may be the neutral ones |
+| **[Blackwater Forever](https://www.curseforge.com/wow/addons/blackwater-forever)** | With Auctionator (it doesn't work with Advanced Market Tool): keeps the neutral auction house's prices out of Auctionator's, so costs and profits always use your faction's price, and shows both on Auctionator's tooltip lines. The Neutral Auction Price comes from it |
 | **Syndicator** | Live bank counts, and the inventory of your other characters for the alt features |
 | **Questie** | More vendor locations. Current Questie releases keep their database in the separate **QuestieDB** addon, which is read directly, so QuestieDB alone is enough; older Questie releases that bundle the database work too |
-| **TomTom**, **WaypointUI** or **Polestar** | Waypoints and the navigation arrow; with Polestar, multi-step routes are printed to chat |
+| **TomTom**, **WaypointUI**, **Shortest Path Forever** or **Polestar** | Waypoints and the navigation arrow; with Polestar, multi-step routes are printed to chat |
 | **TradeSkillMaster** | At the auction house, Shift-clicking an item in the addon's windows searches it in TSM's open auction tab, when no chat box is open |
 | **EllesmereUI** | An EllesmereUI skin for the windows; side windows dock beside its bank window |
 
@@ -257,7 +259,7 @@ Diagnostics for bug reports: `/pf debug tools`, `/pf debug cooldowns`.
 
 ## Settings
 
-Open them with `/pf options` or the Options button in the title bar. Each category page links to its pages.
+Open them with `/pf options` or the Options button in the title bar. Each category page links to its pages. The **Search Options** box above the page list finds a setting by its name, its page or the text of its tooltip; click a result to open its page at that setting.
 
 - **General:** **Main Window** (replace the default professions window, skill up chance in the recipe list and queue, hiding skill up colors and chances for a profession at 300, the mark on recipes new or changed in Forever, minimap button), **Shopping List** (shared by your characters of the same faction, or per character, confirming Buy List buys, and opening at the auction house), **Crafting Queue** (Leather Conversion Depth), **Costs** (Materials You Hold Cost Nothing), **Alt Inventory** (Never, Show only, Include in planning, and which characters may supply materials) and **Notifications** (the version at login, the newer-version note, ready cooldowns at login, opening the Transfer Planner at your bank or a mailbox) and **Recipe Scout** (open when you enter a zone, pin the window, and which kinds of recipes it lists)
 - **Appearance:** **Theme** (skin, font, accent color) and **Size and Window** (scale, font size, background opacity, locking and resetting the window's position and size)
@@ -265,7 +267,7 @@ Open them with `/pf options` or the Options button in the title bar. Each catego
 - **Disenchanting:** record your results, show seen rates, main enchanter, Auction Deposit
 - **Tooltips:** a page for each part of what the addon adds to tooltips (**General**, **Queues & Shopping**, **Alts and Transfers**, **Prices and Hints**, **Recipes**, **Disenchant Results**), with a live preview beside them
 - **One-Click Fishing:** the Fishing key, getting ready (best pole, best lure, a key to skip or add the lure, a gear set for this character), swapping back (Swap Back key, when you mount, when you stop fishing, after combat) and Louder Fishing Sounds
-- **Integrations:** an overview of the supported addons; under it, a page for each: Auctionator, Blackwater Forever, Waypoints (Polestar, WaypointUI and TomTom), Questie, Syndicator and EllesmereUI
+- **Integrations:** an overview of the supported addons; under it, a page for each: Auction Prices (Auctionator and Advanced Market Tool), Blackwater Forever, Waypoints (Polestar, Shortest Path Forever, WaypointUI and TomTom), Questie, Syndicator and EllesmereUI
 - **About:** version, What's New, links and credits
 - Each page and category has its own reset, and Reset all options resets everything (click twice to confirm)
 
@@ -293,7 +295,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Core/KnownRecipes.lua` | Which of your characters know each recipe |
 | `Core/Disenchant.lua`, `Core/DisenchantRecord.lua` | Disenchant loot tables, values, the gear that can be disenchanted and your enchanters; recording your disenchants, the log of them, your seen rates and how they compare with the data |
 | `Core/Inventory.lua` | Bag and bank counts, withdrawing from the bank |
-| `Core/Prices.lua` | Auctionator prices, craft cost and profit |
+| `Core/Prices.lua` | Auction prices (Auctionator or Advanced Market Tool), craft cost and profit |
 | `Core/Tools.lua` | Tool and station requirements |
 | `Core/Cooldowns.lua` | Recipe cooldowns on every character |
 | `Core/Camp.lua` | Camp items: what you hold, can craft or an alt has; the shared camp cooldowns |
@@ -309,7 +311,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Alts/Outgoing.lua` | What each character should mail the others, worked out from their queues |
 | `Alts/Mailbox.lua` | Writing and attaching a mail, reading the inbox, collecting from it |
 | **Waypoints/** | **Trainer, vendor and banker locations** |
-| `Waypoints/Waypoint.lua` | Navigator (Polestar / WaypointUI / TomTom) and the Questie lookups the Waypoint files share |
+| `Waypoints/Waypoint.lua` | Navigator (Polestar / Shortest Path Forever / WaypointUI / TomTom) and the Questie lookups the Waypoint files share |
 | `Waypoints/WaypointRecord.lua` | Recording the trainers, bankers and vendors you open; reading them together with the shipped NPC data |
 | `Waypoints/WaypointVendors.lua`, `WaypointTrainers.lua`, `WaypointBankers.lua` | Vendor, trainer and banker navigation |
 | `Waypoints/WaypointSources.lua` | The quests that reward a recipe, where its item drops, and the calendar's holidays |
@@ -352,6 +354,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Data/RecipeSources.lua` | Where each recipe is learned (trainer, vendor, drop, object, quest reward) from QuestieDB, forever-db, ForeverTDB and classic-db, generated by `tools/gen_npcs.py` with `tools/recipe_sources.py` |
 | `Data/Npcs.lua` | Trainers, bankers and vendors recorded by players, generated by `tools/merge_npcs.lua` |
 | `Data/Recipes.lua`, `Data/Items.lua`, `Data/Cooldowns.lua`, `Data/Camp.lua` | Recipe, item, cooldown and camp item data generated from wago.tools |
+| `Data/VendorPrices.lua` | What vendors charge for the reagents and recipe items they sell, generated from wago.tools by `tools/gen_vendor_prices.py`, with the prices seen in game that differ (`tools/vendor_prices.tsv`) |
 | `Data/Orders.lua` | Waylaid Crates and Craftsman's Writs, generated from wago.tools and forever-db by `tools/gen_orders.py` |
 | `Data/Disenchant.lua` | Disenchant results with odds, level brackets and items that can't be disenchanted, generated by `tools/gen_disenchant.py` from classic-db and wago.tools |
 | `Locales/enUS.lua` | Strings |

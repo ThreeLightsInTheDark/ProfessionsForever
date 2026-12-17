@@ -21,6 +21,10 @@ check's label), applyLock() (run when the lock changes) and scaleTip (the scale 
 
 Controls stack down a page: page.y is the offset of the next row from the page's top. Each control adds a refresher
 that re-reads its value, so the window follows changes made elsewhere (O:Refresh()).
+
+The box above the page list searches every page: the names of pages, sections and controls, the pages' descriptions,
+and the controls' tooltips (UI:Tooltip). A click on a result opens its page at that row. The controls here list
+themselves; a host's own row does with O.AddSearchEntry(page, control, label, y).
 ]]
 local _, ns = ...
 local host = ns.LibHost
@@ -45,8 +49,21 @@ local function Add(fn)
 end
 O.AddRefresher = Add
 
+-- What the search looks through: one entry per section and control, in the order they were made. control: the
+-- widget whose tooltip is searched too, and which hides the entry while it is hidden (nil for none). label: a text,
+-- or the font string showing it, for a name that can change. y: the row's top on the page (default: the next row's).
+local searchEntries = {}
+function O.AddSearchEntry(page, control, label, y)
+    searchEntries[#searchEntries + 1] = { frame = page, control = control, label = label, y = y or page.y,
+        section = page.libSection, height = ROW_H }
+    return searchEntries[#searchEntries]
+end
+
 function O.Section(page, title)
     if page.y ~= 0 then page.y = page.y - 12 end
+    page.libSection = nil
+    O.AddSearchEntry(page, nil, title).height = 22
+    page.libSection = title
     local t = UI:Text(page, 1)
     t:SetPoint("TOPLEFT", 0, page.y)
     t:SetText(title)
@@ -109,6 +126,7 @@ function O.Slider(page, label, min, max, step, get, set, fmt)
         refreshing = false
         val:SetText(Text(get()))
     end)
+    O.AddSearchEntry(page, s, labelText)
     page.y = page.y - ROW_H
     return s
 end
@@ -122,6 +140,7 @@ function O.Check(page, label, get, set)
     t:SetText(label)
     cb.label = t
     Add(function() cb:SetChecked(get()) end)
+    O.AddSearchEntry(page, cb, t)
     page.y = page.y - ROW_H
     return cb
 end
@@ -134,6 +153,7 @@ function O.DropList(page, label, getLabel, getItems)
     dd.label = labelText
     dd:SetPoint("LEFT", page, "TOPLEFT", CTRL_X, RowCenter(page))
     Add(function() dd:Refresh() end)
+    O.AddSearchEntry(page, dd, labelText)
     page.y = page.y - ROW_H
     return dd
 end
@@ -226,6 +246,8 @@ function O.KeyBind(page, label, action)
     end
     keySyncs[#keySyncs + 1] = Sync
     Add(Sync)
+    -- No control: the buttons' tooltip is the same on every key row.
+    O.AddSearchEntry(page, nil, labelText)
     page.y = page.y - ROW_H
     return labelText
 end
@@ -234,6 +256,7 @@ end
 function O.ActionButton(page, label, w, onClick)
     local b = UI:Button(page, label, w, 24, onClick)
     b:SetPoint("LEFT", page, "TOPLEFT", LABEL_X, RowCenter(page))
+    O.AddSearchEntry(page, b, b.text)
     page.y = page.y - ROW_H
     return b
 end
@@ -506,29 +529,31 @@ local function BuildLinks(page, cat)
             TabSound()
             O:Select(child.key)
         end)
-        -- One line each: the page's name, its status if it has one, and its description, cut short where it runs
-        -- out of room (the full text is the page's own).
+        -- The page's name with its status, if it has one, beside it; under them its description, in full, on as
+        -- many lines as it takes.
         local name = UI:Text(row, 0)
-        name:SetPoint("LEFT", 8, 0)
+        name:SetPoint("TOPLEFT", 8, -5)
         name:SetText(child.label)
         name:SetTextColor(0.4, 0.75, 1)
-        local last = name
         if child.status then
             local status = UI:Text(row, -1)
             status:SetPoint("LEFT", name, "RIGHT", 10, 0)
             O.AddRefresher(function() status:SetText(child.status()) end)
-            last = status
         end
-        local desc = UI:Text(row, -1)
-        desc:SetPoint("LEFT", last, "RIGHT", 12, 0)
-        desc:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-        desc:SetJustifyH("LEFT")
-        desc:SetWordWrap(false)
-        desc:SetTextColor(0.7, 0.7, 0.7)
-        desc:SetText(child.desc or "")
-        row:SetHeight(LINK_H)
+        local height = LINK_H
+        if (child.desc or "") ~= "" then
+            local desc = UI:Text(row, -1)
+            desc:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -3)
+            desc:SetWidth(O.PAGE_W - 24)
+            desc:SetJustifyH("LEFT")
+            desc:SetWordWrap(true)
+            desc:SetTextColor(0.7, 0.7, 0.7)
+            desc:SetText(child.desc)
+            height = 5 + math.ceil(name:GetStringHeight()) + 3 + math.ceil(desc:GetStringHeight()) + 6
+        end
+        row:SetHeight(height)
         O.AddRefresher(function() row:SetShown(Visible(child)) end)
-        page.y = page.y - LINK_H - 2
+        page.y = page.y - height - 2
     end
 end
 
@@ -704,6 +729,217 @@ function O:RegisterAddOnsPanel(about)
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, panel.name))
 end
 
+---------------------------------------------------------------------------
+-- Search: the box above the page list. While it has text, the matching pages, sections and controls are listed in
+-- place of the page; a click on one opens its page there.
+---------------------------------------------------------------------------
+local SEARCH_H = 30 -- the box and the gap under it, above the page list
+
+-- A stand-in for the tooltip, to read what a control's tooltip would say without showing it.
+local tipLines
+local tipReader = setmetatable({
+    AddLine = function(_, text) tipLines[#tipLines + 1] = tostring(text or "") end,
+    AddDoubleLine = function(_, left, right) tipLines[#tipLines + 1] = tostring(left or "") .. " " .. tostring(right or "") end,
+}, { __index = function() return function() end end })
+
+local function Plain(text)
+    return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+-- A control's tooltip as lines of plain text; none when it has no tooltip, or one that can't be read this way.
+local function TipLinesOf(control)
+    local fill = control and control.libTip
+    if type(fill) == "string" then return { fill } end
+    if type(fill) ~= "function" then return {} end
+    tipLines = {}
+    if not pcall(fill, tipReader, control) then return {} end
+    for i, line in ipairs(tipLines) do tipLines[i] = Plain(line) end
+    return tipLines
+end
+
+local function TextOf(label)
+    if type(label) == "string" then return label end
+    return label:GetText() or ""
+end
+
+local function OwnShown(region) return region == nil or type(region) == "string" or region:IsShown() end
+
+-- Everything that can be found now: { label, where (its page, and section), tip (lines), page, entry (nil for a
+-- page itself) }, pages first. Read afresh for each search: names and tooltips change with the host's state.
+local function Searchable()
+    local out = {}
+    local function Path(page) return page.parent and (BY_KEY[page.parent].label .. " > " .. page.label) or page.label end
+    for _, page in ipairs(PAGES) do
+        if Visible(page) then
+            out[#out + 1] = { label = page.label, where = page.parent and BY_KEY[page.parent].label or "",
+                tip = { page.desc }, page = page }
+        end
+    end
+    for _, e in ipairs(searchEntries) do
+        local page = e.frame.libPage
+        if page and Visible(page) and OwnShown(e.control) and OwnShown(e.label) then
+            local label = TextOf(e.label)
+            -- A category's links page is headed by the category's name, which is found as the page already.
+            if label ~= "" and not (page.cat and label == page.label) then
+                local tip = TipLinesOf(e.control)
+                if tip[1] == label then table.remove(tip, 1) end -- a tooltip headed by the control's own name
+                out[#out + 1] = { label = label, where = Path(page) .. (e.section and (" > " .. e.section) or ""),
+                    tip = tip, page = page, entry = e }
+            end
+        end
+    end
+    return out
+end
+
+-- The items every word of the query is found in, best first: in the name, then in where it is, then in its tooltip.
+local function Matches(query)
+    local words = {}
+    for word in query:lower():gmatch("%S+") do words[#words + 1] = word end
+    local found = {}
+    if #words == 0 then return found end
+    local function All(text)
+        for _, word in ipairs(words) do
+            if not text:find(word, 1, true) then return false end
+        end
+        return true
+    end
+    for i, item in ipairs(Searchable()) do
+        local name = item.label:lower()
+        local near = name .. " " .. item.where:lower()
+        local rank = All(name) and 1 or All(near) and 2 or All(near .. " " .. table.concat(item.tip, " "):lower()) and 3
+        if rank then
+            item.rank, item.order = rank, i
+            found[#found + 1] = item
+        end
+    end
+    table.sort(found, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        return a.order < b.order
+    end)
+    return found
+end
+
+-- Lights a row of a page for a moment, to show where a search result is.
+local function Flash(entry)
+    local frame = entry.frame
+    local mark = frame.libFlash
+    if not mark then
+        mark = frame:CreateTexture(nil, "BACKGROUND")
+        frame.libFlash = mark
+    end
+    local a = UI:GetAccent()
+    mark:SetColorTexture(a[1], a[2], a[3], 0.25)
+    mark:ClearAllPoints()
+    mark:SetPoint("TOPLEFT", 0, entry.y)
+    mark:SetPoint("TOPRIGHT", 0, entry.y)
+    mark:SetHeight(entry.height)
+    mark:Show()
+    local turn = (frame.libFlashTurn or 0) + 1
+    frame.libFlashTurn = turn
+    C_Timer.After(2, function()
+        if frame.libFlashTurn == turn then mark:Hide() end
+    end)
+end
+
+local function OpenResult(item)
+    TabSound()
+    O:Select(item.page.key)
+    if not item.entry then return end
+    -- The row a little below the top, so what heads it stays in view.
+    item.page.holder.barScrollTo(-item.entry.y - 2 * ROW_H)
+    Flash(item.entry)
+end
+
+local function ResultRow(parent)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetHeight(LINK_H)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.name = UI:Text(row, 0)
+    row.name:SetPoint("LEFT", 8, 0)
+    row.name:SetTextColor(0.4, 0.75, 1)
+    row.where = UI:Text(row, -1)
+    row.where:SetPoint("LEFT", row.name, "RIGHT", 12, 0)
+    row.where:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.where:SetJustifyH("LEFT")
+    row.where:SetWordWrap(false)
+    row.where:SetTextColor(0.7, 0.7, 0.7)
+    row:SetScript("OnClick", function(s) OpenResult(s.item) end)
+    UI:Tooltip(row, function(tip, s)
+        if #s.item.tip == 0 then return false end
+        tip:AddLine(s.item.label, 1, 1, 1)
+        for _, line in ipairs(s.item.tip) do tip:AddLine(line, 0.8, 0.8, 0.8, true) end
+    end)
+    return row
+end
+
+-- Lists what the query finds in place of the page; an empty query brings the page back.
+local function ShowResults(query)
+    local s = O.search
+    if not query:find("%S") then
+        if s.active then O:Select(O.tab) end
+        return
+    end
+    s.active = true
+    for _, page in ipairs(PAGES) do
+        page.holder:Hide()
+        if page.resetButton then page.resetButton:Hide() end
+    end
+    local found = Matches(query)
+    for i, item in ipairs(found) do
+        local row = s.rows[i]
+        if not row then
+            row = ResultRow(s.list)
+            row:SetPoint("TOPLEFT", 0, -(i - 1) * (LINK_H + 2))
+            row:SetPoint("RIGHT", s.list, "RIGHT", 0, 0)
+            s.rows[i] = row
+        end
+        row.item = item
+        row.name:SetText(item.label)
+        row.where:SetText(item.where)
+        row:Show()
+    end
+    for i = #found + 1, #s.rows do s.rows[i]:Hide() end
+    s.none:SetShown(#found == 0)
+    s.list:SetHeight(math.max(1, #found * (LINK_H + 2)))
+    s.holder:Show()
+    s.holder.barScrollTo(0)
+end
+
+local function BuildSearch(p)
+    local s = { rows = {} }
+    O.search = s
+    s.box = UI:Edit(p, NAV_W, 22, { placeholder = L["Search Options"] })
+    s.box:SetPoint("TOPLEFT", 12, PAGE_TOP)
+    s.box:HookScript("OnTextChanged", function(eb) ShowResults(eb:GetText()) end)
+    UI:AddClearButton(s.box)
+    s.holder = CreateFrame("ScrollFrame", nil, p)
+    s.holder:SetPoint("TOPLEFT", PAGE_LEFT, PAGE_TOP)
+    s.holder:SetPoint("BOTTOMRIGHT", -16 - BAR_COL, 12)
+    s.list = CreateFrame("Frame", nil, s.holder)
+    s.list:SetSize(O.PAGE_W, 1)
+    s.holder:SetScrollChild(s.list)
+    s.holder.libBarInset = -BAR_COL
+    UI:AttachScrollbar(s.holder, nil, s.holder, { top = 0, bottom = 0 }, s.list)
+    s.none = UI:Text(s.list, 0)
+    s.none:SetPoint("TOPLEFT", 8, -4)
+    s.none:SetText(L["No options match."])
+    s.none:SetTextColor(0.7, 0.7, 0.7)
+    s.holder:Hide()
+end
+
+-- Ends a search: the results go, and the box is emptied.
+local function EndSearch()
+    local s = O.search
+    if not (s and s.active) then return end
+    s.active = false
+    s.holder:Hide()
+    -- Emptied by a click elsewhere; a box the player emptied keeps the cursor.
+    if s.box:GetText() ~= "" then
+        s.box:SetText("")
+        s.box:ClearFocus()
+    end
+end
+
 local function ResetCategory(cat)
     for _, child in ipairs(cat.children) do
         if child.reset and Visible(child) then child.reset() end
@@ -718,7 +954,7 @@ local function LayoutNav()
         page.nav:SetShown(shown)
         if shown then
             page.nav:ClearAllPoints()
-            page.nav:SetPoint("TOPLEFT", 12 + (page.parent and SUB_INDENT or 0), PAGE_TOP - y)
+            page.nav:SetPoint("TOPLEFT", 12 + (page.parent and SUB_INDENT or 0), PAGE_TOP - SEARCH_H - y)
             y = y + (page.parent and SUB_ROW_H or NAV_ROW_H)
         end
         if page.cat then
@@ -732,6 +968,7 @@ end
 function O:Select(key)
     local page = BY_KEY[key]
     if not page or not Visible(page) then page = PAGES[1] end
+    EndSearch()
     self.tab = page.key
     self.open = page.parent or (page.cat and page.key) or nil
     for _, p in ipairs(PAGES) do
@@ -828,6 +1065,7 @@ function O:Init()
         local f = CreateFrame("Frame", nil, holder)
         f:SetSize(O.PAGE_W, 1)
         f.y = 0
+        f.libPage = page
         holder:SetScrollChild(f)
         page.frame, page.holder = f, holder
         if page.cat then BuildLinks(f, page) else page.build(f) end
@@ -843,7 +1081,8 @@ function O:Init()
     end
     -- Tall enough for the list with its longest category open, and the reset button under it.
     -- No taller than MAX_HEIGHT: a page taller than that scrolls.
-    local navH = topRows * NAV_ROW_H + mostChildren * SUB_ROW_H
+    local navH = SEARCH_H + topRows * NAV_ROW_H + mostChildren * SUB_ROW_H
+    BuildSearch(p)
     p:SetHeight(math.min(MAX_HEIGHT, math.max(-PAGE_TOP + tallest, -PAGE_TOP + navH + 12 + 24 + 12)))
 
     if host.resetAll then
@@ -858,7 +1097,7 @@ function O:Init()
     p:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_MAINMENU_OPEN)
         O:Refresh()
-        O:Select(O.tab) -- pages can come and go (visible) while the window is closed
+        O:Select(O.tab) -- pages can come and go (visible) while the window is closed; a search left open ends
     end)
     p:SetScript("OnHide", function()
         UI:CloseMenu()

@@ -437,8 +437,8 @@ Page({ key = "tt_orders", parent = "tooltips", label = "Crates and Writs", build
     desc = "What a Waylaid Crate pays and the cheapest way to fill it; what a Craftsman's Writ's item costs you." })
 Page({ key = "fishing", label = "One-Click Fishing", build = O.BuildFishing, reset = O.ResetFishing })
 Page({ key = "integrations", label = "Integrations", cat = true })
-Page({ key = "int_auctionator", parent = "integrations", label = "Auctionator", build = O.BuildIntAuctionator,
-    reset = O.ResetIntAuctionator })
+Page({ key = "int_prices", parent = "integrations", label = "Auction Prices", build = O.BuildIntPrices,
+    reset = O.ResetIntPrices })
 Page({ key = "int_blackwater", parent = "integrations", label = "Blackwater Forever", build = O.BuildIntBlackwater })
 Page({ key = "int_waypoints", parent = "integrations", label = "Waypoints", build = O.BuildIntWaypoints,
     reset = O.ResetIntWaypoints })

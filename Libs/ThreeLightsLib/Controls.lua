@@ -32,6 +32,7 @@ end
 -- Shows the game tooltip while the mouse is over w. fill is a line of text, or a function(tooltip, w) that adds the
 -- lines (returning false shows nothing). anchor: GameTooltip's anchor, "ANCHOR_RIGHT" when not given.
 function UI:Tooltip(w, fill, anchor)
+    w.libTip = fill -- read by the options window's search
     -- A disabled button gets no hover events unless asked, and its tooltip is often why it is disabled.
     if w.SetMotionScriptsWhileDisabled then w:SetMotionScriptsWhileDisabled(true) end
     w:HookScript("OnEnter", function(s)

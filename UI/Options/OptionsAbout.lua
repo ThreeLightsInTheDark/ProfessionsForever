@@ -11,10 +11,10 @@ local LINKS = {
 }
 
 local WORKS_WITH = {
-    { "Auctionator", "prices and cost totals" },
+    { "Auctionator, Advanced Market Tool", "prices and cost totals" },
     { "Syndicator", "live bank counts and other characters' inventory" },
     { "Questie", "vendor locations" },
-    { "Polestar, WaypointUI & TomTom", "waypoints" },
+    { "Polestar, Shortest Path Forever, WaypointUI & TomTom", "waypoints" },
     { "EllesmereUI", "window skin" },
 }
 

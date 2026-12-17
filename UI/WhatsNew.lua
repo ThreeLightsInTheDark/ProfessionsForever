@@ -7,6 +7,13 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.11.4"] = {
+        { "INV_Misc_Map_01", "Shortest Path Forever", "Waypoints can now go to Shortest Path Forever, which plans the journey there and marks the nameplate of who you are sent to. Options, Integrations, Waypoints." },
+        { "INV_Misc_Coin_02", "Prices Without Auctionator", "What vendors charge for reagents and recipes is now built in, and auction prices can come from Advanced Market Tool. Options, Integrations, Auction Prices picks the source." },
+        { "INV_Misc_Wrench_01", "Search the Options", "A Search Options box above the page list finds a setting by its name, its page or its tooltip. Click a result to open its page at that setting." },
+        { "INV_Crate_01", "Writs by Delivery Zone", "Crates and Writs lists your writs under the zone they are delivered in, so one trip covers a zone. The Zones dropdown sets the order or turns the grouping off." },
+        { "INV_Misc_Gift_02", "And More", "A waypoint button on Shopping List rows a vendor sells, a cost breakdown when you hover a Skill Up Route total, bags and bank counts on reagent cards, and more trainers seen on Zephras Isle." },
+    },
     ["0.11.0"] = {
         { "INV_Misc_Map_01", "Leveling Guides", "The Skill Up Route window now works out a leveling route for your own character, no other addon needed: the recipes you know, the ones trainers teach and vendors sell, the parts worth making on the way, and the tools you need first. Pick the cheapest route at your prices, the most profit after selling what you make, or the fewest crafts. It works for a profession you haven't learned yet, or one of your other characters', too." },
         { "INV_Crate_01", "A Whole Rank in One Trip", "The rank you are leveling comes first, with everything it takes in total. Queue to Skill N puts all of it on the Crafting Queue, so the Shopping List and Transfer Planner cover it at once, and each step stops at the skill it ends at. Hover a step for what its crafts sell for and its profit or loss." },

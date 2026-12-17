@@ -3,42 +3,109 @@ local L = FP.L
 local P = {}
 FP.Prices = P
 
--- Prices: Auctionator's auction prices and how old they are, vendor prices, what a crafted reagent costs to make,
--- and a recipe's cost and profit from them.
+-- Prices: the auction prices of Auctionator or Advanced Market Tool and how old they are, vendor prices (the addon's
+-- own, and Auctionator's), what a crafted reagent costs to make, and a recipe's cost and profit from them.
 
 local CALLER = "ProfessionsForever"
 
-local function API() return FP.db.useAuctionator and _G.Auctionator and Auctionator.API and Auctionator.API.v1 end
+-- Advanced Market Tool's public API (AdvancedMarketTool.API, in its Compat.lua).
+local function MarketTool()
+    local api = _G.AdvancedMarketTool and AdvancedMarketTool.API
+    if api and type(api.GetPrice) == "function" then return api end
+end
 
-function P:Available() return API() ~= nil end
+-- Auctionator's API. Without Auctionator, Advanced Market Tool puts a stand-in under its name: that one is not
+-- Auctionator (its vendor price is what a vendor pays, not what one charges), and its prices are read directly.
+local function AuctionatorAPI()
+    local api = _G.Auctionator and Auctionator.API and Auctionator.API.v1
+    local tool = MarketTool()
+    if api and not (tool and type(tool.StandInActive) == "function" and tool.StandInActive()) then return api end
+end
 
--- Asks Auctionator to say when its prices change (a full scan finished, or a search's prices were processed), so the
--- windows showing prices redraw with them. Registered once, when Auctionator is in use: at login, or when the Use
--- Auctionator switch is turned on. While it is off again, the updates are ignored.
-local watching = false
+-- The price sources in Automatic's order, with whether each can be read now. FP.db.priceSource picks one; "auto",
+-- or a pick that can't be used, takes the first usable one.
+local SOURCES = {
+    { key = "auctionator", name = "Auctionator", usable = function() return AuctionatorAPI() ~= nil end },
+    { key = "amt", name = "Advanced Market Tool", usable = function() return MarketTool() ~= nil end },
+}
+P.SOURCES = SOURCES
+
+-- The source prices come from: "auctionator", "amt", or nil with none or with Use Auction Prices off.
+local function Source()
+    if not FP.db.useAuctionator then return end
+    local pick = FP.db.priceSource
+    for _, s in ipairs(SOURCES) do
+        if s.key == pick and s.usable() then return pick end
+    end
+    for _, s in ipairs(SOURCES) do
+        if s.usable() then return s.key end
+    end
+end
+function P:Source() return Source() end
+
+function P:Available() return Source() ~= nil end
+
+-- For the options: where prices come from and why, and whether that is the source asked for.
+function P:SourceStatus()
+    if not FP.db.useAuctionator then return "", true end
+    local pick, source = FP.db.priceSource, Source()
+    local parts = {}
+    local fellBack = pick ~= "auto" and source ~= pick
+    for _, s in ipairs(SOURCES) do
+        if fellBack and s.key == pick then
+            parts[1] = L["%s isn't loaded."]:format(s.name)
+            if source then parts[2] = L["Automatic is used instead."] end
+        end
+    end
+    for _, s in ipairs(SOURCES) do
+        if s.key == source then parts[#parts + 1] = L["Prices come from %s."]:format(s.name) end
+    end
+    if source == "amt" then
+        parts[#parts + 1] = L["Advanced Market Tool has one price for every random enchantment of an item, and no scan time or neutral auction house prices. Its prices may be the neutral auction house's after a scan there, by you or by a player it shares prices with."]
+    elseif not source then
+        parts[#parts + 1] = L["Auctionator or Advanced Market Tool is needed for prices."]
+    end
+    return table.concat(parts, " "), source ~= nil and not fellBack
+end
+
+-- Asks each source to say when its prices change (Auctionator: a full scan finished, or a search's prices were
+-- processed), so the windows showing prices redraw with them. Registered once with each: at login, or when the
+-- options change. Updates from a source that isn't the one in use are ignored.
+local watching = {}
 function P:WatchScans()
-    local api = API()
-    if watching or not (api and api.RegisterForDBUpdate) then return end
-    watching = pcall(api.RegisterForDBUpdate, CALLER, function()
-        if API() then FP:Changed("prices") end
-    end)
+    local api, tool = AuctionatorAPI(), MarketTool()
+    if api and api.RegisterForDBUpdate and not watching.auctionator then
+        watching.auctionator = pcall(api.RegisterForDBUpdate, CALLER, function()
+            if Source() == "auctionator" then FP:Changed("prices") end
+        end)
+    end
+    if tool and type(tool.RegisterForUpdates) == "function" and not watching.amt then
+        watching.amt = pcall(tool.RegisterForUpdates, function()
+            if Source() == "amt" then FP:Changed("prices") end
+        end)
+    end
 end
 FP:RegisterEvent("PLAYER_LOGIN", function() P:WatchScans() end)
 
--- Auctionator's last-scan lowest buyout for one item, in copper; nil when unavailable or never scanned. With `link`
--- the price is that exact item's: gear with a random enchantment ("of the Bear") shares its ID with every other
--- enchantment of it, and their prices differ widely. The price is your faction's auction house's: one Auctionator
--- last saw at the neutral auction house is passed over for the home price kept from before (Core/NeutralPrices.lua).
+-- The source's last-seen lowest buyout for one item, in copper; nil when unavailable or never seen. With `link` the
+-- price is that exact item's: gear with a random enchantment ("of the Bear") shares its ID with every other
+-- enchantment of it, and their prices differ widely. Advanced Market Tool keeps one price per item ID, so there a
+-- link gets the ID's. Auctionator's price is your faction's auction house's: one it last saw at the neutral auction
+-- house is passed over for the home price kept from before (Core/NeutralPrices.lua).
 function P:Unit(itemID, link)
-    local api = API()
-    if not api then return nil end
+    local source = Source()
     local ok, price
-    if link then
-        ok, price = pcall(api.GetAuctionPriceByItemLink, CALLER, link)
-    else
-        local kept = self:KeptHome(itemID)
-        if kept then return kept > 0 and kept or nil end
-        ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, itemID)
+    if source == "amt" then
+        ok, price = pcall(MarketTool().GetPrice, itemID)
+    elseif source == "auctionator" then
+        local api = AuctionatorAPI()
+        if link then
+            ok, price = pcall(api.GetAuctionPriceByItemLink, CALLER, link)
+        else
+            local kept = self:KeptHome(itemID)
+            if kept then return kept > 0 and kept or nil end
+            ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, itemID)
+        end
     end
     if ok and type(price) == "number" and price > 0 then return price end
 end
@@ -61,15 +128,16 @@ function P:AddUnitLine(tip, itemID, unit)
 end
 
 ---------------------------------------------------------------------------
--- How old the prices are (Options, Integrations, Auctionator: Show How Old Auction Prices Are)
+-- How old the prices are (Options, Integrations, Auction Prices: Show How Old Auction Prices Are)
 ---------------------------------------------------------------------------
 local OLD, FRESH = FP.CODE.bad, FP.CODE.dim
 
--- Seconds since Auctionator's last full scan of the auction house; nil when it has run none, or the option is off.
+-- Seconds since Auctionator's last full scan of the auction house; nil when it has run none, the option is off, or
+-- prices come from Advanced Market Tool, which publishes no scan time.
 -- The times are Auctionator's own saved state, not part of its API (it keeps one per kind of full scan, by game
 -- version), so an update of it may rename them: no age is shown then.
 function P:ScanAge()
-    if not (API() and FP.db.priceAge) then return end
+    if not (Source() == "auctionator" and FP.db.priceAge) then return end
     local state = Auctionator.SavedState
     if not state then return end
     local at = math.max(state.TimeOfLastGetAllScan or 0, state.TimeOfLastReplicateScan or 0, state.TimeOfLastBrowseScan or 0)
@@ -84,12 +152,22 @@ function P:ScanText()
         .. L["Auction Scan: %s Ago"]:format(FP.Cooldowns.Format(age)) .. "|r"
 end
 
--- Days since Auctionator last saw the item at auction (a search counts, not just a full scan), when that makes its
+-- Days since the source last saw the item at auction (a search counts, not just a full scan), when that makes its
 -- price old: a day or more, and at least Prices Are Old After. Nil for a fresh price, one with no age, or the option off.
 function P:OldDays(itemID)
-    local api = API()
-    if not (api and FP.db.priceAge and api.GetAuctionAgeByItemID) then return end
-    local ok, days = pcall(api.GetAuctionAgeByItemID, CALLER, itemID)
+    local source = Source()
+    if not (source and FP.db.priceAge) then return end
+    local ok, days
+    if source == "amt" then
+        local tool = MarketTool()
+        if type(tool.GetPriceAge) ~= "function" then return end
+        ok, days = pcall(tool.GetPriceAge, itemID) -- seconds
+        days = ok and type(days) == "number" and math.floor(days / 86400)
+    else
+        local api = AuctionatorAPI()
+        if not api.GetAuctionAgeByItemID then return end
+        ok, days = pcall(api.GetAuctionAgeByItemID, CALLER, itemID)
+    end
     if ok and type(days) == "number" and days >= 1 and days * 24 >= FP.db.priceStaleHours then return days end
 end
 
@@ -100,17 +178,34 @@ function P:AgeNote(itemID)
     return " " .. OLD .. (days == 1 and L["(1 Day Old)"] or L["(%d Days Old)"]:format(days)) .. "|r"
 end
 
+-- What a vendor charges for one, in copper; nil for an item no vendor is known to sell. In order: the price you saw
+-- in a vendor's window (your reputation discount is in it), the one Auctionator saw there (with Use Auction Prices
+-- on; Advanced Market Tool has none, its vendor price is what a vendor pays), a price reviewed by hand for a vendor
+-- that serves you (FP.VendorSeen), and the game's own (FP.VendorPrices, Data/VendorPrices.lua) for a recipe item or
+-- a reagent a known vendor sells without a limit. It needs no auction prices.
 function P:VendorUnit(itemID)
-    local api = API()
-    if not (api and api.GetVendorPriceByItemID) then return nil end
-    local ok, price = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
-    if ok and type(price) == "number" and price > 0 then return price end
+    local W = FP.Waypoint
+    local price = W:VendorPrice(itemID)
+    if price then return price end
+    local api = FP.db.useAuctionator and AuctionatorAPI()
+    if api and api.GetVendorPriceByItemID then
+        local ok, seen = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
+        if ok and type(seen) == "number" and seen > 0 then return seen end
+    end
+    local seen = FP.VendorSeen[itemID]
+    if seen and W:VendorServes(seen[2]) then return seen[1] end
+    if FP.RecipeItems[itemID] or W:SoldWithoutLimit(itemID) then return FP.VendorPrices[itemID] end
+end
+
+-- The vendor's price as a cost: costs are only worked out with auction prices to go with it.
+local function CostVendor(itemID)
+    return Source() and P:VendorUnit(itemID) or nil
 end
 
 -- What one of the item costs to buy: the cheaper of the vendor and auction prices, and which ("vendor" | "auction");
 -- nil when neither is known. A tie goes to the vendor.
 function P:BuyUnit(itemID)
-    local vendor, auction = self:VendorUnit(itemID), self:Unit(itemID)
+    local vendor, auction = CostVendor(itemID), self:Unit(itemID)
     if vendor and not (auction and auction < vendor) then return vendor, "vendor" end
     if auction then return auction, "auction" end
 end
@@ -180,7 +275,7 @@ function Resolve(itemID, depth, visiting)
     local hit = cache[itemID]
     if hit ~= nil then return hit or nil, false end
     local best
-    local vendor, auction = P:VendorUnit(itemID), P:Unit(itemID)
+    local vendor, auction = CostVendor(itemID), P:Unit(itemID)
     if vendor then best = { unit = vendor, source = "vendor" } end
     if auction and not (best and best.unit <= auction) then best = { unit = auction, source = "auction" } end
     local cut = false

@@ -335,7 +335,7 @@ local function UpdateValues(d, it)
     }
     local notes = { vendor = "" }
     if not priced then
-        notes.disenchant, notes.auction = L["Needs Auctionator for prices"], L["Needs Auctionator for prices"]
+        notes.disenchant, notes.auction = L["Needs Auctionator or Advanced Market Tool for prices"], L["Needs Auctionator or Advanced Market Tool for prices"]
     else
         notes.disenchant = v.unpriced > 0 and L["%d results without a price"]:format(v.unpriced) or ""
         notes.auction = it.bound and L["Soulbound, can't be sold"] or (not v.auction and L["No auction price"]) or ""

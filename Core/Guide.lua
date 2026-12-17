@@ -1005,7 +1005,7 @@ function Guide:Price(route, c)
     local function Bracket(cap)
         local b = byCap[cap]
         if not b then
-            b = { cap = cap, cost = 0, spend = 0, sales = 0, learn = 0, items = {}, byItem = {}, recipes = {} }
+            b = { cap = cap, cost = 0, spend = 0, sales = 0, learn = 0, train = 0, items = {}, byItem = {}, recipes = {} }
             byCap[cap] = b
             brackets[#brackets + 1] = b
         end
@@ -1108,10 +1108,10 @@ function Guide:Price(route, c)
             route.spend, route.sales = route.spend + s.cost + (s.learnCost or 0), route.sales + sold
             route.unpriced = route.unpriced or s.unpriced
         elseif s.kind == "rank" then
-            -- Training it is paid once, counted with the learning.
+            -- Training it is paid once, counted with the learning (b.learn); b.train is its share of that.
             s.cost, s.book, s.classic = c.rankCost(route.skillLine, s)
             if s.cost then
-                b.learn = b.learn + s.cost
+                b.learn, b.train = b.learn + s.cost, b.train + s.cost
                 route.cost, route.spend = route.cost + s.cost, route.spend + s.cost
             end
         elseif s.kind == "buy" then

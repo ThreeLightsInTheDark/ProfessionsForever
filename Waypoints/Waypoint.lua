@@ -88,6 +88,14 @@ local function PolestarEnabled()
     return ok and on and true or false
 end
 
+-- Shortest Path Forever's public API (ShortestPathForever.API, documented in its docs/api.md). Versions 1 and 2 are
+-- the known ones: a later one is left alone, as its documentation asks of callers.
+local function ShortestPathAPI()
+    local api = _G.ShortestPathForever and ShortestPathForever.API
+    if api and (api.version == 1 or api.version == 2) and type(api.NavigateRoute) == "function"
+        and type(api.Cancel) == "function" and type(api.CurrentStop) == "function" then return api end
+end
+
 -- WaypointUI's public API (WaypointUIAPI.Navigation, documented in its API.lua).
 local function WaypointUINav()
     local api = C_AddOns.IsAddOnLoaded("WaypointUI") and _G.WaypointUIAPI and WaypointUIAPI.Navigation
@@ -112,6 +120,7 @@ end
 -- "auto", or a pick that can't be used, takes the first usable one.
 local NAVIGATORS = {
     { key = "polestar", name = "Polestar", usable = PolestarEnabled },
+    { key = "shortestpath", name = "Shortest Path Forever", usable = function() return ShortestPathAPI() ~= nil end },
     { key = "waypointui", name = "WaypointUI", usable = function() return WaypointUINav() ~= nil end },
     { key = "tomtom", name = "TomTom", usable = TomTomInstalled },
 }
@@ -158,6 +167,8 @@ function W:NavigatorStatus()
     if nav == "polestar" then
         parts[#parts + 1] = L[tomtom and "Using Polestar: its \"Follow TomTom's arrow\" setting is on."
             or "Using Polestar: its \"Let other addons set waypoints\" setting is on."]
+    elseif nav == "shortestpath" then
+        parts[#parts + 1] = L["Using Shortest Path Forever."]
     elseif nav == "waypointui" then
         parts[#parts + 1] = L["Using WaypointUI."]
     elseif nav == "tomtom" then
@@ -170,7 +181,7 @@ function W:NavigatorStatus()
     elseif pick == "auto" and PolestarAPI() then
         parts[#parts + 1] = L["Polestar's \"Let other addons set waypoints\" setting is off, so waypoints can't be set. Turn it on in Polestar's options."]
     else
-        parts[#parts + 1] = L["Polestar, WaypointUI or TomTom is needed for waypoints."]
+        parts[#parts + 1] = L["Polestar, Shortest Path Forever, WaypointUI or TomTom is needed for waypoints."]
     end
     return table.concat(parts, " "), nav ~= nil and not fellBack
 end
@@ -178,7 +189,7 @@ end
 -- For commands: explains what is missing when there is no navigator.
 function W:CheckNav()
     if Navigator() then return true end
-    FP:Print(L["Polestar, WaypointUI or TomTom is needed for waypoints."])
+    FP:Print(L["Polestar, Shortest Path Forever, WaypointUI or TomTom is needed for waypoints."])
 end
 
 function W:Available(recipeID)
@@ -270,6 +281,7 @@ local active
 -- How close counts as arriving, in yards: the navigator's own distance where it has one, else 5.
 -- TomTom: its "Clear waypoint distance" setting (0: it never clears them, and neither do we).
 -- Polestar: the radius its arrow shows Arrived within (Polestar.Nav.DEFAULT_RADIUS, an internal; 5 if it goes).
+-- Shortest Path Forever ends its journey itself, at its own "Arrival distance" setting: 0, so we never do.
 -- WaypointUI has no such distance.
 local ARRIVE_YARDS = 5
 local function ArriveYards(mine)
@@ -279,6 +291,8 @@ local function ArriveYards(mine)
     elseif mine.polestar then
         local r = Polestar.Nav and Polestar.Nav.DEFAULT_RADIUS
         return type(r) == "number" and r or ARRIVE_YARDS
+    elseif mine.shortestpath then
+        return 0
     end
     return ARRIVE_YARDS
 end
@@ -325,6 +339,8 @@ function W:Clear()
                 pcall(N.ReleaseTarget)
             end
         end
+    elseif active.shortestpath then
+        pcall(ShortestPathAPI().Cancel, OWNER) -- clears only a journey of ours; it refuses once ours is gone
     elseif active.waypointui then
         if IsOurWaypointUI() then pcall(WaypointUINav().ClearUserNavigation) end
     elseif _G.TomTom and TomTom.RemoveWaypoint then
@@ -396,23 +412,55 @@ local function WatchRoute(mine, title)
     end)
 end
 
-local function Place(uiMap, x, y, title)
+-- [trainer entry] = its NPC id: W:TrainersFor hands the entries out as they are stored, and those carry no id.
+local trainerIds = setmetatable({}, { __mode = "k" })
+W.trainerIds = trainerIds
+
+-- The NPC a candidate stands for, for a navigator that marks it (Shortest Path Forever): a vendor, trainer or
+-- banker, or the creature that drops a recipe. None for a quest (its id is the quest's), an object, or a dungeon's
+-- entrance standing in for what is inside.
+local function NpcOf(pick)
+    if pick.quest or pick.kind == "O" or pick.dungeon then return end
+    return pick.id or trainerIds[pick]
+end
+W.NpcOf = NpcOf
+
+-- Says in chat that the navigator refused the waypoint.
+local function Refused(nav)
+    for _, n in ipairs(NAVIGATORS) do
+        if n.key == nav then FP:Print(L["%s didn't take the waypoint."]:format(n.name)) end
+    end
+end
+
+-- `npc` is the ID of the NPC standing there, when there is one. Returns whether the waypoint was placed; when the
+-- navigator refuses it, chat says so.
+local function Place(uiMap, x, y, title, npc)
     W:Clear()
     local nav = Navigator()
     local mine
     if nav == "polestar" then
-        if not PolestarAPI().Navigate(OWNER, uiMap, x, y, title) then return end
+        if not PolestarAPI().Navigate(OWNER, uiMap, x, y, title) then return Refused(nav) end
         mine = { polestar = true, title = title }
         HookArrow()
+    elseif nav == "shortestpath" then
+        -- It takes no journey in combat, with its journeys turned off, or where the player has no map position.
+        -- With `npc` it marks that NPC's nameplate while the journey runs, and takes the floor the NPC stands on.
+        local ok, took = pcall(ShortestPathAPI().NavigateRoute, OWNER, { { map = uiMap, x = x, y = y, title = title, npc = npc } })
+        if not (ok and took) then
+            FP:Print(L[InCombatLockdown() and "Shortest Path Forever takes no waypoint in combat. Set it again after the fight."
+                or "Shortest Path Forever didn't take the waypoint. Its journeys may be turned off in its settings."])
+            return
+        end
+        mine = { shortestpath = true }
     elseif nav == "tomtom" then
         -- No clear or arrival distance: TomTom's own settings apply.
         local uid = TomTom:AddWaypoint(uiMap, x, y, { title = title, persistent = false, crazy = true })
-        if not uid then return end
+        if not uid then return Refused(nav) end
         mine = { uid = uid }
     elseif nav == "waypointui" then
         local ok, placed = pcall(WaypointUINav().NewUserNavigation,
             { name = title, mapID = uiMap, x = x * 100, y = y * 100, flags = WAYPOINTUI_FLAG })
-        if not (ok and placed) then return end
+        if not (ok and placed) then return Refused(nav) end
         mine = { waypointui = true }
     else
         return
@@ -428,9 +476,12 @@ local function Place(uiMap, x, y, title)
         if active ~= mine then return end
         -- Cleared or replaced in WaypointUI: ours is gone (W:Clear leaves another waypoint there alone).
         if mine.waypointui and not IsOurWaypointUI() then return W:Clear() end
+        -- Shortest Path Forever's journey of ours is over: arrived, cleared there, or replaced by another.
+        if mine.shortestpath and not ShortestPathAPI().CurrentStop(OWNER) then return W:Clear() end
         local pc, px, py = PlayerWorldPos()
         if yards > 0 and pc and pc == tc and sqrt((px - tx) ^ 2 + (py - ty) ^ 2) <= yards then W:Clear() end
     end)
+    return true
 end
 W.Place = Place
 
@@ -441,7 +492,7 @@ end
 
 -- Places a pick from PickNearest and prints nearKey (distance appended as its last argument) or farKey.
 function W.PlaceNearest(pick, dist, title, nearKey, farKey, ...)
-    Place(pick.uiMap, pick.x, pick.y, title)
+    if not Place(pick.uiMap, pick.x, pick.y, title, NpcOf(pick)) then return end
     local args = { ... }
     if dist then args[#args + 1] = dist end
     FP:Print(L[dist and nearKey or farKey]:format(unpack(args)))
@@ -453,14 +504,14 @@ end
 -- a place the nearest-first order can't know is out of reach (a level 10 and the Defias Profiteer) is clicked past.
 -- `title(where)` is the waypoint's title, `what` an optional lead for the chat line ("Coal: Name in Zone"), and
 -- `nameOf(pick)` the name of a candidate that carries none. With `stay`, asking again keeps the one it is on.
--- Returns the candidate.
+-- Returns the candidate, or nil when the navigator didn't take the waypoint.
 function W.PlaceNext(key, cands, title, what, stay)
     local n = #cands
     local at = active and active.cycle == key and (stay and math.min(active.at, n) or active.at % n + 1) or 1
     local pick = cands[at]
     local where = W.Where(pick.name or pick.npc or "?", pick.area or pick.zone)
-    Place(pick.uiMap, pick.x, pick.y, title(where, pick))
-    if active then active.cycle, active.at = key, at end
+    if not Place(pick.uiMap, pick.x, pick.y, title(where, pick), NpcOf(pick)) then return end
+    active.cycle, active.at = key, at
     local dist = W.DistanceTo(pick)
     local text = what and ("%s: %s"):format(what, where) or where
     if n > 1 then

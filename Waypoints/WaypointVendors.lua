@@ -37,6 +37,7 @@ end
 ---------------------------------------------------------------------------
 local itemVendors, recipeVendors = {}, nil -- caches, cleared when a merchant is recorded
 local unlimited = {} -- [item ID] = W:SoldWithoutLimit's answer, cleared with them
+local seenPrices = {} -- [item ID] = W:VendorPrice's answer (false for none), cleared with them
 -- [recipe ID] = W.KnownRecipeVendors' list, and [recipe ID][npc id] = W.LimitedSupply's answer: the Skill Up Route and
 -- Recipe Scout ask for every recipe of a profession. Cleared with the two above.
 local knownVendors, limitedSupply = {}, {}
@@ -254,6 +255,7 @@ end
 -- Stock is stored as ",itemID,itemID," to keep the saved file small and searchable. The recipes a vendor sells are
 -- read from it: a recipe item is in the stock like any other.
 local function RememberVendor()
+    if FP.NotVendors[W.NpcID()] then return end -- one a player put down
     local entry, npcId = W.Remember("vendors")
     if not entry then return end
     -- The window can be filtered by class, which hides items: only an unfiltered one shows the whole stock.
@@ -262,16 +264,28 @@ local function RememberVendor()
     -- The recipe items and reagents seen with a limited supply and with none: Forever's vendors don't always follow
     -- 1.12's (its fishing suppliers sell raw fish, in a limited supply).
     local limited, noLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
+    -- What one of each costs this character in copper, as ",item ID:copper,": a reputation discount is in it, and a
+    -- sold-out item keeps the price of an earlier visit. Items paid for with anything but money have none.
+    local prices = {}
+    for id, copper in (entry.prices or ""):gmatch("(%d+):([%d.]+)") do prices[tonumber(id)] = copper end
     local ids = {}
     for i = 1, GetMerchantNumItems() do
         local id = GetMerchantItemID(i)
         if id then ids[#ids + 1] = id end
         if id and (FP.RecipeItems[id] or FP.Uses.IsReagent(id)) then
-            local scarce = C_MerchantFrame.GetItemInfo(i).numAvailable >= 0
+            local info = C_MerchantFrame.GetItemInfo(i)
+            local scarce = info.numAvailable >= 0
             limited[id], noLimit[id] = scarce or nil, not scarce or nil
+            if info.price > 0 and not info.hasExtendedCost and not info.currencyID then
+                prices[id] = ("%.4f"):format(info.price / math.max(1, info.stackCount or 1)):gsub("%.?0+$", "")
+            end
         end
     end
     entry.limited, entry.noLimit = SupplyList(limited), SupplyList(noLimit)
+    local priced = {}
+    for id, copper in pairs(prices) do priced[#priced + 1] = id .. ":" .. copper end
+    table.sort(priced)
+    entry.prices = priced[1] and ("," .. table.concat(priced, ",") .. ",") or nil
     if whole then
         local absent, today = AbsentDays(entry.absent), tonumber(date("%Y%m%d"))
         for _, id in ipairs(ids) do absent[id] = nil end -- in stock now
@@ -291,6 +305,7 @@ local function RememberVendor()
     entry.items = "," .. table.concat(ids, ",") .. ","
     wipe(itemVendors)
     wipe(unlimited)
+    wipe(seenPrices)
     wipe(knownVendors)
     wipe(limitedSupply)
     recipeVendors = nil
@@ -308,7 +323,7 @@ local function VendorsForRecipe(db, recipeName, recipeID)
     for _, prefix in ipairs(RECIPE_PREFIXES) do
         for _, itemId in ipairs(items[prefix .. ": " .. recipeName] or {}) do
             for _, npcId in ipairs(db.QueryItemSingle(itemId, "vendors") or {}) do
-                if not seen[npcId] and Friendly(db, npcId) and not NotSold(recipeID, npcId) then
+                if not seen[npcId] and Friendly(db, npcId) and not NotSold(recipeID, npcId) and not FP.NotVendors[npcId] then
                     seen[npcId] = true
                     local list = W.Doubtful(recipeID, npcId) and doubtful or out
                     list[#list + 1] = npcId
@@ -386,7 +401,7 @@ end
 -- spot is a vendor spot (area) or a trainer entry (zone).
 local function SetWaypoint(spot, who, recipeName)
     local where = W.Where(who or "?", spot.area or spot.zone)
-    Place(spot.uiMap, spot.x, spot.y, ("%s (%s)"):format(where, recipeName))
+    if not Place(spot.uiMap, spot.x, spot.y, ("%s (%s)"):format(where, recipeName), W.NpcOf(spot)) then return end
     FP:Print(L["Waypoint set: %s"]:format(where))
 end
 
@@ -454,7 +469,10 @@ function W:ForRecipe(recipeID, steady, stay)
         vendorName = strtrim(vendorName)
         W.SearchNpc(db, vendorName, function(ids)
             local spot = ids[1] and Spawns(db, zoneDB, ids[1])[1]
-            if spot then return SetWaypoint(spot, vendorName, e.name) end
+            if spot then
+                spot.id = ids[1]
+                return SetWaypoint(spot, vendorName, e.name)
+            end
             FP:Print(L["No known location for %s."]:format(vendorName))
         end)
     end)
@@ -478,7 +496,7 @@ local function VendorSpots(itemID)
     if db then
         -- Recorded and shipped vendors win over Questie's spawn for the same NPC.
         for _, npcId in ipairs(db.QueryItemSingle(itemID, "vendors") or {}) do
-            if not have[npcId] and Friendly(db, npcId) then
+            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] then
                 local name = db.QueryNPCSingle(npcId, "name")
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name = npcId, name
@@ -515,6 +533,31 @@ function W:SoldWithoutLimit(itemID)
         unlimited[itemID] = known
     end
     return known
+end
+
+-- What one of the item cost at a vendor's window, in copper: the lowest price recorded at a vendor that serves you.
+-- A reagent's only counts where it is sold without a limit; a recipe item's counts either way. Nil when none was seen.
+function W:VendorPrice(itemID)
+    local price = seenPrices[itemID]
+    if price == nil then
+        price = false
+        local key, find = "," .. itemID .. ",", "," .. itemID .. ":([%d.]+),"
+        for id, v in W.Known("vendors") do
+            local copper = v.prices and tonumber(v.prices:match(find))
+            if copper and not (price and price <= copper) and Serves(id, v)
+                and (FP.RecipeItems[itemID] or NoLimit(id, v, key)) then
+                price = copper
+            end
+        end
+        seenPrices[itemID] = price
+    end
+    return price or nil
+end
+
+-- Whether the vendor is known and serves your faction.
+function W:VendorServes(npcId)
+    local v = W.KnownEntry("vendors", npcId)
+    return v ~= nil and Serves(npcId, v) and true or false
 end
 
 -- Waypoint to a vendor of the item, nearest first; asked again while it stands, the next one (W.PlaceNext).
