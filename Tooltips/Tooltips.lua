@@ -1,5 +1,6 @@
 local _, FP = ...
 local L = FP.L
+local UI = FP.UI
 
 -- The lines ProfessionsForever adds to item tooltips (bags, bank, loot window, chat links). Each feature registers a
 -- provider; the one hook here runs them in the order Options, Tooltips, General puts them in, so their lines always
@@ -95,6 +96,92 @@ function Tips:AddKeyHint(tip)
     tip:AddLine(L["Hold %s for details"]:format(self:KeyName()), 0.5, 0.5, 0.5)
 end
 
+local function QueuedProfessions(itemID)
+    local queued = {}
+    for _, recipe in ipairs(FP.Queue:Data()) do
+        for _, reagent in ipairs(recipe.reagents) do
+            if reagent.itemID == itemID and recipe.skillLine then
+                queued[recipe.skillLine] = true
+                break
+            end
+        end
+    end
+    return queued
+end
+
+local function AddReagentProfessions(tip, itemID)
+    if not FP.db.tipReagentProfessions then return end
+    local uses = FP.ReagentUses[itemID]
+    if not uses then return end
+
+    local colors = UI.STATUS_COLORS
+    local showFavorites = FP.db.tipFavoriteReagents
+    local queued = FP.db.tipTrackedReagents and QueuedProfessions(itemID)
+    local showTracked = FP.db.tipObjectiveReagents
+    local byLine, byName = {}, {}
+    for recipe, line in uses:gmatch("(%d+),%d+,(%d+)") do
+        local skillLine, recipeID = tonumber(line), tonumber(recipe)
+        if not FP.RecipeOtherFaction(recipeID) then
+            local entry = byLine[skillLine]
+            if not entry then
+                local name = C_TradeSkillUI.GetTradeSkillDisplayName(skillLine)
+                if name and name ~= "" then
+                    entry = byName[name] or { name = name, rank = 1 }
+                    byLine[skillLine], byName[name] = entry, entry
+                    if FP:Profession(skillLine) then
+                        entry.rank = math.max(entry.rank, 3)
+                    else
+                        for _, alt in ipairs(FP.Alts:Others()) do
+                            if alt.rec.professions and alt.rec.professions[skillLine] then
+                                entry.rank = math.max(entry.rank, 2)
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            if entry and entry.rank < 4 and FP:Profession(skillLine) and IsPlayerSpell(recipeID) then
+                entry.rank = 4
+            end
+            if entry then
+                if showFavorites and not entry.favorite then
+                    entry.favorite = FP.Recipes:IsFavorite(recipeID)
+                end
+                entry.queued = entry.queued or (queued and queued[skillLine])
+                if showTracked and not entry.tracked then
+                    entry.tracked = C_TradeSkillUI.IsRecipeTracked(recipeID, false)
+                end
+            end
+        end
+    end
+    local names = {}
+    for name in pairs(byName) do names[#names + 1] = name end
+    if #names == 0 then return end
+    table.sort(names, function(a, b)
+        local groupA = math.min(byName[a].rank, 3)
+        local groupB = math.min(byName[b].rank, 3)
+        if groupA ~= groupB then return groupA > groupB end
+        return a < b
+    end)
+    local palette = { colors.none, UI.ALT_COLOR, colors.partial, colors.full }
+    for i, name in ipairs(names) do
+        local entry = byName[name]
+        local label = UI.Hex(palette[entry.rank]) .. name .. "|r"
+        if entry.queued then
+            label = label .. " |TInterface\\AddOns\\ProfessionsForever\\Media\\queued-list:12:12|t"
+        end
+        if entry.tracked then
+            label = label .. " |TInterface\\AddOns\\ProfessionsForever\\Media\\tracked-check:12:12|t"
+        end
+        if entry.favorite then
+            label = label .. " |TInterface\\Common\\ReputationStar:12:12:0:0:64:64:0:32:0:32|t"
+        end
+        names[i] = label
+    end
+    tip:AddLine(L["Used in: %s"]:format(table.concat(names, ", ")), 1, 0.82, 0, true)
+    return true
+end
+
 local function Run(tip, data)
     Tips.hidden = false
     local preview = Tips.preview
@@ -103,7 +190,7 @@ local function Run(tip, data)
     -- Checked before anything tests the id: even its truth test errors while it is secret.
     if issecretvalue(itemID) then return end
     if not itemID then return end
-    local added, hidden
+    local added, hidden = AddReagentProfessions(tip, itemID)
     for _, p in ipairs(Providers()) do
         local a, h = p.add(tip, data, itemID)
         added, hidden = added or a, hidden or h
