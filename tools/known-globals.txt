@@ -2,6 +2,7 @@
 # One per line, sorted; lines starting with # are comments.
 # saved variables, slash commands and compartment callbacks. Add a name here when the code starts using a new global.
 _G
+AdvancedMarketTool
 ATTACHMENTS_MAX_RECEIVE
 ATTACHMENTS_MAX_SEND
 Auctionator
@@ -195,6 +196,7 @@ SetOverrideBindingClick
 Settings
 ShoppingTooltip1
 ShoppingTooltip2
+ShortestPathForever
 SLASH_GUILD1
 SLASH_PARTY1
 SLASH_PROFESSIONSFOREVER1

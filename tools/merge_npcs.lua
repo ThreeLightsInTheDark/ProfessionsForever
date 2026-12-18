@@ -184,10 +184,18 @@ local function newSet()
 end
 
 -- Adds one table of recordings to set, combining with what set already has for the same NPC.
+-- Vendors a player puts down (tools/not_vendors.tsv: a Repair Bot), which are no place to send anyone: left out,
+-- of the player files and of what Data/Npcs.lua already has.
+local notVendors = {}
+for line in io.lines(root .. "/tools/not_vendors.tsv") do
+    local id = line:match("^(%d+)\t")
+    if id then notVendors[tonumber(id)] = true end
+end
+
 local function add(set, source)
     for _, kind in ipairs(KINDS) do
         for id, e in pairs(type(source[kind]) == "table" and source[kind] or {}) do
-            local c = type(id) == "number" and clean(e)
+            local c = type(id) == "number" and not (kind == "vendors" and notVendors[id]) and clean(e)
             if c and kind == "trainers" and id < CLASSIC_IDS and not c.line and not professionTrainers[id] then c = nil end
             if c then
                 local old = set[kind][id]

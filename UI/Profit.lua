@@ -111,7 +111,7 @@ local function FillProfitTip(tip, info)
     else
         local why = r.status == "soulbound" and "Soulbound items can't be sold on the auction house."
             or r.status == "noItem" and "This craft makes no item that can be sold yet."
-            or "No Auctionator price for this item."
+            or "No auction price for this item."
         tip:AddLine(L[why], 0.8, 0.8, 0.8, true)
     end
     if r.status ~= "soulbound" then

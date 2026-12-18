@@ -385,7 +385,7 @@ local function CreateLeft(f)
             for _, filter in ipairs(FILTERS) do
                 local key = filter[1]
                 if key == "deWorthOnly" and not FP.Prices:Available() then
-                    out[#out + 1] = { key, L[filter[2]] .. " (" .. L["Needs Auctionator for prices"] .. ")", true }
+                    out[#out + 1] = { key, L[filter[2]] .. " (" .. L["Needs Auctionator or Advanced Market Tool for prices"] .. ")", true }
                 -- Gear for another character's Enchanting is only ever your own.
                 elseif not (key == "deShowOthers" and Recipient()) then
                     out[#out + 1] = filter

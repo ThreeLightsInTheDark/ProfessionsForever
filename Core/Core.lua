@@ -202,11 +202,12 @@ local defaults = {
     fishSwapCombat = true, -- ... when combat ends
     -- Integrations: each is used only when its addon is loaded and its switch here is on.
     guideTrainerWaypoint = true, -- queuing a Skill Up Route step whose recipe a trainer teaches now sets the waypoint to the trainer
-    navigator = "auto", -- where waypoints go: "auto" (Polestar, WaypointUI, TomTom: the first usable) or one of those (Waypoints/Waypoint.lua)
+    navigator = "auto", -- where waypoints go: "auto" (the first usable of W.NAVIGATORS) or one of those (Waypoints/Waypoint.lua)
     printRoutes = true, -- print Polestar's route to a ProfessionsForever waypoint when it has more than one step
-    useAuctionator = true, -- prices for profit, costs and the shopping list
+    useAuctionator = true, -- Use Auction Prices: prices for profit, costs and the shopping list, from priceSource
+    priceSource = "auto", -- where prices come from: "auto" (the first usable of Prices.SOURCES) or one of those (Core/Prices.lua)
     syncAuctionator = true, -- keep Auctionator's "ProfessionsForever" shopping list the same as what is still to buy
-    priceAge = true, -- how old Auctionator's prices are: the last full scan's age, and a note on a price a day or more old
+    priceAge = true, -- how old the auction prices are: the last full scan's age, and a note on a price a day or more old
     priceStaleHours = 24, -- hours after which a scan or a price counts as old
     leatherChainDepth = 1, -- leather conversions in a row the queue adds for a recipe short of leather (Core/Chain.lua)
     priceCrafted = true, -- a reagent you can craft is priced at its crafting cost when that is cheapest (Core/Prices.lua)
@@ -228,7 +229,8 @@ local defaults = {
     -- Crates and Writs (Core/Orders.lua, Panels/Orders.lua)
     orderTab = "held", -- the list the window shows: held (what your characters hold) | crates | writs (worth buying)
     orderShowDelivered = false, -- list the writs this character has delivered (they can't be delivered again) in Held
-    orderCollapsed = {}, -- [group] = true for its groups the user collapsed
+    orderCollapsed = {}, -- [group] = true for its groups the user collapsed; a delivery zone's is "group:uiMap"
+    orderZoneSort = "count", -- the order of the delivery zones writs are listed under: count | cost | rep | name, or none for no zones
     orderTooltip = true, -- the cheapest way to fill it, on a crate's or a writ's item tooltip
     cratePay = {}, -- [Sealed crate item ID] = the least Merchant's Favor a hand-in of it has paid
     writCustomers = {}, -- [writ quest ID] = { name, uiMap, x, y } of the customer, where you handed one in

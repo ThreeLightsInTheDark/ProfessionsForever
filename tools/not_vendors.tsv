@@ -1,0 +1,6 @@
+# NPCs that sell things but are no place to send anyone: a player puts them down, so they stand wherever the last
+# one was seen. Reviewed by hand. tools/gen_npcs.py takes each off every recipe in Data/RecipeSources.lua and out of
+# the vendors in Data/ClassicNpcs.lua, and writes the list as FP.NotVendors, which keeps the addon from recording them
+# and Questie's vendors from naming them. tools/merge_npcs.lua leaves them out of Data/Npcs.lua.
+# NPC ID <tab> note (name, how it is known)
+254695	Repair Bot, the camp item's: the owner, 2026-12

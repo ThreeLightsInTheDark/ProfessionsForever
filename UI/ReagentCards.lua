@@ -131,6 +131,10 @@ function UI:CreateReagentCards(d, c)
             local hidden = FP.Tooltips.hidden
             -- The normal item tooltip (with its queue block), then the window's own lines; the badges carry the counts.
             FP.Prices:AddUnitLine(GameTooltip, s.itemID)
+            -- The count on the card is bags and bank together: here they are apart, in the card's colors.
+            local full, bank = STATUS_COLORS.full, STATUS_COLORS.bank
+            GameTooltip:AddDoubleLine(L["Current Bags"], s.reagent.bags, 0.8, 0.8, 0.8, full[1], full[2], full[3])
+            GameTooltip:AddDoubleLine(L["Current Bank"], s.reagent.bank, 0.8, 0.8, 0.8, bank[1], bank[2], bank[3])
             local vendor = s.hasVendor and FP.db.tipVendor
             if vendor then
                 GameTooltip:AddLine(L["Sold by: %s"]:format(FP.Waypoint:VendorSummary(s.itemID)), 1, 0.82, 0, true)

@@ -6,7 +6,7 @@ local UI = FP.UI
 --   queue: the queue's entries; shop: the shopping list; plan: what alts can supply, or the planning mode;
 --   cooldowns: the tracked cooldowns; sends: what this character should mail other characters (Alts/Outgoing.lua),
 --   or the mailbox opening or closing; inventory: the bags or the bank, or the bank opening or closing;
---   gear: the gear in a mailbox, for Disenchanting Mode; items: an item's name or icon arrived from the server; prices: Auctionator's prices changed (Core/Prices.lua);
+--   gear: the gear in a mailbox, for Disenchanting Mode; items: an item's name or icon arrived from the server; prices: the price source's prices changed (Core/Prices.lua);
 --   camp: a camp item's shared cooldown started or ended (Core/Camp.lua);
 --   orders: Merchant's Favor, a writ delivered or what a crate pays (Core/Orders.lua); standing: reputation with
 --   the camp's faction, a writ accepted, or the Performance Bonus talent, which only its window shows;

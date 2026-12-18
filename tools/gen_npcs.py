@@ -45,6 +45,7 @@ RECIPES = ROOT / "Data" / "Recipes.lua"
 RECORDED = ROOT / "Data" / "Npcs.lua"  # players' recordings, merged by tools/merge_npcs.lua
 VENDOR_QUESTS = ROOT / "tools" / "vendor_quests.tsv"  # vendors reviewed by hand as selling a recipe only after a quest
 NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not selling a recipe a source names them for
+NOT_VENDORS = ROOT / "tools" / "not_vendors.tsv"  # NPCs reviewed by hand as vendors a player puts down: never listed
 # The reputation discount a trainer's price may have been recorded with: 10% from Honored, in 1.12 and in Forever
 # (Friendly pays the full price there, as the WhatsTraining addon found on build 1.60.1.70205).
 DISCOUNTS = (10,)
@@ -285,6 +286,16 @@ def not_sold():
         if line.strip() and not line.startswith("#"):
             spell, npc = line.split("\t")[:2]
             out.setdefault(int(spell), set()).add(int(npc))
+    return out
+
+
+def not_vendors():
+    """{npc: note} from tools/not_vendors.tsv."""
+    out = {}
+    for line in NOT_VENDORS.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            npc, note = line.split("\t")[:2]
+            out[int(npc)] = note
     return out
 
 
@@ -691,6 +702,22 @@ def generate(tables, sql, tdb):
         dropped.append(f"{spell_names.get(str(spell), '?')} ({spell}): vendors {sorted(npcs)} do not sell it"
                        + (f"; taken off {gone}" if gone else "; no source named them"))
     stats["not sold"] = (banned, dropped)
+    # Vendors a player puts down come off every recipe and out of the vendors, whatever source named them.
+    placed, unlisted = not_vendors(), []
+    for npc, note in sorted(placed.items()):
+        spells = []
+        for spell, by_kind in list(sources.by_spell.items()):
+            for kind in "VD":  # forever-db also lists a vendor as dropping what it sells
+                if by_kind.get(kind, {}).pop(npc, None) is not None and kind == "V":
+                    spells.append(spell)
+                if kind in by_kind and not by_kind[kind]:
+                    del by_kind[kind]
+            if not by_kind:
+                del sources.by_spell[spell]
+        was_vendor = out["vendors"].pop(npc, None) is not None
+        unlisted.append(f"{npc} ({note}): taken off {len(spells)} recipes" + (" and out of the vendors" if was_vendor else ""))
+    sources.limited = {(spell, npc) for spell, npc in sources.limited if npc not in placed}
+    stats["not vendors"] = (placed, unlisted)
     stats["supply"] = apply_supply(sources, item_spell, lambda spell: spell_names.get(str(spell), "?"))
     stats["undiscounted"] = len(undiscounted)
     tagged = recipe_sources.tags(tables, recipes, classic_spells, classic_learn, forever_learn, DISCOUNTS)
@@ -767,6 +794,19 @@ def render_not_sold(banned):
     ]
     for spell in sorted(banned):
         lines.append(f'    [{spell}] = ",{",".join(map(str, sorted(banned[spell])))},",')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def render_not_vendors(placed):
+    lines = [
+        "",
+        "-- [npc ID] = true: vendors a player puts down, which stand wherever the last one was seen, reviewed by hand",
+        "-- (tools/not_vendors.tsv). No source above names them; the addon doesn't record them or take them from Questie.",
+        "FP.NotVendors = {",
+    ]
+    for npc in sorted(placed):
+        lines.append(f"    [{npc}] = true, -- {placed[npc]}")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -880,6 +920,7 @@ def main():
         tables, load_dump(download_dump(args.refresh), SQL_TABLES), load_dump(download_tdb(), TDB_TABLES))
     corrections = stats.pop("recorded")
     banned, dropped = stats.pop("not sold")
+    placed, unlisted = stats.pop("not vendors")
     undiscounted = stats.pop("undiscounted")
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
@@ -891,6 +932,9 @@ def main():
         print("  " + line)
     print(f"{len(dropped)} recipes with a vendor reviewed as not selling them ({NOT_SOLD.name}):")
     for line in dropped:
+        print("  " + line)
+    print(f"{len(unlisted)} vendors a player puts down, never listed ({NOT_VENDORS.name}):")
+    for line in unlisted:
         print("  " + line)
     print(f"{len(supply)} vendor supplies corrected from players' recordings ({RECORDED.name}):")
     for line in supply:
@@ -907,7 +951,7 @@ def main():
     print(f"{undiscounted} recipes had a 1.12 trainer price recorded with the Honored discount: put back to the trainer's own")
     texts = {TARGET: render(out, build),
              SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version)) + render_learn(trainer_learn)
-                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned)
+                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned) + render_not_vendors(placed)
                       + render_vendor_quests(vendor_quests())}
     for target, text in texts.items():
         old = target.read_text(encoding="utf-8") if target.exists() else ""

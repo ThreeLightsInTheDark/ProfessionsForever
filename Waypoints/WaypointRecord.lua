@@ -137,8 +137,13 @@ function W.Usable(entry, kind, id)
     return shipped ~= nil and shipped[faction:lower()] == true
 end
 
+-- A vendor a player puts down (FP.NotVendors, from tools/not_vendors.tsv: a Repair Bot): never recorded, and one
+-- recorded before that list had it is never listed.
+local function Placed(kind, npcId) return kind == "vendors" and FP.NotVendors[npcId] end
+
 -- A recorded or shipped entry; yours win.
 function W.KnownEntry(kind, npcId)
+    if Placed(kind, npcId) then return end
     return FP.db[kind][npcId] or FP.NpcData[kind][npcId]
 end
 
@@ -152,7 +157,7 @@ function W.Known(kind)
             if id == nil then
                 if tbl == shipped then return end
                 tbl = shipped
-            elseif tbl == mine or not mine[id] then
+            elseif (tbl == mine or not mine[id]) and not Placed(kind, id) then
                 return id, entry
             end
         end

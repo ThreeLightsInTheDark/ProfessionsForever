@@ -3,6 +3,7 @@ ThreeLightsLib: the scrolling list with columns (UI:List).
 ]]
 local _, ns = ...
 local UI = ns.UI
+local L = ns.LibHost.L
 
 ---------------------------------------------------------------------------
 -- Scrolling list with columns.
@@ -26,7 +27,14 @@ local UI = ns.UI
 --   the table that state is kept in ([key] = true), so an addon can save it (list.collapsed may be swapped for
 --   another table before SetRows); opts.onToggle(key, collapsed). libLevel = 2 makes a smaller heading inside the
 --   level 1 heading above it, indented: collapsing a level 1 heading hides its level 2 headings too, and its count
---   is every row under it.
+--   is every row under it. libCollapseAll on a level 1 heading gives it a button at its right that collapses every
+--   level 2 heading under it, or opens them all once none is open; list:CollapseAll(heading, collapsed) does the same.
+-- col.align = "RIGHT" (or "CENTER") sets a column's text, and its title, against that side.
+-- col.hidden leaves a column out, its width going to the column that fills; it may be changed at any time, as may a
+--   title with list:SetTitle(i, text). A column hidden or shown takes effect at the next SetRows or Refresh.
+-- A host's own widgets in a row: opts.rowBuild(row) runs once for each row made (row.cells[c] and row.buttons[c] are
+--   the column's text and button, to anchor to), and opts.rowFill(row, item, i) each time row i is drawn: item is
+--   its data row (a heading's too), or nil for a row with nothing to show.
 ---------------------------------------------------------------------------
 -- An item's icon as text, with a space after it, or "" when link is not an item link. From the game's built-in item
 -- data, so it shows before the item itself has loaded.
@@ -87,6 +95,7 @@ function UI:List(parent, opts)
     list.libRowMenus = true  -- menus opened for its rows open at the mouse (UI:OpenMenu)
     UI:Skin(list, "panel")
     list.rows, list.data, list.view, list.source, list.columns = {}, {}, {}, {}, opts.columns
+    list.counts, list.subs = {}, {}
     list.collapsed = opts.collapsed or {}
     list.header = CreateFrame("Frame", nil, list)
     list.header:SetPoint("TOPLEFT", 4, -2)
@@ -121,29 +130,38 @@ function UI:List(parent, opts)
     local function Layout(cells, container)
         local x, total = 4, container:GetWidth()
         local fixed = 0
-        for _, col in ipairs(list.columns) do fixed = fixed + (col.width or 0) end
+        for _, col in ipairs(list.columns) do
+            if not col.hidden then fixed = fixed + (col.width or 0) end
+        end
         for i, col in ipairs(list.columns) do
-            local width = (col.width and col.width > 0) and col.width or math.max(40, total - fixed - 8)
-            -- In a row, a portrait column's text starts after the picture; its title stays over the picture.
             local pic = container.pics and container.pics[i]
-            local pad = pic and PORTRAIT_W or 0
-            local shown = x + width <= total + 1  -- a column past the right edge is hidden, not drawn outside the list
-            cells[i]:ClearAllPoints()
-            cells[i]:SetPoint("LEFT", container, "LEFT", x + pad, 0)
-            cells[i]:SetWidth(width - 4 - pad)
-            cells[i]:SetShown(shown)
-            if pic then
-                pic.icon:SetPoint("LEFT", container, "LEFT", x, 0)
-                pic.shown = shown
-            end
             local btn = container.buttons and container.buttons[i]
-            if btn then
-                btn:ClearAllPoints()
-                btn:SetPoint("LEFT", container, "LEFT", x, 0)
-                btn:SetWidth(width - 6)
-                btn.libFits = shown
+            if col.hidden then
+                -- Left out: it takes no room, and its text, picture and button don't show.
+                cells[i]:Hide()
+                if pic then pic.shown = false end
+                if btn then btn.libFits = false end
+            else
+                local width = (col.width and col.width > 0) and col.width or math.max(40, total - fixed - 8)
+                -- In a row, a portrait column's text starts after the picture; its title stays over the picture.
+                local pad = pic and PORTRAIT_W or 0
+                local shown = x + width <= total + 1  -- a column past the right edge is hidden, not drawn outside the list
+                cells[i]:ClearAllPoints()
+                cells[i]:SetPoint("LEFT", container, "LEFT", x + pad, 0)
+                cells[i]:SetWidth(width - 4 - pad)
+                cells[i]:SetShown(shown)
+                if pic then
+                    pic.icon:SetPoint("LEFT", container, "LEFT", x, 0)
+                    pic.shown = shown
+                end
+                if btn then
+                    btn:ClearAllPoints()
+                    btn:SetPoint("LEFT", container, "LEFT", x, 0)
+                    btn:SetWidth(width - 6)
+                    btn.libFits = shown
+                end
+                x = x + width
             end
-            x = x + width
         end
     end
 
@@ -178,6 +196,7 @@ function UI:List(parent, opts)
         local fs = UI:Text(list.header, "small")
         fs:SetWordWrap(false)
         fs:SetText(col.title or "")
+        if col.align then fs:SetJustifyH(col.align) end
         list.headerCells[i] = fs
         if opts.sortable and col.sort ~= false and not col.button and (col.title or "") ~= "" then
             -- The client's own sort arrow, cut the way its sort buttons cut it (9 of 16 wide).
@@ -404,6 +423,7 @@ function UI:List(parent, opts)
             else
                 cell:SetWordWrap(false)
             end
+            if col.align then cell:SetJustifyH(col.align) end
             row.cells[c] = cell
         end
         row.headText = UI:Text(row, "normal")
@@ -428,8 +448,38 @@ function UI:List(parent, opts)
         end)
         row:SetScript("OnEnter", RowEnter)
         row:SetScript("OnLeave", RowLeave)
+        if opts.rowBuild then opts.rowBuild(row) end
         list.rows[i] = row
         return row
+    end
+
+    -- Whether any level 2 heading under level 1 heading `head` (its data row) is open.
+    local function AnyOpen(head)
+        for _, key in ipairs(list.subs[head] or {}) do
+            if not list.collapsed[key] then return true end
+        end
+        return false
+    end
+
+    -- Collapses every level 2 heading under level 1 heading `head` (its data row), or opens them all.
+    function list:CollapseAll(head, collapsed)
+        for _, key in ipairs(self.subs[head] or {}) do
+            self.collapsed[key] = collapsed or nil
+            if opts.onToggle then opts.onToggle(key, collapsed == true) end
+        end
+        self:BuildView()
+        self:Refresh()
+    end
+
+    -- A heading's Collapse All button (libCollapseAll), made for the rows that come to show one.
+    local function HeadAll(row)
+        if not row.headAll then
+            row.headAll = UI:Button(row, "", 96, rowH - 4, function()
+                list:CollapseAll(row.item, AnyOpen(row.item))
+            end)
+            row.headAll:SetPoint("RIGHT", -4, 0)
+        end
+        return row.headAll
     end
 
     function list:Refresh()
@@ -468,8 +518,14 @@ function UI:List(parent, opts)
                 row.item = item or nil
                 local head = item and item.libHeader
                 row.headText:SetShown(head and true or false)
+                if row.headAll then row.headAll:Hide() end
                 if head then
                     local key = item.libKey or head
+                    if item.libCollapseAll and not self.collapsed[key] and self.subs[item] then
+                        local all = HeadAll(row)
+                        all:SetLabel(L[AnyOpen(item) and "Collapse All" or "Expand All"])
+                        all:Show()
+                    end
                     row.headText:SetPoint("LEFT", 6 + ((item.libLevel or 1) - 1) * 16, 0)
                     row.headText:SetText((self.collapsed[key] and "+ " or "- ") .. head
                         .. UI.Color("dim", " (" .. (self.counts[item] or 0) .. ")"))
@@ -507,20 +563,26 @@ function UI:List(parent, opts)
                 else
                     row:Hide()
                 end
+                if opts.rowFill then opts.rowFill(row, row.item, i) end
             end
         end
         empty:SetShown(#self.view == 0)
     end
 
-    -- The rows shown (self.view): self.data without the rows of collapsed groups, and each heading's row count.
+    -- The rows shown (self.view): self.data without the rows of collapsed groups, each heading's row count
+    -- (self.counts), and the keys of the level 2 headings under each level 1 heading (self.subs).
     function list:BuildView()
-        local view, counts, top, sub = {}, {}, nil, nil
+        local view, counts, subs, top, sub = {}, {}, {}, nil, nil
         local function Closed(h) return h and self.collapsed[h.libKey or h.libHeader] end
         for _, item in ipairs(self.data) do
             if item.libHeader then
                 counts[item] = 0
                 if (item.libLevel or 1) >= 2 then
                     sub = item
+                    if top then
+                        subs[top] = subs[top] or {}
+                        table.insert(subs[top], item.libKey or item.libHeader)
+                    end
                     if not Closed(top) then view[#view + 1] = item end
                 else
                     top, sub = item, nil
@@ -532,7 +594,7 @@ function UI:List(parent, opts)
                 if not Closed(top) and not Closed(sub) then view[#view + 1] = item end
             end
         end
-        self.view, self.counts = view, counts
+        self.view, self.counts, self.subs = view, counts, subs
     end
 
     -- Sorts self.source into self.data by the chosen columns, or keeps the given order when none is chosen. Rows sort
@@ -583,6 +645,12 @@ function UI:List(parent, opts)
         end
         ApplySort(self)
         self:Refresh()
+    end
+
+    -- Changes column i's title, at once.
+    function list:SetTitle(i, text)
+        self.columns[i].title = text
+        self.headerCells[i]:SetText(text or "")
     end
 
     function list:SetRows(data)

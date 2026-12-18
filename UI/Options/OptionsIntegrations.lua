@@ -16,12 +16,12 @@ end
 
 -- The supported addons: key (its page), name, whether it is loaded, and what it adds.
 local ADDONS = {
-    { key = "int_auctionator", name = "Auctionator", loaded = function() return Loaded("Auctionator") end,
-        adds = "Prices for recipe profit, crafting costs, the shopping list and disenchant values. Your shopping list as an Auctionator list, kept in sync. A Search button in the recipe panel for its reagents." },
+    { key = "int_prices", name = "Auction Prices", loaded = function() return Loaded("Auctionator", "AdvancedMarketTool") end,
+        adds = "Auction and vendor prices for recipe profit, crafting costs, the shopping list and disenchant values, from Auctionator or Advanced Market Tool." },
     { key = "int_blackwater", name = "Blackwater Forever", loaded = function() return Loaded("BlackwaterForever") end,
         adds = "Keeps the neutral auction house's prices out of Auctionator's, so its prices are always your faction's, and shows both on Auctionator's tooltip lines. ProfessionsForever takes the neutral price from it." },
-    { key = "int_waypoints", name = "Waypoints", loaded = function() return Loaded("Polestar", "WaypointUI", "TomTom") end,
-        adds = "Waypoints and the arrow to vendors, trainers and bankers, through Polestar, WaypointUI or TomTom." },
+    { key = "int_waypoints", name = "Waypoints", loaded = function() return Loaded("Polestar", "ShortestPathForever", "WaypointUI", "TomTom") end,
+        adds = "Waypoints and the arrow to vendors, trainers and bankers, through Polestar, Shortest Path Forever, WaypointUI or TomTom." },
     { key = "int_questie", name = "Questie", loaded = function() return Loaded("Questie", "QuestieDB") end,
         adds = "More vendor locations for waypoints." },
     { key = "int_syndicator", name = "Syndicator", loaded = function() return Loaded("Syndicator") end,
@@ -79,7 +79,7 @@ end
 -- Prices feed the recipe list, the recipe panel, the shopping list and the footer. "prices" redraws the main window
 -- in full, which re-sorts the list (the Profit and Sale Price sorts) and keeps its scroll position.
 local function PricesChanged()
-    FP.Prices:WatchScans() -- the Use Auctionator switch may just have been turned on
+    FP.Prices:WatchScans()
     FP:Changed("plan")
     FP:Changed("prices")
 end
@@ -87,10 +87,31 @@ end
 ---------------------------------------------------------------------------
 -- One page per addon
 ---------------------------------------------------------------------------
-function O.BuildIntAuctionator(page)
-    local db, a = FP.db, ByKey("int_auctionator")
+function O.BuildIntPrices(page)
+    local db, a = FP.db, ByKey("int_prices")
     Header(page, a)
-    AddonCheck(page, L["Use Auctionator's Prices"], a.loaded(),
+    local source = O.DropList(page, L["Price Source"], function()
+        for _, s in ipairs(FP.Prices.SOURCES) do
+            if s.key == db.priceSource then return s.name end
+        end
+        return L["Automatic"]
+    end, function()
+        local items = { { text = L["Automatic"], checked = db.priceSource == "auto", onSelect = function()
+            db.priceSource = "auto"
+            PricesChanged()
+            O:Refresh()
+        end } }
+        for _, s in ipairs(FP.Prices.SOURCES) do
+            items[#items + 1] = { text = s.name, checked = db.priceSource == s.key, onSelect = function()
+                db.priceSource = s.key
+                PricesChanged()
+                O:Refresh()
+            end }
+        end
+        return items
+    end)
+    UI:Tooltip(source, L["Which addon auction prices come from. Automatic uses Auctionator when it is installed, else Advanced Market Tool."])
+    AddonCheck(page, L["Use Auction Prices"], a.loaded(),
         function() return db.useAuctionator end, function(v) db.useAuctionator = v PricesChanged() end,
         L["Auction and vendor prices for recipe profit, crafting costs and the shopping list total. Off: no prices are shown."])
     AddonCheck(page, L["Price Crafted Reagents by Crafting Cost"], a.loaded(),
@@ -119,24 +140,40 @@ function O.BuildIntAuctionator(page)
         stale:SetEnabled(active)
         stale.label:SetAlpha(active and 1 or 0.4)
     end)
-    AddonCheck(page, L["Keep Auctionator's Shopping List in Sync"], a.loaded(),
+    -- Auctionator's own: grayed out without it, whichever source the prices come from.
+    local auctionator = Loaded("Auctionator")
+    O.Section(page, "Auctionator")
+    AddonCheck(page, L["Keep Auctionator's Shopping List in Sync"], auctionator,
         function() return db.syncAuctionator end, function(v) db.syncAuctionator = v FP:Changed("shop") end,
         L["Auctionator's shopping list named ProfessionsForever always holds what is still to buy, with the amounts, and updates as you queue, craft and buy. Off: the list in Auctionator is left as it is."])
-    AddonCheck(page, L["Show the Auctionator Search Button"], a.loaded(),
+    AddonCheck(page, L["Show the Auctionator Search Button"], auctionator,
         function() return db.ahSearchButton end, function(v) db.ahSearchButton = v UI:UpdateSearchButton() end,
         L["While the auction house is open, a Search button in the recipe panel searches Auctionator's Shopping tab for what the recipe makes and each of its reagents."])
-    AddonCheck(page, L["Skip Disenchant Tooltips When Auctionator Shows Its Own"], a.loaded(),
+    AddonCheck(page, L["Skip Disenchant Tooltips When Auctionator Shows Its Own"], auctionator,
         function() return db.deTooltipAuctionator end, function(v) db.deTooltipAuctionator = v end,
         L["While Auctionator's \"Disenchant prices\" tooltip setting is on, ProfessionsForever leaves its disenchant lines off item tooltips, so they aren't shown twice. Off: both are shown."])
+    -- Last on the page, as its length changes with the setup.
+    local status = UI:Text(page, -1)
+    status:SetPoint("TOPLEFT", page, "TOPLEFT", 8, page.y - 4)
+    status:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    status:SetJustifyH("LEFT")
+    O.AddRefresher(function()
+        local text, ok = FP.Prices:SourceStatus()
+        status:SetText(text)
+        if ok then status:SetTextColor(0.8, 0.8, 0.8) else status:SetTextColor(1, 0.6, 0.2) end
+    end)
 end
 
-function O.ResetIntAuctionator()
-    O.ResetKeys("useAuctionator", "priceAge", "priceStaleHours", "priceCrafted", "priceCraftedAlts", "syncAuctionator", "deTooltipAuctionator", "ahSearchButton")
+function O.ResetIntPrices()
+    O.ResetKeys("useAuctionator", "priceSource", "priceAge", "priceStaleHours", "priceCrafted", "priceCraftedAlts",
+        "syncAuctionator", "deTooltipAuctionator", "ahSearchButton")
     PricesChanged()
+    FP:Changed("shop")
     UI:UpdateSearchButton()
 end
 
 -- Nothing to switch: with it loaded, the neutral prices are read from it (Core/NeutralPrices.lua).
+local BLACKWATER_URL = "https://www.curseforge.com/wow/addons/blackwater-forever"
 function O.BuildIntBlackwater(page)
     local a = ByKey("int_blackwater")
     Header(page, a)
@@ -146,7 +183,20 @@ function O.BuildIntBlackwater(page)
     note:SetJustifyH("LEFT")
     note:SetTextColor(0.8, 0.8, 0.8)
     note:SetText(L["With Blackwater Forever, the Neutral Auction Price is the one it keeps, and the Home and Neutral Auction Price lines are left off item tooltips while Auctionator's own lines show both. There is nothing to set here."])
-    page.y = page.y - math.ceil(note:GetStringHeight()) - 8
+    page.y = page.y - math.ceil(note:GetStringHeight()) - 14
+    -- Where to get it: a box the address can be copied from, as on the About page.
+    local label = UI:Text(page, 0)
+    label:SetPoint("TOPLEFT", page, "TOPLEFT", 8, page.y)
+    label:SetText(L["Install Blackwater Forever"])
+    local link = O.LinkBox(page, BLACKWATER_URL, 380)
+    link:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 4, -6)
+    local needs = UI:Text(page, -1)
+    needs:SetPoint("TOPLEFT", link, "BOTTOMLEFT", -4, -8)
+    needs:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    needs:SetJustifyH("LEFT")
+    needs:SetTextColor(1, 0.6, 0.2)
+    needs:SetText(L["Blackwater Forever needs Auctionator. It doesn't work with Advanced Market Tool."])
+    page.y = page.y - math.ceil(label:GetStringHeight()) - 6 - 20 - 8 - math.ceil(needs:GetStringHeight()) - 8
 end
 
 function O.BuildIntWaypoints(page)
@@ -170,7 +220,7 @@ function O.BuildIntWaypoints(page)
         end
         return items
     end)
-    UI:Tooltip(nav, L["Which addon ProfessionsForever's waypoints go to. Automatic uses the first of Polestar (while its own setting for other addons' waypoints is on), WaypointUI and TomTom that can take them."])
+    UI:Tooltip(nav, L["Which addon ProfessionsForever's waypoints go to. Automatic uses the first of Polestar (while its own setting for other addons' waypoints is on), Shortest Path Forever, WaypointUI and TomTom that can take them."])
     AddonCheck(page, L["Print Multi-Step Polestar Routes to Chat"], _G.Polestar ~= nil,
         function() return db.printRoutes end, function(v) db.printRoutes = v end,
         L["When ProfessionsForever sets a waypoint and Polestar's route there has more than one step (a flight, a boat, the Hearthstone), the steps are printed to chat."])

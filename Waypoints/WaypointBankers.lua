@@ -8,7 +8,7 @@ function W:NearestBanker()
     local cands = {}
     for id, t in W.Known("bankers") do
         if W.Usable(t, "bankers", id) then
-            cands[#cands + 1] = { name = t.npc, uiMap = t.uiMap, x = t.x, y = t.y, area = t.zone }
+            cands[#cands + 1] = { id = id, name = t.npc, uiMap = t.uiMap, x = t.x, y = t.y, area = t.zone }
         end
     end
     local pick, dist = W.PickNearest(cands)

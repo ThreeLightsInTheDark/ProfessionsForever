@@ -262,6 +262,7 @@ local function AddUsable(out, seen, ids, skip)
         local t = not seen[id] and not HasId(skip, id) and W.KnownEntry("trainers", id)
         if t and W.Usable(t, "trainers", id) then
             seen[id] = t
+            W.trainerIds[t] = id
             out[#out + 1] = t
         end
     end

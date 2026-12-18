@@ -66,15 +66,16 @@ if Mixin and Mixin.SetPrice then
 end
 
 -- The home price kept for an item whose price in Auctionator is a neutral one: copper, 0 when it had none, nil when
--- Auctionator's price is the home one.
+-- Auctionator's price is the home one, or prices don't come from Auctionator.
 function P:KeptHome(itemID)
+    if self:Source() ~= "auctionator" then return end
     local _, home = Data()
     return home[itemID]
 end
 
 -- The last price seen at the neutral auction house, in copper; nil when never seen there or Auctionator isn't in use.
 function P:NeutralUnit(itemID)
-    if not self:Available() then return end
+    if self:Source() ~= "auctionator" then return end
     if Blackwater then return Blackwater.GetPrice(itemID) end
     return (Data())[itemID]
 end
@@ -84,7 +85,7 @@ end
 -- line is the neutral price then. The addon's own tooltips have it from Prices:AddUnitLine. With Blackwater Forever,
 -- Auctionator's lines on the game's item tooltips are the home and the neutral price already.
 function P:AddNeutralLine(tip, itemID, r, g, b, home)
-    if not (FP.db.tipNeutralPrice and self:Available()) then return end
+    if not (FP.db.tipNeutralPrice and self:Source() == "auctionator") then return end
     if home and Blackwater and Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_TOOLTIPS) then return end
     r, g, b = r or 1, g or 0.82, b or 0
     local kept = home and self:KeptHome(itemID) or 0

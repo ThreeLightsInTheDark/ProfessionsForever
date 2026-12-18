@@ -4,6 +4,8 @@
 ---@type any
 AuctionHouseFrame = nil
 ---@type any
+AdvancedMarketTool = nil
+---@type any
 Auctionator = nil
 ---@type any
 BlackwaterForever = nil
@@ -21,6 +23,8 @@ TomTom = nil
 QuestieLoader = nil
 ---@type any
 LibQuestieDB = nil
+---@type any
+ShortestPathForever = nil
 ---@type any
 WaypointUIAPI = nil
 ---@type any
