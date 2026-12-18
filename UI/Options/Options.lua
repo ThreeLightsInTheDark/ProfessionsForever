@@ -43,6 +43,11 @@ local function BuildMainWindow(page)
         FP.Queue:Update()
     end)
     UI:Tooltip(hide, L["A profession at 300 shows no skill up colors, chances or counts: recipe names are white in the recipe list, the recipe panel and the Crafting Queue."])
+    local bagsOnly = O.Check(page, L["Count Only Your Bags on Reagent Cards"], function() return db.reagentBagsOnly end, function(v)
+        db.reagentBagsOnly = v
+        UI:UpdateDetail()
+    end)
+    UI:Tooltip(bagsOnly, L["The \"have / need\" number on each reagent card counts only what is in your bags; what is in the bank still shows as \"in bank\" under it. Display only: the shopping list, the queue and the Transfer Planner still count the bank."])
     O.Check(page, L["Mark Recipes New or Changed in Forever"], function() return db.foreverIcon end, function(v)
         db.foreverIcon = v
         UI:UpdateList()
@@ -73,7 +78,7 @@ end
 local function ResetMainWindow()
     local db = FP.db
     local replaced = db.replaceDefault
-    O.ResetKeys("replaceDefault", "showSkillChance", "hideSkillUpsAtMax", "foreverIcon", "footerCamp", "footerOrders", "footerGuide")
+    O.ResetKeys("replaceDefault", "showSkillChance", "reagentBagsOnly", "hideSkillUpsAtMax", "foreverIcon", "footerCamp", "footerOrders", "footerGuide")
     db.minimap.hide = FP.defaults.minimap.hide
     FP.Minimap:Update()
     UI:LayoutFooter()
