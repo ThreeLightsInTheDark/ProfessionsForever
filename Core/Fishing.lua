@@ -124,6 +124,9 @@ local function BestLure()
     return bestID
 end
 
+-- What C_EquipmentSet.GetItemIDs gives for a slot the set empties and for one it leaves alone, in place of an item.
+local SET_EMPTY, SET_IGNORED = 0, 1
+
 -- The Fishing gear set's ID when a piece of it is in the bags instead of worn. The weapon slots are left to the pole
 -- step when it is on, so a set without a pole doesn't take the pole off again.
 local function SetToWear()
@@ -132,7 +135,7 @@ local function SetToWear()
     if not setID then return end
     for slot, id in pairs(C_EquipmentSet.GetItemIDs(setID)) do
         local weapon = slot == MAIN_HAND or slot == INVSLOT_OFFHAND
-        if id > 0 and not (weapon and FP.db.fishEquipPole) and GetInventoryItemID("player", slot) ~= id
+        if id > SET_IGNORED and not (weapon and FP.db.fishEquipPole) and GetInventoryItemID("player", slot) ~= id
             and C_Item.GetItemCount(id) > 0 then
             return setID
         end
@@ -177,12 +180,17 @@ local function Remember(slot)
     end
 end
 
--- Saves every slot the gear set will change. A two-handed weapon (a pole) in the set's main hand empties the off hand
--- too, though the set doesn't list it, so a main hand change saves the off hand as well; one left as it was is simply
--- marked done when the gear goes back.
+-- Saves every slot the gear set will change: those it puts another item in, and those it empties (a set saved with
+-- a slot empty takes off what is worn there). Slots the set ignores are left out. A two-handed weapon (a pole) in the
+-- set's main hand empties the off hand too, though the set doesn't list it, so a main hand change saves the off hand
+-- as well; one left as it was is simply marked done when the gear goes back.
 local function RememberSet(setID)
+    local ignored = C_EquipmentSet.GetIgnoredSlots(setID)
     for slot, id in pairs(C_EquipmentSet.GetItemIDs(setID)) do
-        if id > 0 and GetInventoryItemID("player", slot) ~= id then
+        local worn = GetInventoryItemID("player", slot)
+        local changes
+        if id == SET_EMPTY then changes = worn ~= nil else changes = worn ~= id end
+        if changes and id ~= SET_IGNORED and not ignored[slot] then
             Remember(slot)
             if slot == MAIN_HAND then Remember(INVSLOT_OFFHAND) end
         end
@@ -387,6 +395,12 @@ end
 
 FP:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED", function()
     if FP.db.fishSwapMount and IsMounted() then Fishing:SwapBack(true) end
+end)
+-- A slot is done the moment its item is back on. Another addon may change the slot again right after (riding gear at
+-- the mount), and waiting for the next pass would undo that.
+FP:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(_, slot)
+    local saved = FP.chardb.fishSaved
+    if putting and saved[slot] and WornGUID(slot) == saved[slot] then saved[slot] = nil end
 end)
 FP:RegisterEvent("PLAYER_REGEN_DISABLED", function()
     pendingSwap = pendingSwap or FP.db.fishSwapCombat -- swap back once combat ends

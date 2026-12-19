@@ -83,21 +83,22 @@ function UI:Show(page)
         PlaySound(self.page == "overview" and SOUNDKIT.IG_SPELLBOOK_OPEN or SOUNDKIT.IG_CHARACTER_INFO_OPEN)
     end
     self:Refresh()
+    if opening and FP.db.minimized then self:EndMinimize() end -- after the window is up: the side panels dock to it
 end
 
 function UI:OnTradeSkillClosed()
     -- The overview and another character's profession have no trade skill open, so a close event isn't about them.
     if self.page == "overview" or FP.AltProfs.viewing then return end
-    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then
-        self.closing = true
-        self.frame:Hide()
-        self.closing = false
-    end
+    -- The game closed the profession: the window is minimized (UI/Minimize.lua), and comes back on the Overview.
+    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then self:Minimize() end
 end
 
 function UI:ResetWindow()
     local db, d = FP.db, FP.defaults
     db.point, db.relPoint, db.x, db.y, db.width, db.height = d.point, d.relPoint, d.x, d.y, d.width, d.height
+    db.minimizedBarPos = nil -- the minimized bar goes back to the window's corner (UI/Minimize.lua)
+    db.deBannerPos = nil -- and the disenchant banner to the top of the screen (UI/DisenchantBanner.lua)
+    self:PlaceDisenchantBanner()
     if self.frame then
         self.frame:ClearAllPoints()
         self.frame:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
@@ -110,6 +111,7 @@ end
 function UI:SetScale(scale)
     UI.SetOpt("scale", math.max(UI.SCALE_MIN, math.min(UI.SCALE_MAX, math.floor(scale * 20 + 0.5) / 20)))
     if self.frame then self.frame:SetScale(UI.Opt("scale")) end
+    self:PlaceMinimizedBar()
     self:ScaleSidePanels() -- they take the same scale, and the docked ones may need other heights or places
     FP.Options:Refresh()
 end
@@ -131,6 +133,17 @@ function UI:SetWindowBounds()
     self.frame:SetResizeBounds(920, 640 + extra, 1500, 1000 + extra)
 end
 
+-- What closing the window ends (its X, FP:Close): Disenchanting Mode, the craft amount, another character's
+-- profession, and the open trade skill. Minimizing leaves them be; closing the minimized bar ends them then.
+function UI:EndSession()
+    self:SetDisenchantMode(false)
+    self:ResetCraftQty()
+    FP.AltProfs:Stop()
+    self.overviewChar = nil
+    -- With the replacement off, Blizzard's window shares this trade skill, so leave it open.
+    if FP.db.replaceDefault then C_TradeSkillUI.CloseTradeSkill() end
+end
+
 function UI:Create()
     local db = FP.db
     local f = CreateFrame("Frame", "ProfessionsForeverFrame", UIParent, "BackdropTemplate")
@@ -146,20 +159,26 @@ function UI:Create()
     f:EnableMouse(true)
     self:SetWindowBounds()
     self:Skin(f, "window")
-    tinsert(UISpecialFrames, "ProfessionsForeverFrame")
+    -- Escape hides it, which minimizes it (OnHide). First in the list, so it is hidden ahead of the side panels
+    -- Escape hides too, and can still note how each stood.
+    tinsert(UISpecialFrames, 1, "ProfessionsForeverFrame")
     UI.CloseInCombat(f)
     f:SetFrameLevel(UI.WINDOW_LEVEL)
     f:SetScript("OnHide", function()
+        if f:IsShown() then return end -- the whole interface was hidden: the window is back with it
         if UI.stationTicker then UI.stationTicker:Cancel() UI.stationTicker = nil end
         UI:CloseMenu()
-        UI:CloseSidePanels()
-        UI:SetDisenchantMode(false)
-        UI:ResetCraftQty()
-        FP.AltProfs:Stop()
-        UI.overviewChar = nil
         PlaySound(UI.page == "overview" and SOUNDKIT.IG_SPELLBOOK_CLOSE or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
-        -- With the replacement off, Blizzard's window shares this trade skill, so leave it open.
-        if not UI.closing and FP.db.replaceDefault then C_TradeSkillUI.CloseTradeSkill() end
+        -- Minimized (UI/Minimize.lua): the side panels are put away already, and what the window shows stays.
+        if UI.minimizing then UI.minimizing = false return end
+        if UI.closingForGood then
+            UI:CloseSidePanels()
+            UI:EndSession()
+            return
+        end
+        -- Anything else that hides the window (Escape) minimizes it; only its X closes it.
+        FP.db.minimized = { panels = UI:StowSidePanels() }
+        UI:ShowMinimizedBar()
     end)
 
     -- Docked side panels move over from the mailbox or bank to the main window when it opens there.
@@ -211,8 +230,11 @@ function UI:CreateTitleBar(f)
 
     local close = self:Button(tb, "X", 22, 20, function() FP:Close() end)
     close:SetPoint("RIGHT", -2, 0)
+    local mini = UI.TitleButton(tb, "-", "Condense", function() UI:Minimize() end) -- UI/Minimize.lua
+    mini:SetPoint("RIGHT", close, "LEFT", -4, 0)
+    self:Tooltip(mini, L["Minimize"], "ANCHOR_BOTTOM")
     local opts = self:Button(tb, "", 22, 20, function() FP.Options:Toggle() end)
-    opts:SetPoint("RIGHT", close, "LEFT", -4, 0)
+    opts:SetPoint("RIGHT", mini, "LEFT", -4, 0)
     local gear = opts:CreateTexture(nil, "ARTWORK")
     gear:SetSize(14, 14)
     gear:SetPoint("CENTER")
@@ -221,8 +243,8 @@ function UI:CreateTitleBar(f)
     local reagents = FP.ReagentSearch:CreateButton(tb, 20)
     reagents:SetPoint("RIGHT", opts, "LEFT", -4, 0)
     f.leftButton = reagents
-    -- Under the game's art the close button sits over the frame's corner, with the other two its size beside it.
-    self:WindowChrome(f, nil, close, { opts, reagents })
+    -- Under the game's art the close button sits over the frame's corner, with the others its size beside it.
+    self:WindowChrome(f, nil, close, { mini, opts, reagents })
     f.clearWay = self:Button(tb, L["Clear Waypoint"], 110, 20, function() FP.Waypoint:Clear() end)
     f.clearWay:SetPoint("RIGHT", reagents, "LEFT", -4, 0)
     f.clearWay:SetShown(FP.Waypoint:HasActive())

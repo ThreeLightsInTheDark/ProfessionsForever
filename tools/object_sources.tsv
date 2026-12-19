@@ -1,0 +1,7 @@
+# Objects that teach a recipe in WoW: Forever when a character uses them. Reviewed by hand: they hold no recipe item,
+# so no source ties them to the recipe. tools/gen_npcs.py adds each to the recipe in Data/RecipeSources.lua as an "O"
+# source seen by a player ("Op") with a chance of 100%, and lists the object in FP.DropObjects, named and placed from
+# forever-db and the spawns of classic-db and ForeverTDB. The place is written as FP.ObjectPlaces and shown after the
+# zone or dungeon: "Schematic: Field Repair Bot 74A ~100% (Blackrock Depths, On the ground by Golem Lord Argelmach)".
+# recipe spell ID <tab> object ID <tab> place (where in the zone or dungeon it is, in English) <tab> note (recipe, object, how it is known)
+22704	179552	On the ground by Golem Lord Argelmach	Field Repair Bot 74A, Schematic: Field Repair Bot 74A in Blackrock Depths: the owner, 2026-12

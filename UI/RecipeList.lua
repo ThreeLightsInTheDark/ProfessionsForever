@@ -162,6 +162,7 @@ function UI.FillRecipeTooltip(e, tip, pv)
         tip:AddDoubleLine(L["Reagents in Stock"], satisfied .. " / " .. reagents, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     end
     if not pv and PreviewLink(e.id) then UI.AddHint(tip, L["Ctrl-click: preview"]) end
+    if not pv and FP:IsOwnProfession() then UI.AddHint(tip, L["Alt-click: add to the Skill Up Route"]) end
 end
 
 -- The skill up chance of a learned recipe, in its difficulty color; nothing once it is gray or when the option is off.
@@ -244,6 +245,8 @@ if not s.recipeID then return end
 local e = FP.Recipes.byID[s.recipeID]
 if UI.LinkOrTrack(C_TradeSkillUI.GetRecipeLink(s.recipeID), e) then return end
 if IsControlKeyDown() and e and UI.PreviewRecipe(e.id) then return end
+-- Alt-click: a number of crafts of it added to the Skill Up Route (Panels/Guide.lua).
+if IsAltKeyDown() and e and FP:IsOwnProfession() then return FP.GuidePanel:AddRecipe(e.id) end
 UI:Select(s.recipeID)
 end
 

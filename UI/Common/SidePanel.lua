@@ -165,6 +165,7 @@ local function MainStandIn()
     standIn:SetScale(UI.Opt("scale"))
     return standIn
 end
+UI.MainStandIn = MainStandIn -- the minimized bar sits on it too (UI/Minimize.lua)
 
 -- What docked panels sit beside: the auction house while it is open (the Shopping List opens there by itself, and
 -- beside the main window it would cover the auction house), else the main window while it is shown, else the game's
@@ -296,12 +297,139 @@ function UI:CloseSidePanels()
     end
 end
 
+-- Minimizing the main window (UI/Minimize.lua) hides every open side panel, the pinned ones too, and returns how each
+-- stood, to be saved: [key] = { "pin" }, { "dock", the order it opened in } or, for one dragged somewhere without a
+-- pin, { "float", x, y } in UIParent's units as a pin is saved. A panel a game window opened (fpOpenedBy) stays with
+-- that window instead.
+function UI:StowSidePanels()
+    local states = {}
+    for key, p in pairs(panels) do
+        if p:IsShown() and not p.fpOpenedBy then
+            if FP.db.sidePanels[key] then
+                states[key] = { "pin" }
+            elseif p.floating then
+                local s = p:GetScale()
+                states[key] = { "float", p:GetLeft() * s, p:GetTop() * s }
+            else
+                states[key] = { "dock", p.dockSeq }
+            end
+            if not UI.CombatBlocked(p) then p:Hide() end -- as combat starts, the combat close hides those
+        end
+    end
+    return states
+end
+
+-- Opens them again as they stood. The panels that don't move go first, so the docked ones, in the order they first
+-- opened, pack around them as they did. One opened again in the meantime is left where it is.
+function UI:UnstowSidePanels(states)
+    local keys = {}
+    for key in pairs(states) do keys[#keys + 1] = key end
+    table.sort(keys, function(a, b)
+        local dockA, dockB = states[a][1] == "dock", states[b][1] == "dock"
+        if dockA ~= dockB then return dockB end
+        if dockA then return states[a][2] < states[b][2] end
+        return a < b
+    end)
+    for _, key in ipairs(keys) do
+        local state = states[key]
+        local panel = UI.FooterWindows()[key] or FP.ReagentSearch -- Recipe Search is the one panel without a footer cell
+        if not (panel.frame and panel.frame:IsShown()) then
+            panel:Open()
+            if state[1] == "float" then
+                local f = panel.frame
+                f.floating, f.dockX = true, nil
+                f:SetHeight(f.fpBaseHeight)
+                SetOverMain(f, false)
+                f:ClearAllPoints()
+                f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", state[2] / f:GetScale(), state[3] / f:GetScale())
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Dragging, with snapping
+---------------------------------------------------------------------------
+-- A dragged panel follows the mouse by this code, not the game's, so it can snap: an edge that comes within SNAP of
+-- another window's jumps into line with it and holds until the mouse pulls it clear. It snaps beside, above or below
+-- a window with the docked panels' gap, and with its edges in line with that window's; to the other open side
+-- panels, the main window, the mailbox, the bank and the auction house; and flush to the screen's edges. Shift held
+-- moves it freely. Snapping only places the panel: it doesn't follow what it snapped to afterwards.
+local SNAP = 12
+local dragger = CreateFrame("Frame") -- shown while a panel is dragged: its OnUpdate moves the panel
+dragger:Hide()
+local dragged, grabX, grabY, targets -- the panel, where the mouse holds it (from its top left), the other windows
+
+-- The windows `f` can snap to, as screen rectangles; they stay put while it is dragged.
+local function SnapTargets(f)
+    local rects = {}
+    local function Add(w)
+        if w and w ~= f and w:IsShown() then
+            local l, b, r, t = FloatingRect(w)
+            if l then rects[#rects + 1] = { l, b, r, t } end
+        end
+    end
+    for _, p in pairs(panels) do Add(p) end
+    Add(UI.frame)
+    Add(_G.MailFrame)
+    Add(_G.AuctionHouseFrame)
+    for _, name in ipairs(BANK_FRAMES) do Add(_G[name]) end
+    return rects
+end
+
+-- `c` in place of `best` when it is nearer to `v` than `d`, the nearest so far.
+local function Pick(c, v, best, d)
+    local dc = math.abs(c - v)
+    if dc < d then return c, dc end
+    return best, d
+end
+
+dragger:SetScript("OnUpdate", function()
+    local f = dragged
+    local s = f:GetEffectiveScale()
+    local cx, cy = GetCursorPosition()
+    local left, top = cx + grabX, cy + grabY -- where the mouse puts it, in screen pixels like the rectangles
+    if not IsShiftKeyDown() then
+        local w, h, gap, reach = f:GetWidth() * s, f:GetHeight() * s, GAP * s, SNAP * s
+        local x, dx, y, dy = left, reach, top, reach
+        for _, r in ipairs(targets) do
+            -- A window's sides count while the panel is level with it, its top and bottom while it is above or below.
+            if top > r[2] - gap - reach and top - h < r[4] + gap + reach then
+                x, dx = Pick(r[3] + gap, left, x, dx) -- right of it
+                x, dx = Pick(r[1] - gap - w, left, x, dx) -- left of it
+                x, dx = Pick(r[1], left, x, dx) -- left edges in line
+                x, dx = Pick(r[3] - w, left, x, dx) -- right edges in line
+            end
+            if left < r[3] + gap + reach and left + w > r[1] - gap - reach then
+                y, dy = Pick(r[2] - gap, top, y, dy) -- below it
+                y, dy = Pick(r[4] + gap + h, top, y, dy) -- above it
+                y, dy = Pick(r[4], top, y, dy) -- tops in line
+                y, dy = Pick(r[2] + h, top, y, dy) -- bottoms in line
+            end
+        end
+        local screenTop = UIParent:GetTop() * UIParent:GetEffectiveScale()
+        x, dx = Pick(0, left, x, dx)
+        x = Pick(ScreenRight() - w, left, x, dx)
+        y, dy = Pick(screenTop, top, y, dy)
+        y = Pick(h, top, y, dy)
+        left, top = x, y
+    end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / s, top / s)
+end)
+
+local function StopDrag()
+    dragged, targets = nil, nil
+    dragger:Hide()
+end
+
 -- key names the panel in the saved pin positions.
 function UI:MakeSidePanelDraggable(f, key)
     f.fpPanelKey = key
     panels[key] = f
     f:SetFrameLevel(UI.WINDOW_LEVEL)
     f:HookScript("OnHide", function(s)
+        if dragged == s then StopDrag() end
         s.dockSeq, s.dockX, s.floating, s.fpOpenedBy = nil, nil, nil, nil
         UI:RefreshFooterSelection()
         ScheduleReflow()
@@ -311,10 +439,14 @@ function UI:MakeSidePanelDraggable(f, key)
         s.floating, s.dockX = true, nil
         s:SetHeight(s.fpBaseHeight) -- a panel dragged away from the dock gets its full height back
         SetOverMain(s, false)
-        s:StartMoving()
+        local scale = s:GetEffectiveScale()
+        local cx, cy = GetCursorPosition()
+        dragged, grabX, grabY, targets = s, s:GetLeft() * scale - cx, s:GetTop() * scale - cy, SnapTargets(s)
+        dragger:Show()
     end)
     f:SetScript("OnDragStop", function(s)
-        s:StopMovingOrSizing()
+        if dragged ~= s then return end
+        StopDrag()
         if FP.db.sidePanels[key] then SavePin(s) end
     end)
 end

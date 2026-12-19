@@ -1,0 +1,7 @@
+# Recipes an NPC teaches for free in WoW: Forever from a choice in its dialog. Reviewed by hand: no trainer window
+# opens, so the addon records nothing, and the sources have the 1.12 trainer's price. tools/gen_npcs.py keeps the NPC
+# as the recipe's trainer in Data/RecipeSources.lua, as seen by a player ("Tp"), and sets the recipe's cost to nothing
+# in FP.RecipeTrainerLearn; the skill it asks stays what the sources say. The cost is the recipe's, whoever teaches it.
+# recipe spell ID <tab> NPC ID <tab> note (recipe, NPC, how it is known)
+10841	12939	Heavy Mageweave Bandage, Doctor Gustaf VanHowzen in Theramore: the owner, 2026-12-18
+18629	12939	Runecloth Bandage, Doctor Gustaf VanHowzen in Theramore: the owner, 2026-12-18

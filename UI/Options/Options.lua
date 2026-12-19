@@ -252,6 +252,10 @@ local function BuildDisenchanting(page)
         db.deRecord = v
     end)
     UI:Tooltip(record, L["Each time any of your characters disenchants an item, what it gave is saved, to check the chances against what Forever really drops."])
+    local showBanner = O.Check(page, L["Show Disenchant Banner"], function() return db.deBanner end, function(v)
+        db.deBanner = v
+    end)
+    UI:Tooltip(showBanner, L["After each disenchant, a banner shows for a few seconds what the item gave and what that is worth at auction prices. Drag the banner to move it."])
     local observed = O.Check(page, L["Show Seen Rates"], function() return db.deShowObserved end, function(v)
         db.deShowObserved = v
         UI:UpdateDisenchantMode()
@@ -281,7 +285,7 @@ local function BuildDisenchanting(page)
 end
 
 local function ResetDisenchanting()
-    O.ResetKeys("deRecord", "deShowObserved", "mainEnchanter", "deDeposit")
+    O.ResetKeys("deRecord", "deBanner", "deShowObserved", "mainEnchanter", "deDeposit")
     UI:UpdateDisenchantMode(true)
     FP.Launcher:Update() -- the main enchanter is back to Automatic
 end

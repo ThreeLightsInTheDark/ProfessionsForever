@@ -300,6 +300,11 @@ local function LayoutActions(d)
     end
     d.forQueues:ClearAllPoints()
     d.forQueues:SetPoint("LEFT", d.queueAll:IsShown() and d.queueAll or d.addQueue, "RIGHT", compactActions and 4 or 6, 0)
+    -- Add to Route closes the row, after whichever of them is the last one shown.
+    SetButtonLabel(d.addRoute, L["Add to Route"], compactActions and 80 or 100)
+    d.addRoute:ClearAllPoints()
+    d.addRoute:SetPoint("LEFT", d.forQueues:IsShown() and d.forQueues or d.queueAll:IsShown() and d.queueAll or d.addQueue, "RIGHT",
+        compactActions and 4 or 6, 0)
 end
 
 -- What Queue Needed queues: the crafts that make what the queues still need of the recipe's item, from the
@@ -365,6 +370,11 @@ function UpdateDetailActions(d, e, ev, one, count, sourceKnown)
     d.forQueuesInfo = canQueue and ForQueues(e) or nil
     d.forQueues:SetShown(d.forQueuesInfo ~= nil)
     d.enchantBtn:SetShown(enchant and not linked)
+    -- Add to Route: for a profession of this character's that has a route, grayed for a recipe it can't take.
+    local routeWho, canRoute = nil, false
+    if not linked then routeWho, canRoute = FP.GuidePanel:AddState(e.id) end
+    d.addRoute:SetShown(routeWho ~= nil)
+    d.addRoute:SetActive(canRoute)
     d.track:SetShown(not linked)
     d.readOnly:SetShown(linked)
     d.readOnly:ClearAllPoints()

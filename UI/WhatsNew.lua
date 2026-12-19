@@ -7,6 +7,13 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.12.0"] = {
+        { "INV_Misc_Book_09", "Minimize the Window", "A new button beside the gear shrinks the window to a small bar you can drag anywhere. Escape, the Professions key and combat now minimize it too, and the + brings the window and its side windows back where they were. Only the X closes it." },
+        { "INV_Misc_Note_01", "Add a Craft to Your Route", "Making bags to sell anyway? Add Craft in the Skill Up Route window, Add to Route in the recipe panel or Alt-click on a recipe adds a number of crafts, and the route is worked out again around them." },
+        { "INV_Enchant_DustStrange", "Disenchant Banner", "After each disenchant, a banner shows the item, what it gave and what that is worth. Drag it to move it. Options, Disenchanting turns it off." },
+        { "INV_Misc_Wrench_01", "Side Windows Snap Into Place", "A side window you drag snaps beside the other windows, in line with their edges, and flush to the edges of the screen. Hold Shift to move it freely." },
+        { "INV_Misc_Gift_02", "And More", "The Salt Shaker in Cooldowns, the skill a cooldown takes shown on the ones you can't use yet, more trainers and vendors seen in game, and data for the newest Forever build." },
+    },
     ["0.11.4"] = {
         { "INV_Misc_Map_01", "Shortest Path Forever", "Waypoints can now go to Shortest Path Forever, which plans the journey there and marks the nameplate of who you are sent to. Options, Integrations, Waypoints." },
         { "INV_Misc_Coin_02", "Prices Without Auctionator", "What vendors charge for reagents and recipes is now built in, and auction prices can come from Advanced Market Tool. Options, Integrations, Auction Prices picks the source." },

@@ -4,7 +4,8 @@ beside the NPCs those sources name. Not run by itself.
 Every source is a (kind, id) pair with the code of the best source that has it. Sources in priority order:
 
     p  a player's recording on a Forever build (Data/Npcs.lua, merged by tools/merge_npcs.lua): the trainers seen
-       teaching a recipe; a trainer seen not to teach one is taken off it whatever source named it
+       teaching a recipe; a trainer seen not to teach one is taken off it whatever source named it. Also an object
+       a player saw teach a recipe when used (tools/object_sources.tsv, reviewed by hand)
     w  the Forever client (wago.tools, product wowf)
     t  QuestieDB Forever, traced in game by players
     q  QuestieDB Forever, its base and generated Forever delta
@@ -14,7 +15,8 @@ Every source is a (kind, id) pair with the code of the best source that has it. 
     d  ForeverTDB, rows seen on a Forever build
     c  cmangos classic-db: a 1.12 fact, not confirmed in Forever
 
-Kinds: T trainer, V vendor, L vendor with a limited supply, D creature drop, O object (chest, node), Q quest reward.
+Kinds: T trainer, V vendor, L vendor with a limited supply, D creature drop, O object (a chest or node that holds the
+recipe item, or one that teaches the recipe when used), Q quest reward.
 
 No source is pinned to a version: every run takes the newest of each, and the generated files name what they were made
 from. QuestieDB (Questie/QuestieDB) and forever-db (foreverfraddons/forever-db) are read at the newest commit of their
@@ -506,8 +508,8 @@ def render(sources, tagged, item_spell, build, credits):
         "-- [recipe spell ID] = \"<kind><source>:id,id;...\": who or what the recipe is learned from.",
         "-- Kinds: T trainer, V vendor, L vendor with a limited supply, D creature that drops its recipe item (the "
         f"likeliest {MOST}),",
-        f"-- O object that holds it (the likeliest {MOST}), Q quest that rewards it. T, V, L and D are NPC ids.",
-        "-- Sources: p a player's trainer window in Forever, t QuestieDB Forever (traced in game), q QuestieDB Forever (base), n ForeverDB.net (seen in",
+        f"-- O object that holds it or teaches the recipe when used (the likeliest {MOST}), Q quest that rewards it. T, V, L and D are NPC ids.",
+        "-- Sources: p seen by a player in Forever (a trainer's window, an object used), t QuestieDB Forever (traced in game), q QuestieDB Forever (base), n ForeverDB.net (seen in",
         "-- Forever by its players), f forever-db, d ForeverTDB (seen on a",
         "-- Forever build), c classic-db (1.12, not confirmed in Forever). Each id is under the best source that has it.",
         "FP.RecipeSources = {",

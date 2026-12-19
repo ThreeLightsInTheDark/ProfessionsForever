@@ -123,6 +123,8 @@ local defaults = {
     skin = "forever", font = "Fonts\\FRIZQT__.TTF", fontSize = 12, opacity = 0.96,
     recipeDensity = "normal",
     sidePanels = {}, -- ["queue" | "transfer" | "shop" | "cooldowns"] = { point, relPoint, x, y } for panels pinned to a screen position
+    -- minimized: { panels = what UI:StowSidePanels returned } while the main window is minimized to its bar (UI/Minimize.lua)
+    -- minimizedBarPos: { x, y } of that bar's top left corner once it has been dragged
     altMode = "include", -- other characters' materials: never | show | include (in planning)
     characters = {}, -- [name-realm] = cached bags and bank of each character, see AltInventory.lua
     skipImport = {}, -- [name-realm] = true for Syndicator characters removed from that cache
@@ -141,6 +143,7 @@ local defaults = {
     guideCurrent = {}, -- [character key] = { [skill line] = recipe spell ID }: the recipe of the Skill Up Route step that character is partway through
     guidePlans = {}, -- [character key] = { [skill line] = { goal, from, time, steps } }: the Skill Up Route kept once acted on (Core/Guide.lua)
     guideSkipped = {}, -- [character key] = { [recipe spell ID] = true }: recipes skipped in that character's Skill Up Route
+    guideAdded = {}, -- [character key] = { [recipe spell ID] = crafts still to make }: crafts added to that character's Skill Up Route
     guideShowSkipped = false, -- the Skill Up Route lists the skipped recipes at its end, so they can be put back
     ownedFree = false, -- costs count only the materials still missing: what you hold is free, not priced at what it would sell for
     trainerRecipes = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers seen teaching it
@@ -272,6 +275,8 @@ local defaults = {
     deTooltipVerdict = true, -- lead with the best choice: disenchant, vendor or auction
     deTooltipBoundSelf = true, -- leave it off soulbound gear unless this character knows Enchanting
     deRecord = true, -- record what each disenchant gives, in deObserved
+    deBanner = true, -- after a disenchant, a banner with what it gave and what that is worth (UI/DisenchantBanner.lua)
+    -- deBannerPos: { point, relPoint, x, y } once that banner has been dragged
     deShowObserved = true, -- show your observed disenchant rates next to the expected ones
     deObserved = {}, -- what your disenchants gave, see Core/DisenchantRecord.lua
     deLog = {}, -- every disenchant in order, see Core/DisenchantRecord.lua
@@ -290,7 +295,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -389,6 +394,7 @@ FP:RegisterEvent("PLAYER_LOGIN", function(self)
     self.Options:Init()
     self.Minimap:Init()
     self.Launcher:Update()
+    if self.db.minimized then self.UI:ShowMinimizedBar() end -- minimized at the last logout or reload
     self:UpdateBindings()
     self:HookProfessionButtons()
     self.Shop:UpdateTracker()

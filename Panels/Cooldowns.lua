@@ -10,6 +10,8 @@ local ROWS, ROW_H = 17, 22
 local REFRESH = 30 -- seconds between redraws while the panel is open
 
 -- Flat list for the scroll area: a header per character, then its cooldowns.
+local DIM = { 0.6, 0.6, 0.6 }
+
 local function BuildRows(groups)
     local rows = {}
     for _, g in ipairs(groups) do
@@ -32,7 +34,15 @@ local function RowTooltip(row)
     local length = FP.Cooldowns.Length(c.id)
     if length then tip:AddLine(L["Cooldown: %s"]:format(FP.Cooldowns.Format(length)), 0.8, 0.8, 0.8) end
     if c.unknown then
-        tip:AddLine(L["Not seen yet. Learn it, or open its profession, to track it."], 0.6, 0.6, 0.6, true)
+        -- The skill it takes, in the game's own words ("Requires Alchemy (275)"), red while the character is below it.
+        if c.need then
+            local color = c.short and UI.STATUS_COLORS.missing or DIM
+            tip:AddLine(ITEM_MIN_SKILL:format(c.prof, c.need), color[1], color[2], color[3], true)
+        end
+        -- An item's use is tracked from that skill on; a recipe once it is learned.
+        if not FP.Cooldowns.ItemID(c.id) then
+            tip:AddLine(L["Not seen yet. Learn it, or open its profession, to track it."], 0.6, 0.6, 0.6, true)
+        end
     elseif c.ignored then
         tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6)
     elseif c.remaining == 0 then
@@ -42,7 +52,10 @@ local function RowTooltip(row)
         tip:AddLine(L["Ready in %s"]:format(FP.Cooldowns.Format(c.remaining)), 0.9, 0.2, 0.2)
         tip:AddLine(L["Ready at %s"]:format(date("%Y-%m-%d %H:%M", c.readyAt)), 0.6, 0.6, 0.6)
     end
-    if e.g.key == FP.Alts:GetCharacterKey() and FP.Cooldowns.SkillLine(c) then UI.AddHint(tip, L["Click: open this recipe"]) end
+    -- An item's use (the Salt Shaker) is no recipe to open.
+    if e.g.key == FP.Alts:GetCharacterKey() and not FP.Cooldowns.ItemID(c.id) and FP.Cooldowns.SkillLine(c) then
+        UI.AddHint(tip, L["Click: open this recipe"])
+    end
     UI.AddHint(tip, c.ignored and L["Right-click: stop ignoring this cooldown"] or L["Right-click: ignore this cooldown"])
 end
 
@@ -50,7 +63,7 @@ local function RowClick(row, button)
     local e = row.entry
     if not (e and e.kind == "entry") then return end
     if button == "RightButton" then return FP.Cooldowns:SetIgnored(e.g.key, e.c.id, not e.c.ignored, e.c) end
-    if e.g.key == FP.Alts:GetCharacterKey() then
+    if e.g.key == FP.Alts:GetCharacterKey() and not FP.Cooldowns.ItemID(e.c.id) then
         local line = FP.Cooldowns.SkillLine(e.c)
         if line then UI:OpenRecipe(e.c.id, line) end
     end
@@ -88,9 +101,16 @@ function Panel:Update()
                 row.name:SetText(c.name)
                 row.name:SetTextColor(0.92, 0.92, 0.92)
                 row.prof:SetText(c.prof or "")
+                row.prof:SetTextColor(DIM[1], DIM[2], DIM[3])
                 row.time:SetText(c.remaining == 0 and L["Ready"] or FP.Cooldowns.Format(c.remaining))
                 row.time:SetTextColor(color[1], color[2], color[3])
                 if c.unknown then
+                    -- Not usable yet: the skill it takes stands in for the profession's name, red while the
+                    -- character is below it.
+                    if c.need then
+                        row.prof:SetText(L["Skill %d"]:format(c.need))
+                        if c.short then row.prof:SetTextColor(colors.missing[1], colors.missing[2], colors.missing[3]) end
+                    end
                     row.name:SetTextColor(0.55, 0.55, 0.55)
                     row.time:SetText(FP.Cooldowns.Format(FP.Cooldowns.Length(c.id)))
                     row.time:SetTextColor(0.55, 0.55, 0.55)

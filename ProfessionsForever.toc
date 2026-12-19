@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.11.4
+## Version: 0.12.0
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
@@ -88,6 +88,7 @@ UI\Shared.lua
 UI\SkillStrip.lua
 UI\Footer.lua
 UI\UI.lua
+UI\Minimize.lua
 UI\Redraw.lua
 UI\SkillBarArt.lua
 UI\ProfessionBar.lua
@@ -101,6 +102,7 @@ UI\DisenchantMode.lua
 UI\DisenchantList.lua
 UI\DisenchantDetail.lua
 UI\DisenchantHistory.lua
+UI\DisenchantBanner.lua
 Tooltips\Tooltips.lua
 Tooltips\QueueNeeds.lua
 Tooltips\Disenchant.lua
