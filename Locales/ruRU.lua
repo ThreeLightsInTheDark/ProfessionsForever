@@ -175,7 +175,7 @@ L["They stay on the list until you remove them, even if you learn the recipe or 
 L["All materials are in your bags."] = "Все материалы у вас в сумках."
 L["Materials complete, but some are in the bank."] = "Материалов хватает, но часть лежит в банке."
 L["This recipe has no reagents."] = "У рецепта нет реагентов."
-L["Items missing - queue it to put them on the shopping list"] = "Не хватает предметов — поставьте рецепт в очередь, и они попадут в список покупок"
+L["Items missing - queue it to put them on the shopping list"] = "Не хватает: поставьте в очередь, попадут в покупки"
 L["Requires:"] = "Нужно:"
 L["in bank"] = "в банке"
 L["not in bags"] = "не в сумках"
