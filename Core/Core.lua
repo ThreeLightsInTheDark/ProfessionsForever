@@ -190,6 +190,7 @@ local defaults = {
     hideSkillUpsAtMax = false, -- a profession at 300 shows no skill up colors, chances or counts
     animatedSkillBars = true, -- the skill bar at the top of the window and on the Overview's cards has the game's animated profession fill
     showSkillChance = true, -- the skill up chance beside each learned recipe in the list
+    reagentBagsOnly = false, -- the reagent cards' "have / need" counts the bags only, not the bank (display only)
     foreverIcon = true, -- the infinity on a recipe new or changed in Forever, in the list and the detail panel
     fishEquipPole = true, -- One-Click Fishing equips the best fishing pole in the bags first (Core/Fishing.lua)
     fishApplyLure = true, -- One-Click Fishing puts the best lure in the bags on the pole first
