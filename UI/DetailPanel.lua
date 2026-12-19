@@ -427,6 +427,29 @@ local function CreateSearch(d, c)
     d.search:Hide()
 end
 
+-- Add to Route, last in the row of queue buttons (LayoutActions places it): the crafts in Qty of the selected
+-- recipe, added to the Skill Up Route of its profession (Panels/Guide.lua). Shown for this character's own
+-- professions below 300 (UpdateDetailActions).
+local function CreateAddRoute(d, c)
+    d.addRoute = UI:Button(c, L["Add to Route"], 100, 24, function()
+        if not FP.selected then return end
+        FP.GuidePanel:AddCrafts(FP.selected, UI:GetCount())
+        d.qty:SetText("1")
+    end)
+    UI:Tooltip(d.addRoute, function(tip)
+        if not FP.selected then return false end
+        local _, can, now = FP.GuidePanel:AddState(FP.selected)
+        tip:AddLine(L["Add to Skill Up Route"], 1, 1, 1)
+        if not can then
+            tip:AddLine(L["This recipe can't be added: it gives no skill ups now."], 1, 0.3, 0.3, true)
+            return
+        end
+        tip:AddLine(L["Manually add the crafts in Qty to the Skill Up Route: something you were going to make anyway. The route is worked out again around them."], 0.8, 0.8, 0.8, true)
+        if now then tip:AddLine(L["The route holds %d crafts of this recipe now. This replaces that number."]:format(now), 1, 0.82, 0, true) end
+    end, "ANCHOR_TOP")
+    d.addRoute:Hide()
+end
+
 -- Banner, requirements, cost, quantity, craft buttons and the enchant target.
 function UI:CreateDetailActions(d, c)
     CreateCostLines(d, c)
@@ -435,6 +458,7 @@ function UI:CreateDetailActions(d, c)
     CreateTrack(d, c)
     self:CreateEnchantTarget(d, c)
     CreateSearch(d, c)
+    CreateAddRoute(d, c)
 end
 
 local function AuctionHouseOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end

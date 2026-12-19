@@ -33,12 +33,15 @@ function Shop:LayoutColumns(f, showAlts)
     if f.altsShown == showAlts then return end
     f.altsShown = showAlts
     local x, nameEdge = COLS_RIGHT, 0
+    -- The rows end where the skin's scroll bar starts, which is further in under the game's art than LIST_RIGHT:
+    -- the headers move in by as much.
+    local shift = UI.PanelGutter(f) - LIST_RIGHT
     for _, col in ipairs(COLS) do
         local key, width = col[1], col[3] or COL_W
         local isAlts = key == "alts"
         local h = f.headers[key]
         h:ClearAllPoints()
-        h:SetPoint("TOPRIGHT", -x, -38)
+        h:SetPoint("TOPRIGHT", -x - shift, -38)
         if isAlts then h:SetShown(showAlts) end
         for _, row in ipairs(f.rows) do
             local fs = row[key]
@@ -243,6 +246,14 @@ local function BuildTracking(f)
     trackLabel:SetPoint("LEFT", track, "RIGHT", 2, 0)
     trackLabel:SetText(L["Track on Screen"])
 end
+
+-- The scroll bar's room follows the skin, and the headers' places with it.
+UI:OnSkinChanged(function()
+    local f = Shop.frame
+    if not f then return end
+    f.altsShown = nil
+    if f:IsShown() then Shop:Update() end
+end)
 
 local function BuildList(f)
     f.headers = {}

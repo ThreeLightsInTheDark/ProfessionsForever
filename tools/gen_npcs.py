@@ -46,6 +46,8 @@ RECORDED = ROOT / "Data" / "Npcs.lua"  # players' recordings, merged by tools/me
 VENDOR_QUESTS = ROOT / "tools" / "vendor_quests.tsv"  # vendors reviewed by hand as selling a recipe only after a quest
 NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not selling a recipe a source names them for
 NOT_VENDORS = ROOT / "tools" / "not_vendors.tsv"  # NPCs reviewed by hand as vendors a player puts down: never listed
+GRANTED = ROOT / "tools" / "granted_recipes.tsv"  # recipes a player saw an NPC teach for free from a dialog choice
+OBJECT_SOURCES = ROOT / "tools" / "object_sources.tsv"  # objects a player saw teach a recipe when used: no source has them
 # The reputation discount a trainer's price may have been recorded with: 10% from Honored, in 1.12 and in Forever
 # (Friendly pays the full price there, as the WhatsTraining addon found on build 1.60.1.70205).
 DISCOUNTS = (10,)
@@ -306,6 +308,26 @@ def vendor_quests():
         if line.strip() and not line.startswith("#"):
             spell, npc, _, quest = line.split("\t")[:4]
             out.setdefault(int(spell), {})[int(npc)] = quest
+    return out
+
+
+def granted():
+    """{recipe spell: {npc}} from tools/granted_recipes.tsv."""
+    out = {}
+    for line in GRANTED.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            spell, npc = line.split("\t")[:2]
+            out.setdefault(int(spell), set()).add(int(npc))
+    return out
+
+
+def object_sources():
+    """{recipe spell: {object: where it is}} from tools/object_sources.tsv."""
+    out = {}
+    for line in OBJECT_SOURCES.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            spell, obj, place = line.split("\t")[:3]
+            out.setdefault(int(spell), {})[int(obj)] = place
     return out
 
 
@@ -611,6 +633,22 @@ def generate(tables, sql, tdb):
     stats["recorded"] = apply_recorded(sources, recipes, classic_learn, forever_learn, trainer_learn,
                                        lambda spell: spell_names.get(str(spell), "?"))
 
+    # Recipes a player saw an NPC teach for free from a dialog choice: no trainer window opens, so no recording has
+    # them. The NPC is a source seen in Forever, and the recipe costs nothing; the skill stays what the sources say.
+    free = []
+    for spell, npcs in sorted(granted().items()):
+        if spell not in recipes:
+            sys.exit(f"{GRANTED.name}: {spell} is not a recipe")
+        for npc in sorted(npcs):
+            sources.add(spell, "T", npc, "p")
+        was = trainer_learn.get(spell)
+        if not was:
+            sys.exit(f"{GRANTED.name}: no source has the skill {spell} asks")
+        forever_learn[spell] = (was[0], 0)
+        trainer_learn[spell] = (was[0], 0, True)
+        free.append(f"{spell_names.get(str(spell), '?')} ({spell}): free from {sorted(npcs)}, skill {was[0]} (was {was[1]} copper)")
+    stats["granted"] = free
+
     # Forever's recipe items, and who sells, drops or rewards them.
     item_spell = recipe_sources.recipe_items(tables, recipes)
     stats["QuestieDB sources"] = recipe_sources.questie(item_spell, sources)
@@ -619,6 +657,20 @@ def generate(tables, sql, tdb):
     stats["forever-db sources"] = forever_db.count
     net = recipe_sources.ForeverDBNet()
     stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
+    # Objects a player saw teach a recipe when used: they hold no recipe item, so no source above ties them to it.
+    # Using one always teaches the recipe: a chance of 100%.
+    taught_by, places = [], {}
+    for spell, objects in sorted(object_sources().items()):
+        if spell not in recipes:
+            sys.exit(f"{OBJECT_SOURCES.name}: {spell} is not a recipe")
+        for obj in sorted(objects):
+            name = forever_db.get("obj", obj)
+            if not name:
+                sys.exit(f"{OBJECT_SOURCES.name}: forever-db has no name for object {obj}")
+            sources.add(spell, "O", obj, "p", 10000)
+            places[obj] = objects[obj]
+            taught_by.append(f"{spell_names.get(str(spell), '?')} ({spell}): {name[0]} ({obj})")
+    stats["object sources"] = (taught_by, places)
     stats["ptr"] = sorted(f"{npc} {text}" for npc, text in forever_db.ptr().items())
     # An area's zone map, as the client assigns it: QuestieDB places things by area.
     area_ui = {}
@@ -785,6 +837,19 @@ def render_vendor_quests(gated):
     return "\n".join(lines) + "\n"
 
 
+def render_object_places(places):
+    lines = [
+        "",
+        "-- [object ID] = where in its zone or dungeon the object stands, in English: the objects of FP.DropObjects that teach",
+        "-- a recipe when used, reviewed by hand (tools/object_sources.tsv).",
+        "FP.ObjectPlaces = {",
+    ]
+    for obj in sorted(places):
+        lines.append(f"    [{obj}] = {lua_string(places[obj])},")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def render_not_sold(banned):
     lines = [
         "",
@@ -925,6 +990,8 @@ def main():
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
     ptr = stats.pop("ptr")
+    taught_by, places = stats.pop("object sources")
+    free = stats.pop("granted")
     questie_npcs = stats.pop("questie npcs")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
     print(f"{len(corrections)} corrections from players' recordings ({RECORDED.name}):")
@@ -935,6 +1002,12 @@ def main():
         print("  " + line)
     print(f"{len(unlisted)} vendors a player puts down, never listed ({NOT_VENDORS.name}):")
     for line in unlisted:
+        print("  " + line)
+    print(f"{len(free)} recipes an NPC teaches for free from a dialog choice ({GRANTED.name}):")
+    for line in free:
+        print("  " + line)
+    print(f"{len(taught_by)} recipes an object teaches when used ({OBJECT_SOURCES.name}):")
+    for line in taught_by:
         print("  " + line)
     print(f"{len(supply)} vendor supplies corrected from players' recordings ({RECORDED.name}):")
     for line in supply:
@@ -951,7 +1024,7 @@ def main():
     print(f"{undiscounted} recipes had a 1.12 trainer price recorded with the Honored discount: put back to the trainer's own")
     texts = {TARGET: render(out, build),
              SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version)) + render_learn(trainer_learn)
-                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_not_sold(banned) + render_not_vendors(placed)
+                      + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_object_places(places) + render_not_sold(banned) + render_not_vendors(placed)
                       + render_vendor_quests(vendor_quests())}
     for target, text in texts.items():
         old = target.read_text(encoding="utf-8") if target.exists() else ""

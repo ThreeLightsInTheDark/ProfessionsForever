@@ -36,7 +36,8 @@ local function Whole(crafts) return math.ceil(crafts - 1e-6) end
 -- What a step reads as: its line, and the short text at the right of its row.
 local function StepText(s)
     if s.kind == "rank" then return L["Train %s"]:format(L[RANK_NAMES[s.rank]]), L["At Skill %d"]:format(s.skill) end
-    local range = s.extra and (s.tool or s.kind == "buy") and L["Tool"] or s.extra and L["For Next Step"] or ("%d - %d"):format(s.from, s.to)
+    local range = s.extra and (s.tool or s.kind == "buy") and L["Tool"] or s.extra and L["For Next Step"]
+        or s.added and s.from == s.to and L["No Skill Up"] or ("%d - %d"):format(s.from, s.to)
     if s.kind == "gap" then return L["No Recipe Gives a Skill Up"], range end
     if s.kind == "buy" then return L["Buy %s"]:format(FP.ItemName(s.itemID)), range end
     return ("%d x %s"):format(s.count or Whole(s.crafts), C_Spell.GetSpellName(s.recipeID) or ""), range
@@ -267,8 +268,11 @@ local function StepTooltip(tip, route, s)
         tip:AddLine(L["A tool the steps after it need, made once. No skill up is counted on."], 0.8, 0.8, 0.8, true)
     elseif s.extra then
         tip:AddLine(L["Made for the next step: its materials cost less than buying it. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
+    elseif s.added and s.from == s.to then
+        tip:AddLine(L["Added by you. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
     else
         tip:AddLine(L["Skill %d to %d, about %d crafts."]:format(s.from, s.to, s.count), 0.8, 0.8, 0.8, true)
+        if s.added then tip:AddLine(L["Added by you: the route is worked out around these crafts."], 0.8, 0.8, 0.8, true) end
     end
     if s.tool and not s.extra then
         tip:AddLine(L["A tool the steps after it need, made here because the craft also gives a skill up."], 0.8, 0.8, 0.8, true)
@@ -277,6 +281,8 @@ local function StepTooltip(tip, route, s)
         local line
         if s.how == "vendor" then
             line = s.guess and L["Unlearned: Available from Vendor, usable from about skill %d (estimated)"] or L["Unlearned: Available from Vendor, usable from skill %d"]
+        elseif s.how == "other" then
+            line = s.guess and L["Unlearned: not taught by a trainer or always sold by a vendor, usable from about skill %d (estimated)"] or L["Unlearned: not taught by a trainer or always sold by a vendor, usable from skill %d"]
         else
             line = s.guess and L["Unlearned: Available from Trainer at about skill %d (estimated)"] or L["Unlearned: Available from Trainer at skill %d"]
         end
@@ -316,7 +322,7 @@ local function StepTooltip(tip, route, s)
     tip:AddLine(" ")
     if IsOwn(route.who) then UI.AddHint(tip, L["Click: open this recipe"]) end
     UI.AddHint(tip, L["Shift-click: queue this step"])
-    UI.AddHint(tip, L["Alt-click: skip this recipe"])
+    UI.AddHint(tip, s.added and L["Alt-click: remove this added craft"] or L["Alt-click: skip this recipe"])
     if s.learn and not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is learned"]) end
 end
 
@@ -448,8 +454,97 @@ local function SetSkipped(who, recipeID, skipped)
     Panel:Invalidate()
 end
 
+---------------------------------------------------------------------------
+-- Added crafts: a number of crafts of a recipe the player picks, which the route is worked out around
+-- (Guide:SetAdded). Added from the window's Add Craft button, or with Alt-click on a recipe in the main window.
+---------------------------------------------------------------------------
+local function SetAdded(who, recipeID, crafts)
+    FP.Guide:SetAdded(who, recipeID, crafts)
+    local name = C_Spell.GetSpellName(recipeID) or ""
+    if crafts and crafts > 0 then
+        FP:Print(L["Added to the Skill Up Route: %d x %s."]:format(crafts, name))
+    else
+        FP:Print(L["Removed %s from the Skill Up Route."]:format(name))
+    end
+    Panel:Invalidate()
+end
+
+-- Asks how many crafts of the recipe the route of `who` should hold: what it holds now, else 1. 0 takes it off.
+local function AskCrafts(who, recipeID)
+    local added = FP.Guide:Added(who)
+    local now = added and added[recipeID]
+    UI:Prompt(L["Add Craft"], L["How many crafts of %s should the route include? 0 removes it."]:format(C_Spell.GetSpellName(recipeID) or ""),
+        tostring(now or 1), function(value)
+            local crafts = tonumber(value) or 0
+            if crafts > 0 or now then SetAdded(who, recipeID, crafts) end
+        end, { numeric = true })
+end
+
+-- The Add Craft button: asks for a recipe of the shown profession by name, with suggestions, then for the crafts.
+local SUGGESTED = 8
+local function AskRecipe(who)
+    local names = {}
+    for _, id in ipairs(FP.Guide:Addable(who)) do
+        local name = C_Spell.GetSpellName(id)
+        if name then names[#names + 1] = { id = id, name = name, lower = name:lower() } end
+    end
+    table.sort(names, function(a, b) return a.name < b.name end)
+    -- The recipes whose name has the text, those that start with it first.
+    local function Matches(text)
+        local out, rest = {}, {}
+        text = strtrim(text):lower()
+        if text == "" then return out end
+        for _, e in ipairs(names) do
+            local at = e.lower:find(text, 1, true)
+            if at == 1 then out[#out + 1] = e elseif at then rest[#rest + 1] = e end
+        end
+        for _, e in ipairs(rest) do out[#out + 1] = e end
+        return out
+    end
+    UI:Prompt(L["Add Craft"], L["Type the name of a recipe to add to the route."], "", function(value)
+        local e = Matches(value)[1]
+        if not e then return FP:Print(L["No recipe named %s can be added to this route."]:format(value)) end
+        AskCrafts(who, e.id)
+    end, { suggest = function(text)
+        local out = {}
+        for i, e in ipairs(Matches(text)) do
+            if i > SUGGESTED then break end
+            out[i] = { label = e.name, value = e.name }
+        end
+        return out
+    end })
+end
+
+-- Alt-click on a recipe of this character's own profession in the main window: asks for the crafts to add to that
+-- profession's route, or says the recipe can't be added (gray, or the profession is at 300).
+function Panel:AddRecipe(recipeID)
+    local who, can = self:AddState(recipeID)
+    if can then return AskCrafts(who, recipeID) end
+    FP:Print(L["%s can't be added to the Skill Up Route."]:format(C_Spell.GetSpellName(recipeID) or ""))
+end
+
+-- For the recipe panel's Add to Route button: this character's own profession the recipe belongs to, while it has
+-- a route (below 300), then whether the recipe can be added to it, and the crafts of it the route holds now. Nil for
+-- a recipe of no such profession.
+function Panel:AddState(recipeID)
+    local line = FP.Guide:LineOf(recipeID)
+    for _, who in ipairs(line and Subjects() or {}) do
+        if IsOwn(who) and who.skillLine == line then
+            local added = FP.Guide:Added(who)
+            return who, FP.Guide:CanAdd(who, recipeID), added and added[recipeID]
+        end
+    end
+end
+
+-- The button itself: the route of the recipe's profession holds `crafts` of it from now on.
+function Panel:AddCrafts(recipeID, crafts)
+    local who, can = self:AddState(recipeID)
+    if can then SetAdded(who, recipeID, crafts) end
+end
+
 -- Right-click sets the waypoint, as everywhere else: to a rank's trainer, or to where a step's recipe is learned. A
--- plain click on a rank still does it too. Alt-click skips a step's recipe, or puts a skipped one back.
+-- plain click on a rank still does it too. Alt-click skips a step's recipe, or puts a skipped one back; on a step of
+-- added crafts it takes them off the route.
 local function RowClick(row, button)
     local e, route = row.entry, Panel.route
     if not (e and route) then return end
@@ -461,7 +556,10 @@ local function RowClick(row, button)
     end
     if e.kind ~= "step" then return end
     local s = e.s
-    if s.recipeID and button ~= "RightButton" and IsAltKeyDown() then return SetSkipped(who, s.recipeID, true) end
+    if s.recipeID and button ~= "RightButton" and IsAltKeyDown() then
+        if s.added then return SetAdded(who, s.recipeID, nil) end
+        return SetSkipped(who, s.recipeID, true)
+    end
     if s.kind == "rank" then
         if not who.key then FP.Waypoint:NearestTrainer(who.skillLine, s.cap) end
     elseif s.kind == "buy" then
@@ -516,7 +614,8 @@ local function PaintRow(row, e)
     elseif kind == "step" then
         local s = e.s
         local c = StepColor(s)
-        row.name:SetText(s.text .. (s.learn and ("  |cffffd100" .. L["(Learn First)"] .. "|r") or ""))
+        row.name:SetText(s.text .. (s.added and ("  |cffffd100" .. L["(Added)"] .. "|r") or "")
+            .. (s.learn and ("  |cffffd100" .. L["(Learn First)"] .. "|r") or ""))
         row.name:SetTextColor(c[1], c[2], c[3])
         row.side:SetText(s.detail)
         if s.kind == "rank" and not wide and s.blocked then row.side:SetText(L["Level %d"]:format(s.level)) end
@@ -647,6 +746,7 @@ function Panel:Update()
     local can = route ~= nil and #NextSteps(route) > 0
     f.queueNext:SetActive(can)
     f.queueRank:SetActive(can)
+    f.addCraft:SetActive(route ~= nil)
     Paint()
 end
 
@@ -765,7 +865,13 @@ function Panel:Create()
         f.scroll.barScrollTo(0)
         Panel:Invalidate()
     end)
-    f.recalc:SetPoint("BOTTOMRIGHT", -10, 80)
+    -- At their right, always there: a craft of the player's own choosing added to the route.
+    f.addCraft = UI:Button(f, L["Add Craft"], 90, 20, function()
+        if Panel.route then AskRecipe(Panel.route.who) end
+    end)
+    f.addCraft:SetPoint("BOTTOMRIGHT", -10, 80)
+    UI:Tooltip(f.addCraft, L["Manually add a craft to the route: something you were going to make anyway, like a bag or a piece of gear. The route is worked out again around it. Alt-click its step to remove it."], "ANCHOR_TOP")
+    f.recalc:SetPoint("RIGHT", f.addCraft, "LEFT", -6, 0)
     UI:Tooltip(f.recalc, L["Works the route out again from your skill now, at the prices now. Its steps may change, so materials you bought for later steps may no longer be needed."], "ANCHOR_TOP")
     f.kept = UI:Text(f, -1)
     f.kept:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 90)
@@ -829,6 +935,10 @@ end
 FP:RegisterEvent("TRADE_SKILL_CLOSE", function() followed = nil end)
 local function Changed() Panel:Invalidate() end
 FP:RegisterEvent("NEW_RECIPE_LEARNED", Changed)
+-- A craft of an added recipe is one less to hold a place for: the route is worked out again around what is left.
+FP:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, _, _, spellID)
+    if FP.Guide:Crafted(spellID) then Panel:Invalidate() end
+end, "player")
 FP:RegisterEvent("TRAIT_CONFIG_UPDATED", Changed)
 FP:RegisterEvent("TRAIT_NODE_CHANGED", Changed)
 FP:RegisterEvent("PLAYER_LEVEL_UP", function(_, level)

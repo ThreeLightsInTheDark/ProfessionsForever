@@ -98,12 +98,12 @@ local function ProfessionPreClick(b)
 end
 
 -- After a profession button's secure click: its cast opens the window (TRADE_SKILL_SHOW). When the profession was
--- already open it cast nothing, so the click shows the window on it, or closes the window when it was showing it.
+-- already open it cast nothing, so the click shows the window on it, or minimizes the window when it was showing it.
 -- Right click finds a trainer, as on the Overview cards.
 local function ProfessionClick(b, btn)
     if btn == "RightButton" then return UI.OnProfessionOpenerClick(b, btn) end
     if b.wasOpen then
-        if b.wasShowing then UI.frame:Hide() else UI:Show("recipes") end
+        if b.wasShowing then UI:Minimize() else UI:Show("recipes") end
         return
     end
     if UnitIsDeadOrGhost("player") then return UI.OnProfessionOpenerClick(b, btn) end -- its saved recipes

@@ -324,7 +324,7 @@ end
 local function LeaveDisenchantFor()
     local back = returnTo
     if not back then return UI:SetDisenchantMode(false) end
-    if not back.shown then return UI.frame:Hide() end -- OnHide leaves the mode and the alt
+    if not back.shown then return FP:Close() end -- the window was closed before: OnHide leaves the mode and the alt
     if back.viewing then return FP.AltProfs:View(back.viewing.key, back.viewing.skillLine) end
     FP.AltProfs:Stop() -- turns the mode off
     UI:Show(back.page)

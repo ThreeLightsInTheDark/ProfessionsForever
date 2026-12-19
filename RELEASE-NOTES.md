@@ -1,20 +1,20 @@
 # Changelog
-## 0.11.4
+## 0.12.0
 
 ### Added
-- **Shortest Path Forever for waypoints:** waypoints can now go to Shortest Path Forever, which plans the journey there. Automatic picks it after Polestar and before WaypointUI and TomTom, and Navigator under Options, Integrations, Waypoints picks it by name. It marks the nameplate of the vendor, trainer or banker you are sent to.
-- **Search in the options:** a Search Options box above the page list finds settings by name, page or tooltip text. Click a result to open its page at that setting.
-- **Built-in vendor prices:** what vendors charge for reagents and recipe items is now built in, so vendor prices no longer need Auctionator to have seen the item at a vendor. Opening a vendor notes the prices your character pays there, which then take their place. The Vendor Price tooltip line and the Skill Up Route's recipe prices now work without an auction addon.
-- **Advanced Market Tool for prices:** auction prices can now come from Advanced Market Tool. Price Source under Options, Integrations, Auction Prices picks it; Automatic uses Auctionator when it is installed. The Auctionator options page is now the Auction Prices page.
-- **More trainers and vendors seen in game:** more of Zephras Isle's trainers and vendors were visited, so what each teaches and sells is current.
+- **Minimize the main window:** a new button beside the gear shrinks the window to a small bar, which can be dragged anywhere and stays where you put it. The side windows that were open hide with it, and the open profession stays open. The + on the bar, a double-click on it or anything that opens the window brings it all back where it was: the window in its own place, and docked, pinned and dragged side windows each return to where they were. The bar and what it remembers are kept through a reload or logout, and Escape leaves the bar alone. Only the window's X closes it now: Escape, the Professions keybind, `/pf`, the minimap and micro-menu buttons, the game closing the profession and entering combat all minimize it instead, so the + brings everything back. A profession the game closed can't be reopened for you, so the window then comes back on the Overview.
+- **Side windows snap into place:** a side window you drag now snaps beside, above or below the other side windows, the main window, the mailbox, the bank and the auction house, with its edges in line with theirs, and flush to the edges of the screen. Hold Shift to move it freely.
+- **Add a craft to the Skill Up Route:** manually add crafts of a recipe to the route, for something you were going to make anyway, and the route is worked out again around them. Use the Add Craft button in the Skill Up Route window, the new Add to Route button in the recipe panel (it takes the number in Qty, for your own professions below 300), or Alt-click on a recipe in the list. The crafts go first, as early as they can be made, with their materials and tools counted like any other step's. Any recipe that still gives skill ups can be added, also one with a cooldown or one you have yet to find. Each one you craft lowers the number, and Alt-click on the step removes it.
+- **Disenchant banner:** after each disenchant, a banner shows the item with its icon, each result with its amount and the auction price of one, and what they are worth in total. It fades after a few seconds, or its X closes it. With Disenchanting Mode open it comes up, a little smaller, in the top right of the item's panel, otherwise near the top of the screen, where you can drag it to move it. Show Disenchant Banner under Options, Disenchanting turns it off.
+- **Salt Shaker in Cooldowns:** the Salt Shaker's cooldown is now tracked like a recipe's, on every leatherworker with the skill to use one (250), whether they have a shaker yet or not. Below that skill it is listed in gray.
+- **Required skill on cooldowns you can't use yet:** the gray rows in Cooldowns now show the skill the recipe or item takes, in red while your character is below it.
 
 ### Changed
-- **Writs by delivery zone:** in Crates and Writs, the writs under Held and Buy Writs are now listed under the zone they are delivered in. The Zones dropdown at the top sets the order of the zones or turns the grouping off, and Collapse All on the Writs header closes or opens them all.
-- **Vendor waypoint button in the Shopping List:** a row whose item a vendor sells now has a waypoint button beside its x. The right-click menu keeps Waypoint to Vendor.
-- **Cost breakdown in the Skill Up Route:** hovering a total under the list (To 300) now shows its materials, recipes and rank training, and with Most Profit what the crafts sell for.
-- **Bags and bank on a reagent card's tooltip:** hovering a reagent card in the recipe panel now shows Current Bags and Current Bank counts, in the card's colors. The card's count is the two together, and the split was only on the alts badge, which shows badges only when another character holds some.
-- **Game data:** recipe source data updated to the latest forever-db and ForeverDB.net.
+- **More trainers and vendors seen in game:** Timothy Worthington in Theramore and several more vendors were visited, so what they teach and sell is current. Red Mageweave Bag is taught at skill 195, not 235.
+- **Game data:** recipes, reagents, items and vendor prices updated to Forever build 1.60.1.71542, with its lower reagent counts for several alchemy recipes and its new cooking recipes.
 
 ### Fixed
-- **"Waypoint set" for a refused waypoint:** chat said Waypoint set even when the navigator addon didn't take the waypoint. It now says the addon didn't take it.
-- **Repair Bot listed as a vendor:** a Repair Bot a player had put down was listed as a vendor for reagents and recipes. It is no longer listed or recorded.
+- **Shopping List headers out of line:** under the Forever skin, the Need, Own, Alts, Buy and Cost headers sat to the right of their columns.
+- **Fishing gear set left items off:** an item taken off by a slot the Fishing gear set keeps empty wasn't put back on with your normal gear.
+- **Bandages from the Theramore doctor priced:** Heavy Mageweave Bandage and Runecloth Bandage were given the old trainer prices. Doctor Gustaf VanHowzen teaches them for free, and the Skill Up Route no longer counts a cost for them.
+- **Field Repair Bot 74A had no source:** the recipe is now listed as found at the Schematic: Field Repair Bot 74A in Blackrock Depths, on the ground by Golem Lord Argelmach, which teaches it when used.
