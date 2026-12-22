@@ -20,8 +20,9 @@ local function ToggleOverview()
 end
 
 -- In bar order: Overview and Settings, which open the main window and the options (toggle, each switched on its own
--- option), then the footer windows in footer order (planning, then activities); the profession buttons come after.
--- The icons match the reagent card badges.
+-- option), then the planning windows in the order of the side panels' own row of window buttons (UI:AddWindowButtons),
+-- Recipe Search, and the other footer windows in footer order; the profession buttons come after. The icons match the
+-- reagent card badges.
 local ITEMS = {
     { key = "overview", label = "Overview", icon = "Interface\\AddOns\\ProfessionsForever\\Media\\icon", color = { 1, 1, 1 },
         toggle = ToggleOverview, tip = "Opens the main window on the Overview.",
@@ -34,8 +35,14 @@ local ITEMS = {
         shown = function() return FP.db.quickSettings end,
         selected = function() return FP.Options.frame ~= nil and FP.Options.frame:IsShown() end },
     { key = "queue", label = "Crafting Queue", icon = ICONS.queue, color = { 1, 1, 1 } },
-    { key = "shop", label = "Shopping List", icon = ICONS.shop, color = { 1, 1, 1 } },
     { key = "transfer", label = "Transfer Planner", icon = ICONS.transfer, color = { 1, 1, 1 } },
+    { key = "shop", label = "Shopping List", icon = ICONS.shop, color = { 1, 1, 1 } },
+    -- Not a footer window: Recipe Search. A recipe scroll; the magnifier of its buttons in the windows is too small
+    -- a symbol for a button this size.
+    { key = "search", label = "Recipe Search", icon = "Interface\\Icons\\INV_Scroll_03", color = { 1, 1, 1 },
+        toggle = function() FP.ReagentSearch:Toggle() end, tip = "Search all recipes, by name or by reagent",
+        shown = function() return FP.db.quickSearch end,
+        selected = function() return FP.ReagentSearch.frame ~= nil and FP.ReagentSearch.frame:IsShown() end },
     { key = "cooldowns", label = "Cooldowns", icon = ICONS.cooldowns, color = { 0.2, 0.9, 0.2 } },
     { key = "skillup", label = "Skill Up Route", icon = ICONS.skillup, color = { 1, 1, 1 },
         shown = function() return FP.db.quickGuide end },
@@ -68,7 +75,7 @@ local function Count(key)
         local left = FP.Camp:Remaining(FP.Camp.OBJECTS)
         return left > 0 and FP.Cooldowns.Format(left) or ""
     end
-    if key == "disenchant" or key == "skillup" or key == "scout" or key == "profession" or key == "overview" or key == "settings" then
+    if key == "disenchant" or key == "skillup" or key == "scout" or key == "search" or key == "profession" or key == "overview" or key == "settings" then
         return ""
     end
     local n
@@ -313,9 +320,30 @@ function Launcher:Create()
     end
 end
 
--- Filled from the growth corner. Fixed columns: rows of quickColumns buttons, sideways first, then a new row up or
--- down. Fixed rows: columns of quickRows buttons, up or down first, then a new column sideways. The header stays above
--- the buttons, on the corner's side. Buttons switched off are left out; self.shown holds the rest.
+-- Moves the Crafting Queue, Transfer Planner and Shopping List buttons (always shown, one after the other) onto one
+-- row when a row's end would split them: the buttons after them move up to fill that row, and the three start the
+-- next. `rowLen`: the buttons each row holds. Left alone when the next row is too short for them.
+local function KeepPlanningTogether(shown, rowLen)
+    local first -- the Crafting Queue button's place
+    for i, b in ipairs(shown) do
+        if b.item.key == "queue" then first = i break end
+    end
+    local rowEnd = 0
+    for r, len in ipairs(rowLen) do
+        rowEnd = rowEnd + len
+        if first <= rowEnd then
+            local room = rowEnd - first + 1 -- places left on the row, from the Crafting Queue's on
+            if room >= 3 or (rowLen[r + 1] or 0) < 3 or #shown < first + 2 + room then return end
+            for at = first, first + room - 1 do table.insert(shown, at, table.remove(shown, at + 3)) end
+            return
+        end
+    end
+end
+
+-- Filled from the growth corner, sideways first, then a new row up or down. Fixed columns: rows of quickColumns
+-- buttons. Fixed rows: quickRows rows, as many buttons wide as it takes, in the shape columns of quickRows buttons
+-- make (the last column may be short, so the lower rows end one button early). The header stays above the buttons, on
+-- the corner's side. Buttons switched off are left out; self.shown holds the rest, in the order they are laid out.
 function Launcher:Layout()
     -- Without Enchanting, the button lists gear to send your best enchanter instead, when you have one.
     self.enchanting = FP.Disenchant:OwnEnchanting()
@@ -328,24 +356,22 @@ function Launcher:Layout()
     end
     if self.enchanting then UI:SetProfessionOpener(self.deButton, self.enchanting)
     else self.deButton:SetAttribute("macrotext1", "") end -- nothing to cast
-    -- Profession buttons after the others, for the professions with a crafting window.
-    local n = 0
-    if FP.db.quickProfessions then
-        for _, p in ipairs(CraftingProfessions()) do
-            n = n + 1
-            local b = self.profButtons[n]
+    -- Profession buttons after the others, for the professions with a crafting window, less the ones this character
+    -- switched off. Button N is always Profession N's, the one key N opens, so it shows the right key.
+    local profs = FP.db.quickProfessions and CraftingProfessions() or {}
+    for i, b in ipairs(self.profButtons) do
+        local p = profs[i]
+        if p and not FP.chardb.quickProfHidden[p.skillLine] then
             b.prof = p
             b.icon:SetTexture(p.icon)
             UI:SetProfessionOpener(b, p)
             b:Show()
             shown[#shown + 1] = b
+        else
+            b.prof = nil
+            b:SetAttribute("macrotext1", "")
+            b:Hide()
         end
-    end
-    for i = n + 1, MAX_PROFESSIONS do
-        local b = self.profButtons[i]
-        b.prof = nil
-        b:SetAttribute("macrotext1", "")
-        b:Hide()
     end
     self.shown = shown
     local db, n = FP.db, #shown
@@ -368,13 +394,20 @@ function Launcher:Layout()
     self.title:ClearAllPoints()
     self.title:SetPoint(left and "TOPRIGHT" or "TOPLEFT", left and -1 or 1, 0)
     local hx, hy = left and "RIGHT" or "LEFT", up and "BOTTOM" or "TOP"
-    for i, b in ipairs(shown) do
-        local col, row
-        if byRows then row, col = (i - 1) % rows, math.floor((i - 1) / rows)
-        else col, row = (i - 1) % cols, math.floor((i - 1) / cols) end
-        local x, y = col * (SIZE + GAP), row * (SIZE + GAP)
-        b:ClearAllPoints()
-        b:SetPoint(hy .. hx, left and -x or x, up and y or -top - y)
+    local rowLen = {}
+    for r = 1, rows do
+        rowLen[r] = byRows and math.floor((n - r) / rows) + 1 or math.min(cols, n - (r - 1) * cols)
+    end
+    KeepPlanningTogether(shown, rowLen)
+    local i = 0
+    for r, len in ipairs(rowLen) do
+        for c = 1, len do
+            i = i + 1
+            local b = shown[i]
+            local x, y = (c - 1) * (SIZE + GAP), (r - 1) * (SIZE + GAP)
+            b:ClearAllPoints()
+            b:SetPoint(hy .. hx, left and -x or x, up and y or -top - y)
+        end
     end
     self:Place()
     self:LayoutHandle()

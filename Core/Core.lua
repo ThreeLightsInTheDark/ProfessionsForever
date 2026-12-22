@@ -133,6 +133,7 @@ local defaults = {
     sortKey = "name", sortDesc = false,
     hideCategories = false, -- the recipe list without its category headers
     lastRecipe = {}, -- [skill line ID] = the recipe last clicked in that profession
+    descLines = {}, -- [recipeID] = the lines its description took when last shown, unless two (UI/ReagentCards.lua)
     collapsedCategories = {}, -- [categoryID] = true for recipe-list categories the user collapsed
     trackShopping = false, -- show the shopping list tracker on screen
     replaceDefault = true, shoppingScope = "account", -- one shopping list shared by all your characters (or "char")
@@ -149,6 +150,7 @@ local defaults = {
     trainerRecipes = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers seen teaching it
     trainerLearn = {}, -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it: the trainer's own price, with { ..., what you were charged, your standing } after it when you had a reputation discount
     trainerRanks = {}, -- [skill line] = { [cap] = cost in copper } a trainer's window asked for the rank giving that cap: the trainer's own price
+    questRecipes = {}, -- [recipe spell ID] = "questId,questId" of the quests seen giving it when handed in (Waypoints/WaypointRecord.lua)
     trainerNot = {}, -- [recipe spell ID] = "npcId,npcId" of the trainers the data names for it whose full list lacked it
     hiddenItems = {}, -- [item ID] = true for items the server has no item for: not found by any player yet (FP.ItemHidden)
     trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen), topRank, topKnown (Waypoints/WaypointTrainers.lua) } for trainers you've opened
@@ -161,6 +163,7 @@ local defaults = {
     quickOverview = true, -- a quick button opening the main window on its Overview
     quickSettings = false, -- a quick button opening the options
     quickCamp = true, -- the Camp quick button
+    quickSearch = true, -- the Recipe Search quick button (its key works either way)
     quickScout = false, -- the Recipe Scout quick button (its key works either way)
     quickOrders = true, -- the Crates and Writs quick button
     quickDisenchant = true, -- the Disenchanting Mode quick button (where it applies: an enchanter, or one to send to)
@@ -190,6 +193,7 @@ local defaults = {
     hideSkillUpsAtMax = false, -- a profession at 300 shows no skill up colors, chances or counts
     animatedSkillBars = true, -- the skill bar at the top of the window and on the Overview's cards has the game's animated profession fill
     showSkillChance = true, -- the skill up chance beside each learned recipe in the list
+    listShows = "craftable", -- at the right of each recipe in the list: "craftable" (how many), "cost" (of one craft) or "profit" (the View menu)
     foreverIcon = true, -- the infinity on a recipe new or changed in Forever, in the list and the detail panel
     fishEquipPole = true, -- One-Click Fishing equips the best fishing pole in the bags first (Core/Fishing.lua)
     fishApplyLure = true, -- One-Click Fishing puts the best lure in the bags on the pole first
@@ -295,7 +299,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, questRecipes = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -317,7 +321,8 @@ function FP:LoadSettings()
     Merge(ProfessionsForeverDB, FP.filterDefaults)
     Merge(ProfessionsForeverDB, FP.deFilterDefaults)
     Merge(ProfessionsForeverDB, defaults)
-    Merge(ProfessionsForeverCharDB, { shopping = {}, makes = {}, fishSaved = {}, fishWeapons = {}, zoneIgnored = {} })
+    Merge(ProfessionsForeverCharDB, { shopping = {}, makes = {}, fishSaved = {}, fishWeapons = {}, zoneIgnored = {},
+        quickProfHidden = {} }) -- quickProfHidden: [skillLine] = true for a profession with no quick button here
     ProfessionsForeverCharDB.writsDone = nil -- from when a writ could be delivered every day: the times they reset
     self.db, self.chardb = ProfessionsForeverDB, ProfessionsForeverCharDB
 end

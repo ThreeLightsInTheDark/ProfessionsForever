@@ -956,15 +956,15 @@ local function LearnCost(recipeID, how)
 end
 
 -- What a vendor recipe's item sells for at auction, in copper, and the item: the cheapest of its recipe items that
--- can be traded. nil when every one binds when picked up, none has an auction price, or none has loaded yet. Buying
--- it there is often quicker than the trip to its vendor.
+-- can be traded. nil when every one binds when picked up or none has an auction price. An item the game has not
+-- loaded yet is asked for and counts as one that can be traded: a price there says it was up for auction, and
+-- waiting for it would make the price show late. Buying it there is often quicker than the trip to its vendor.
 function Guide:RecipeAuction(recipeID)
     local best, bestItem
     for _, item in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
         local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(item)
-        if not name then
-            C_Item.RequestLoadItemDataByID(item)
-        elseif bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST then
+        if not name then C_Item.RequestLoadItemDataByID(item) end
+        if bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST then
             local price = FP.Prices:Unit(item)
             if price and not (best and best <= price) then best, bestItem = price, item end
         end

@@ -5,7 +5,7 @@ local UI = FP.UI
 -- The three rows of controls above a list, shared by the recipe list (UI/RecipePanel.lua) and Disenchanting Mode's
 -- gear list (UI/DisenchantList.lua) so both look and behave the same:
 --   [Search..........][Sort: x v][arrow]
---   [Category v.........][-][+][Spacing v]
+--   [Category v.........][-][+][View v]
 --   [Filters v...........][extra][X]
 -- Row spacing is one setting for every list (FP.db.recipeDensity, read by UI.RecipeRowHeight).
 
@@ -95,25 +95,42 @@ local function BuildSearchRow(h, parent, opts, top)
     UI:SkinInput(h.search, "editbox")
 end
 
--- Row 2: category, collapse and expand, row spacing. The category menu is placed by h:Sync, beside whichever shows.
+-- Row 2: category, collapse and expand, the View menu (row spacing, then the caller's group of choices). The category
+-- menu is placed by h:Sync, beside whichever shows.
 local function BuildCategoryRow(h, parent, opts, row2)
     local db = FP.db
-    h.density = UI:Dropdown(parent, 96, 24, function()
-        return L[DENSITY_LABELS[db.recipeDensity] or "Normal"]
-    end, function()
-        local items = {}
+    local view = opts.view
+    h.density = UI:Dropdown(parent, 96, 24, function() return L["View"] end, function()
+        local items = { { text = L["Row Spacing"], header = true } }
         for _, key in ipairs(DENSITIES) do
-            items[#items + 1] = { text = L[DENSITY_LABELS[key]], checked = db.recipeDensity == key, onSelect = function()
+            items[#items + 1] = { text = L[DENSITY_LABELS[key]], indent = 1, checked = db.recipeDensity == key, onSelect = function()
                 db.recipeDensity = key
                 opts.onDensity()
             end }
+        end
+        if view then
+            items[#items + 1] = { text = L[view.header], header = true }
+            for _, choice in ipairs(view.choices) do
+                items[#items + 1] = { text = L[choice[2]], indent = 1, checked = db[view.key] == choice[1], onSelect = function()
+                    db[view.key] = choice[1]
+                    view.onChange()
+                end }
+            end
         end
         return items
     end)
     h.density:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, row2)
     UI:Tooltip(h.density, function(tip)
-        tip:AddLine(L["Row Spacing"], 1, 1, 1)
+        -- A tooltip's first line is in the game's larger title font. With two groups the menu's name takes it, so
+        -- both headings come out the same size.
+        if view then tip:AddLine(L["View"], 1, 1, 1) end
+        tip:AddLine(L["Row Spacing"], 1, view and 0.82 or 1, view and 0 or 1)
         tip:AddLine(L["How tall each row in the list is. Taller rows are easier to read; shorter rows fit more in the list."], 0.8, 0.8, 0.8, true)
+        if view then
+            tip:AddLine(" ")
+            tip:AddLine(L[view.header], 1, 0.82, 0)
+            tip:AddLine(L[view.tip], 0.8, 0.8, 0.8, true)
+        end
     end)
     local function CollapseButton(label, tip, collapse, anchor)
         local b = UI:Button(parent, label, 24, 24, function() opts.onCollapse(collapse) end)
@@ -191,6 +208,8 @@ end
 --   onCollapse(collapse): expand (false) or collapse (true) every group; canCollapse() -> false grays out both
 --   buttons (optional); hideCollapse() -> true hides them (optional)
 --   onDensity(): after the row spacing changed
+--   view = { header, tip, key (a db key), choices = { { value, label } }, onChange() }: a second group of choices in the
+--   View menu under the row spacing, one picked at a time (optional)
 --   filters() -> the Filters menu's rows, each one of: { key (a db key), label, dim (shown, can't be switched) }, a
 --   switch; { key, label, value = v, dim }, one choice of a group sharing the key (db[key] is the picked value; dim
 --   draws it faded, still pickable);

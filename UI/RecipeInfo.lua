@@ -97,7 +97,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
         tip:AddLine(L["Nobody has found what this recipe makes yet, so where it is learned is not known."], 0.8, 0.8, 0.8, true)
         return
     end
-    local src, trainers, sold, loading
+    local src, trainers, sold, loading, inside, crafted
     local quests, dropped, found = {}, nil, nil
     if pv then
         trainers = pv.trainers
@@ -108,6 +108,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
         quests = FP.Waypoint:QuestsFor(recipeID)
         -- The game's own source text names a drop where it has one; the built-in drops are for where it has none.
         if not (src and src ~= "") then dropped, found = FP.Waypoint:DropSummary(recipeID) end
+        inside, crafted = FP.Waypoint:MadeSummary(recipeID)
     end
     local hasSrc = src and src ~= ""
     local trainer = trainers[1]
@@ -130,7 +131,7 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     local skill, cost, seen
     if trainer and not pv then skill, cost, seen = FP.Waypoint.TrainerLearn(recipeID) end
     if skill then
-        tip:AddLine(L[seen and "Trainer Asks: Skill %d, %s" or "Trainer Asks: Skill %d, %s (Classic Value)"]:format(skill, FP.Prices:Format(cost)), 0.75, 0.75, 0.75, true)
+        tip:AddDoubleLine(L[seen and "Trainer Asks: Skill %d" or "Trainer Asks: Skill %d (Classic Value)"]:format(skill), FP.Prices:Format(cost), 0.75, 0.75, 0.75, 1, 1, 1)
     end
     if sold then tip:AddLine(L["Sold by: %s"]:format(sold), 1, 0.82, 0, true) end
     if loading then tip:AddLine(L["Looking up vendors..."], 0.6, 0.6, 0.6) end
@@ -141,7 +142,15 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     end
     if dropped then tip:AddLine(dropped, 1, 0.82, 0, true) end
     if found then tip:AddLine(found, 1, 0.82, 0, true) end
-    if not (hasSrc or trainer or sold or loading or quests[1] or dropped or found) then
+    if inside then tip:AddLine(inside, 1, 0.82, 0, true) end
+    if crafted then tip:AddLine(crafted, 1, 0.82, 0, true) end
+    -- Its item at the auction house, when it can be traded and a price is known: often quicker than its source.
+    local auction, auctionItem = nil, nil
+    if not pv then auction, auctionItem = FP.Guide:RecipeAuction(recipeID) end
+    if auction then
+        tip:AddLine(L["Auction: %s"]:format(FP.Prices:Format(auction) .. FP.Prices:AgeNote(auctionItem)), 1, 0.82, 0)
+    end
+    if not (hasSrc or trainer or sold or loading or quests[1] or dropped or found or inside or crafted) then
         -- A recipe an item teaches is not a trainer's: say which item, and that nobody knows yet where it comes from.
         local item = not pv and FP.Waypoint.RecipeItemsOf(recipeID)[1]
         if not pv and FP.Guide:IsStarter(recipeID) then
@@ -161,25 +170,51 @@ function UI.AddSourceLines(recipeID, learned, tip, pv)
     end
 end
 
--- One line on where a recipe is learned from (the trainer the waypoint goes to, and how many others), and whether a location is
--- known to set a waypoint to.
-function UI.SourceSummary(recipeID)
+-- The kinds of source a recipe can have (FP.Waypoint:SourcesFor's groups), as the Sources flyout heads them and the
+-- source line counts them.
+UI.SOURCE_KINDS = { T = "Trainers", V = "Vendors", Q = "Quests", D = "Dropped By", O = "Found In", I = "Contained In", C = "Crafted With", A = "Auction House" }
+
+-- The source a waypoint goes to first, in words (the trainer, and how many others), whether a location is known to
+-- set a waypoint to, and that source's kind (UI.SOURCE_KINDS; nil when none is known).
+local function FirstSource(recipeID)
     if FP.RecipeHidden(recipeID) then return L["Not Discovered Yet"], false end
     local trainers = FP.Waypoint:TrainersFor(recipeID)
     if trainers[1] then
         local text = L["Trained by: %s"]:format(TrainerWhere(trainers[1]))
         if #trainers > 1 then text = text .. " (" .. L["+%d more"]:format(#trainers - 1) .. ")" end
-        return text, true
+        return text, true, "T"
     end
     local sold, loading = FP.Waypoint:Summary(recipeID)
-    if sold then return L["Sold by: %s"]:format(sold), true end
+    if sold then return L["Sold by: %s"]:format(sold), true, "V" end
     local quest = FP.Waypoint:QuestsFor(recipeID)[1]
-    if quest then return UI.QuestSource(quest), true end
+    if quest then return UI.QuestSource(quest), true, "Q" end
     local dropped, found = FP.Waypoint:DropSummary(recipeID)
-    if dropped or found then return dropped or found, true end
+    if dropped or found then return dropped or found, true, dropped and "D" or "O" end
     if loading then return L["Looking up vendors..."], false end
+    -- Known, but with no place a waypoint can lead to: an item it comes out of, a recipe that crafts it.
+    local inside, crafted = FP.Waypoint:MadeSummary(recipeID)
+    if inside or crafted then return inside or crafted, false, inside and "I" or "C" end
     if FP.Guide:IsStarter(recipeID) then return L["Comes With the Profession"], false end
     return L["Location not currently known"], false
+end
+
+-- One line on where a recipe is learned from, and whether a location is known to set a waypoint to. With `all`,
+-- for the recipe panel (which shows the line in gold for any source, waypoint or not): the line goes on with how many sources of each other kind there are ("Trained by: Name
+-- (Zone)  -  Vendors: 2  -  Dropped By: 7"), and a third return is how many sources it has in all (the Sources
+-- window's list).
+function UI.SourceSummary(recipeID, all)
+    local text, known, kind = FirstSource(recipeID)
+    if not all then return text, known end
+    local sources = FP.Waypoint:SourcesFor(recipeID)
+    local parts = { text }
+    for _, group in ipairs(sources.groups) do
+        if group.kind == "A" then -- not a kind to count: what the recipe's item costs there
+            parts[#parts + 1] = L["Auction: %s"]:format(FP.Prices:Format(group.rows[1].price))
+        elseif group.kind ~= kind then
+            parts[#parts + 1] = ("%s: %d"):format(L[UI.SOURCE_KINDS[group.kind]], group.count)
+        end
+    end
+    return table.concat(parts, "  -  "), known, sources.count
 end
 
 -- "Requires skill 150" for a recipe that needs more than the starting skill (its recipe item's, or its trainer's): green once the open profession's skill

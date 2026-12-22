@@ -186,8 +186,9 @@ function Shop:FillRowTooltip(row, tip)
             tip:AddLine(L["Binds when Picked Up: buy it from its vendor."], 1, 0.5, 0.3, true)
         end
     end
+    -- The Need number's click has a line of its own, as it is on one column and not the row.
+    if db.tipHints ~= "none" then tip:AddLine(L["Click Need: Set Quantity"], GRAY[1], GRAY[2], GRAY[3]) end
     local hints = { { L["Click: Auction House"], L["Click: search the auction house"] } }
-    hints[#hints + 1] = { L["Need: Quantity"], L["Click the Need number: change the quantity"] }
     hints[#hints + 1] = { L["Right: Menu"], L["Right-click: more actions"] }
     UI:AddHints(tip, hints, hidden, GRAY)
 end

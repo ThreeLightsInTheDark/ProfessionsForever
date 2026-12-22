@@ -199,7 +199,7 @@ local function RowTooltip(tip, row)
     tip:AddLine(" ")
     UI.AddSourceLines(e.recipe, true, tip) -- as a learned one: its right-click waypoint hint is the recipe list's
     if Dropped(e) then -- the row's second line again
-        tip:AddLine(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]), 0.7, 0.7, 0.7)
+        tip:AddLine(FP.Waypoint.ChanceLine(e.spot), 0.7, 0.7, 0.7)
     end
     if e.held then tip:AddLine(L[e.held], 0.1, 1, 0.1) end
     if e.ignored then tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6) end
@@ -338,7 +338,7 @@ local function FillRecipe(row, e, width, dropped)
     row.name:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
     row.chance:SetShown(dropped)
     if dropped then
-        row.chance:SetText(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]))
+        row.chance:SetText(FP.Waypoint.ChanceLine(e.spot))
     end
     if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
     row.entry, row.isSource = e, false

@@ -583,6 +583,63 @@ function Queue:Summary()
 end
 
 ---------------------------------------------------------------------------
+-- What the queue costs
+---------------------------------------------------------------------------
+-- What the materials of one entry's crafts cost: the total in copper of those with a price, and how many have none.
+-- Every reagent counts at its cheapest price (Prices:ReagentUnit), so an entry whose reagent another entry makes
+-- counts that reagent too: the entries' costs don't add up to the queue's (Queue:Cost). With Materials You Hold Cost
+-- Nothing only what the entry is missing counts (its part of Queue:EntryShortages), so two entries don't both take
+-- the same stack as free. Another character's queue (`key`) has no shortages worked out, and counts in full.
+function Queue:EntryCost(q, key)
+    local P = FP.Prices
+    local charged = q.reagents
+    local times = q.qty
+    if FP.db.ownedFree and not key then charged, times = self:EntryShortages()[q] or {}, 1 end
+    local total, unpriced = 0, 0
+    for _, r in ipairs(charged) do
+        local unit = P:ReagentUnit(r.itemID)
+        if unit then total = total + unit * r.qty * times else unpriced = unpriced + 1 end
+    end
+    return total, unpriced
+end
+
+-- What selling an entry's crafts brings against `cost` (Queue:EntryCost's): Prices:Profit's result. nil for an
+-- enchant, which makes nothing to sell, and for crafts all queued to make a reagent of another entry.
+function Queue:EntryProfit(q, cost)
+    if not q.output or (q.auto or 0) >= q.qty then return end
+    return FP.Prices:Profit(q.output.itemID, FP.Prices:AverageMade(q.id) * q.qty, cost)
+end
+
+-- What the materials of `key`'s whole queue (the current character's without it) cost, each counted once: what a
+-- queued craft makes for another is not a material. Returns the total in copper, the part of it still to acquire
+-- (the plan's shortage), and how many materials have no price.
+function Queue:Cost(key)
+    local byItem = self:TransferNeeds(key).byItem
+    local total, missing, unpriced = 0, 0, 0
+    for _, r in ipairs(self:Requirements(key)) do
+        local unit = FP.Prices:ReagentUnit(r.itemID)
+        if unit then
+            total = total + unit * r.need
+            missing = missing + unit * (byItem[r.itemID] and byItem[r.itemID].shortage or 0)
+        else
+            unpriced = unpriced + 1
+        end
+    end
+    return total, missing, unpriced
+end
+
+-- What selling what `key`'s queue makes beyond its own use (Queue:Spare) brings at the auction house after the cut,
+-- in copper, and how many of those items have no sale counted: soulbound, or without an auction price.
+function Queue:Sales(key)
+    local total, unsold = 0, 0
+    for itemID, n in pairs(self:Spare(key)) do
+        local r = FP.Prices:Profit(itemID, n, 0)
+        if r.status == "ok" then total = total + r.profit else unsold = unsold + 1 end
+    end
+    return total, unsold
+end
+
+---------------------------------------------------------------------------
 -- Which of your professions a recipe belongs to
 ---------------------------------------------------------------------------
 function Queue:CurrentSkillLine()

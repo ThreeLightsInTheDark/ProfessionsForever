@@ -159,9 +159,18 @@ local function CreateHeaderText(d, c)
     d.skillStrip:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -3)
     d.skillStrip:SetPoint("RIGHT", d.statBags, "LEFT", -9, 0)
 
+    -- Tools the recipe needs, colored by where they are: with the skill it needs, above where it comes from.
+    -- UpdateDetailHeader puts it under the skill strip when that shows.
+    d.tools = UI:Text(c, -1)
+    d.tools:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
+    d.tools:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
+    d.tools:SetJustifyH("LEFT")
+    d.tools:SetWordWrap(true)
+    d.tools:SetMaxLines(2)
+
     -- Where the recipe is learned from (a learned one too with the Tooltips option on); hover for the details.
     d.source = UI:Text(c, -1)
-    d.source:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
+    d.source:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -2)
     d.source:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.source:SetJustifyH("LEFT")
     d.source:SetWordWrap(false)
@@ -169,30 +178,38 @@ local function CreateHeaderText(d, c)
     d.sourceHit:SetAllPoints(d.source)
     d.sourceHit:SetFrameLevel(c:GetFrameLevel() + 2)
     d.sourceHit:EnableMouse(true)
-    UI:Tooltip(d.sourceHit, function()
+    UI:Tooltip(d.sourceHit, function(tip)
         local recipe = SelectedRecipe()
         if not (recipe and UI.ShowsSource(recipe)) then return false end
         UI.AddSourceLines(recipe.id, recipe.learned)
+        if d.sources:IsShown() then UI.AddHint(tip, L["Click: All Sources"]) end
     end)
-    -- Right-click: a waypoint to where a recipe not learned yet is learned, as on its row in the list.
+    -- Click: the Sources flyout, as the button beside the line. Right-click: a waypoint to where a recipe not
+    -- learned yet is learned, as on its row in the list.
     d.sourceHit:SetScript("OnMouseUp", function(_, button)
         local recipe = SelectedRecipe()
-        if button == "RightButton" and recipe and not recipe.learned and FP.Waypoint:Available(recipe.id) then
+        if not recipe then return end
+        if button == "LeftButton" then
+            if d.sources:IsShown() then UI:ToggleSources(recipe.id, d.sources) end
+        elseif button == "RightButton" and not recipe.learned and FP.Waypoint:Available(recipe.id) then
             FP.Waypoint:ForRecipe(recipe.id)
         end
     end)
-
-    -- Tools the recipe needs, colored by where they are.
-    d.tools = UI:Text(c, -1)
-    d.tools:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -2)
-    d.tools:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
-    d.tools:SetJustifyH("LEFT")
-    d.tools:SetWordWrap(true)
-    d.tools:SetMaxLines(2)
+    -- The Sources flyout (Panels/Sources.lua), which drops down from this button: every source of the recipe, each
+    -- with its own waypoint. Under the tools line at the panel's left edge, in line with the icon: the text column
+    -- starts the icon's width and its gap further right. UpdateDetailHeader starts the source line after it for a
+    -- recipe that has any; lit while the flyout shows this recipe.
+    UI.SOURCES_LEFT, UI.SOURCES_GAP = -(d.icon:GetWidth() + 8), 4
+    d.sources = UI:Button(c, "", 92, 18, function(s) UI:ToggleSources(SelectedRecipe().id, s) end)
+    d.sources:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", UI.SOURCES_LEFT, -UI.SOURCES_GAP)
+    UI:Tooltip(d.sources, function(tip)
+        tip:AddLine(L["All Sources"], 1, 1, 1)
+        tip:AddLine(L["Lists every trainer, vendor, quest and drop this recipe comes from, with where each one is and whether it was seen in Forever. Click one to set a waypoint to it."], 0.8, 0.8, 0.8, true)
+    end, "ANCHOR_TOP")
 
     -- Recipe cooldown, above the description.
     d.cooldown = UI:Text(c, 0)
-    d.cooldown:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -4)
+    d.cooldown:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -4)
     d.cooldown:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.cooldown:SetJustifyH("LEFT")
     d.cooldown:SetWordWrap(false)

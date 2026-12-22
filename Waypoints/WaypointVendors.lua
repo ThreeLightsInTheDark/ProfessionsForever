@@ -354,6 +354,7 @@ local function RecipeVendorSpots(recipeID, recipeName, db, zoneDB)
                 local name, doubt = db.QueryNPCSingle(npcId, "name"), W.Doubtful(recipeID, npcId)
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name, spot.holiday, spot.doubtful = npcId, name, HOLIDAY_NPCS[npcId], doubt
+                    spot.questie = true -- only Questie names it
                     spots[#spots + 1] = spot
                 end
             end
@@ -362,11 +363,9 @@ local function RecipeVendorSpots(recipeID, recipeName, db, zoneDB)
     return W.SortNearest(spots)
 end
 
-local MAX_SUMMARY = 3
-
--- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
--- more. Second return is true while Questie's item index is still building.
-function W:Summary(recipeID)
+-- Every spot where a vendor sells the recipe, nearest first (RecipeVendorSpots: the known vendors and Questie's).
+-- Second return is true while Questie's item index is still building; the windows are drawn again once it is.
+function W:VendorSpots(recipeID)
     local e = FP.Recipes.byID[recipeID]
     local recipeName = e and e.name or C_Spell.GetSpellName(recipeID) -- a recipe of a profession that isn't open
     local db, zoneDB = Questie()
@@ -378,8 +377,17 @@ function W:Summary(recipeID)
             if not (st and st.building) then W.Index("item", db, RefreshUI) end
         end
     end
+    return RecipeVendorSpots(recipeID, recipeName, db, zoneDB), loading
+end
+
+local MAX_SUMMARY = 3
+
+-- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
+-- more. Second return is true while Questie's item index is still building.
+function W:Summary(recipeID)
+    local spots, loading = self:VendorSpots(recipeID)
     local sure, doubtful, seen = {}, {}, {}
-    for _, spot in ipairs(RecipeVendorSpots(recipeID, recipeName, db, zoneDB)) do
+    for _, spot in ipairs(spots) do
         local name = spot.name or "?"
         if not seen[name] then
             seen[name] = true
@@ -488,15 +496,25 @@ end
 ---------------------------------------------------------------------------
 -- Vendors for a reagent: known vendors plus whoever Questie lists as selling the item.
 ---------------------------------------------------------------------------
+-- Whether a vendor Questie names for a reagent was recorded in Forever (by you or in the shipped data) with a stock
+-- that lacks it: Questie's 1.12 stock no longer applies. The window's class filter hides no reagent, so a stock seen
+-- through it counts too. A limited supply there in 1.12 may only have been sold out, so that one stays.
+local function SeenWithout(npcId, key)
+    local entry = W.KnownEntry("vendors", npcId)
+    if not (entry and entry.ver and entry.items) or entry.items:find(key, 1, true) then return false end
+    local base = FP.NpcData.vendors[npcId] or entry
+    return not ((entry.limited or "") .. (base.classicLimited or "")):find(key, 1, true)
+end
+
 local function VendorSpots(itemID)
     if itemVendors[itemID] then return itemVendors[itemID] end
-    local spots, have = KnownItemVendors(itemID), {}
+    local spots, have, key = KnownItemVendors(itemID), {}, "," .. itemID .. ","
     for _, s in ipairs(spots) do have[s.id] = true end
     local db, zoneDB = Questie()
     if db then
         -- Recorded and shipped vendors win over Questie's spawn for the same NPC.
         for _, npcId in ipairs(db.QueryItemSingle(itemID, "vendors") or {}) do
-            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] then
+            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] and not SeenWithout(npcId, key) then
                 local name = db.QueryNPCSingle(npcId, "name")
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name = npcId, name

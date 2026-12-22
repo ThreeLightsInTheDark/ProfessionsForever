@@ -67,7 +67,7 @@ local function FillTooltip(tip)
     local orders, total = Shop:VendorOrders()
     tip:AddLine(L["Buy from the Shopping List"], 1, 1, 1)
     for _, o in ipairs(orders) do tip:AddDoubleLine(o.name, o.qty, 1, 1, 1, 1, 1, 1) end
-    if total > 0 then tip:AddLine(FP.Prices:Format(total), 1, 0.82, 0) end
+    if total > 0 then tip:AddDoubleLine(L["Total"], FP.Prices:Format(total), 1, 0.82, 0, 1, 1, 1) end
 end
 
 -- Beside the class filter where Blizzard puts it. EllesmereUI moves the filter onto its search row, next to the

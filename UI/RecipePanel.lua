@@ -9,6 +9,8 @@ local SORTS = {
     { "profit", "Profit", "Profit" }, { "sale", "Sale Price", "Sale Price" },
     { "chance", "Skill Up Chance", "Chance" }, { "difficulty", "Skill Up Difficulty", "Skill Up" },
 }
+-- The View menu's choices of what each recipe shows at the right of its row (FP.db.listShows, UI/RecipeList.lua).
+local LIST_SHOWS = { { "craftable", "Number Craftable" }, { "cost", "Crafting Cost" }, { "profit", "Profit" } }
 -- The Filters menu (UI/Common/ListHeader.lua): a heading, then its choices, one of each group at a time.
 local FILTERS = {
     { header = "Materials" },
@@ -134,6 +136,8 @@ function UI:CreateRecipePanel(f)
             UI:UpdateList()
             UI:UpdateDetail()
         end,
+        view = { header = "Show in List", key = "listShows", choices = LIST_SHOWS, onChange = function() UI:UpdateList() end,
+            tip = "What each recipe shows at the right of its row: how many you can craft, what one craft costs, or its profit at the auction house." },
         filters = function() return (select(2, FP.RankInfo()) or 0) >= FP.MAX_SKILL and FILTERS_AT_MAX or FILTERS end,
         filterDefaults = FP.filterDefaults,
         onFilter = Relist,

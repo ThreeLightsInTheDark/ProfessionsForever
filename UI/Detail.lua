@@ -89,7 +89,7 @@ local function SetButtonLabel(b, text, minWidth)
     b:SetWidth(math.max(minWidth, b.text:GetStringWidth() + 24))
 end
 
-local descriptionRequested = {}
+local descriptionLoads = {} -- [recipeID] = the loads (recipe spell, output item) its description still waits for
 
 -- Blizzard's recipe description: C_TradeSkillUI.GetRecipeDescription(recipeID, reagentInfos). Its schematic form
 -- only asks once the recipe spell and output item have loaded, so we wait for the same.
@@ -97,13 +97,22 @@ local descriptionRequested = {}
 function UI.RecipeDescription(recipeID)
     local ok, value = pcall(C_TradeSkillUI.GetRecipeDescription, recipeID, {})
     if ok and type(value) == "string" and value ~= "" then return value end
-    if not descriptionRequested[recipeID] then
-        descriptionRequested[recipeID] = true
-        local function Refresh() UI:QueueRefresh() end
-        Spell:CreateFromSpellID(recipeID):ContinueOnSpellLoad(Refresh)
+    if not descriptionLoads[recipeID] then
         local output = FP.Recipes:OutputInfo(recipeID)
-        if output and output.itemID then Item:CreateFromItemID(output.itemID):ContinueOnItemLoad(Refresh) end
+        local item = output and output.itemID
+        descriptionLoads[recipeID] = item and 2 or 1 -- set first: a load already in the cache answers at once
+        local function Loaded()
+            descriptionLoads[recipeID] = descriptionLoads[recipeID] - 1
+            UI:QueueRefresh()
+        end
+        Spell:CreateFromSpellID(recipeID):ContinueOnSpellLoad(Loaded)
+        if item then Item:CreateFromItemID(item):ContinueOnItemLoad(Loaded) end
     end
+end
+
+-- Whether a recipe with no description yet may still get one: its spell or output item hasn't loaded.
+function UI.DescriptionPending(recipeID)
+    return (descriptionLoads[recipeID] or 0) > 0
 end
 
 -- Detail panel sections; UpdateDetail runs them in order.
@@ -133,6 +142,17 @@ function UI:UpdateDetail()
     UpdateReagentCards(d, e, ev)
     UpdateDetailSummary(d, e, ev, one, count)
     UpdateDetailActions(d, e, ev, one, count, sourceKnown)
+end
+
+-- The "Requires:" line, each requirement colored by whether it is met.
+local function ToolsText(recipeID)
+    local parts = {}
+    for _, r in ipairs(FP.Tools:Get(recipeID)) do
+        local col = r.state == "bags" and FP.CODE.good or (r.state == "bank" and FP.CODE.bank or FP.CODE.bad)
+        local note = r.tool and r.state == "bank" and L["in bank"] or (r.tool and r.state == "missing" and L["not in bags"]) or nil
+        parts[#parts + 1] = col .. r.name .. (note and (" (" .. note .. ")") or "") .. "|r"
+    end
+    return #parts > 0 and (L["Requires:"] .. " " .. table.concat(parts, ", ")) or ""
 end
 
 -- The name auto-sizes to its text (width 0) so the Forever mark (if the recipe has one) and the favorite star can
@@ -181,18 +201,47 @@ function UpdateDetailHeader(d, e)
     d.sub:SetText(status)
     -- The skill up strip, with what the quantity typed should give for a recipe that can be crafted.
     local strip = UI.SetSkillStrip(d.skillStrip, e.id, skill, e.learned and UI:GetCount() or nil, select(4, FP.RankInfo()))
-    d.source:SetPoint("TOPLEFT", strip and d.skillStrip or d.sub, "BOTTOMLEFT", 0, strip and -3 or -2)
-    local sourceKnown = false
+    local above = strip and d.skillStrip or d.sub
+    d.tools:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, strip and -3 or -2) -- the source line follows the tools
+    local tools = ToolsText(e.id)
+    d.tools:SetText(tools)
+    -- How far the text column ends above the icon's bottom edge: a one-line name with no skill strip and no tools.
+    -- The Sources button starts that much lower, clear of the icon.
+    local column = 2 + d.name:GetStringHeight() + 4 + d.sub:GetStringHeight() + (strip and 3 + d.skillStrip:GetHeight() + 3 or 2)
+        + (tools ~= "" and d.tools:GetStringHeight() or 0)
+    local drop = math.max(0, d.icon:GetHeight() - column)
+    local sourceKnown, count = false, 0
     if not UI.ShowsSource(e) then
         d.source:SetText("")
         d.sourceHit:Hide()
     else
         local text
-        text, sourceKnown = SourceSummary(e.id)
+        text, sourceKnown, count = SourceSummary(e.id, true)
         d.source:SetText(text)
-        d.source:SetTextColor(sourceKnown and 1 or 0.6, sourceKnown and 0.82 or 0.6, sourceKnown and 0 or 0.6)
+        local lit = sourceKnown or count > 0 -- gold for any source, also one no waypoint leads to (an item it comes out of)
+        d.source:SetTextColor(lit and 1 or 0.6, lit and 0.82 or 0.6, lit and 0 or 0.6)
         d.sourceHit:Show()
     end
+    -- The Sources button, for a recipe with any source: at the panel's left edge, under the icon, with the source
+    -- line after it and centered on it. The cooldown line below stays in
+    -- the text column, clear of the button.
+    local sources = count > 0
+    d.sources:SetShown(sources)
+    if sources then
+        d.sources:SetLabel(L["Sources (%d)"]:format(count))
+        d.sources:SetSelected(UI:SourcesRecipe() == e.id)
+    end
+    if sources then
+        d.sources:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", UI.SOURCES_LEFT, -UI.SOURCES_GAP - drop)
+        local indent = UI.SOURCES_LEFT + d.sources:GetWidth() + 6
+        local pad = (d.sources:GetHeight() - d.source:GetLineHeight()) / 2
+        d.source:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", indent, -UI.SOURCES_GAP - drop - pad)
+        d.cooldown:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", -indent, -pad - 4)
+    else
+        d.source:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -2)
+        d.cooldown:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -4)
+    end
+    UI:SyncSources(e.id) -- an open Sources flyout follows the selected recipe
 
     d.desc:SetText(UI.RecipeDescription(e.id) or "")
     d.cooldown:SetText(FP.Cooldowns:DetailText(e.id))
@@ -200,17 +249,6 @@ function UpdateDetailHeader(d, e)
     d.fav.star:SetAlpha(e.favorite and 1 or 0.45)
     d.fav:SetShown(not FP:IsReadOnly())
     return sourceKnown
-end
-
--- The "Requires:" line, each requirement colored by whether it is met.
-local function ToolsText(recipeID)
-    local parts = {}
-    for _, r in ipairs(FP.Tools:Get(recipeID)) do
-        local col = r.state == "bags" and FP.CODE.good or (r.state == "bank" and FP.CODE.bank or FP.CODE.bad)
-        local note = r.tool and r.state == "bank" and L["in bank"] or (r.tool and r.state == "missing" and L["not in bags"]) or nil
-        parts[#parts + 1] = col .. r.name .. (note and (" (" .. note .. ")") or "") .. "|r"
-    end
-    return #parts > 0 and (L["Requires:"] .. " " .. table.concat(parts, ", ")) or ""
 end
 
 -- Why the craft buttons are off, or nil when crafting is possible.
@@ -255,7 +293,6 @@ function UpdateDetailSummary(d, e, ev, one, count)
     -- With alts counting toward planning there is nothing left to buy.
     d.bannerBtn:SetShown(ev.anyShort and not chain and not inMail and not (covered and FP.Planner:Applies()))
 
-    d.tools:SetText(ToolsText(e.id))
     local hasReagents = ev.status ~= "none"
     SetTile(d.statBags, one.craftBags, "%d", hasReagents, STATUS_COLORS.full)
     SetTile(d.statBank, one.craftTotal - one.craftBags, "+%d", hasReagents, STATUS_COLORS.bank)

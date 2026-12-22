@@ -3,8 +3,9 @@
 	<Binding name="CLICK ProfessionsForeverSwapBackButton:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_settings:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_queue:LeftButton" category="ADDONS"/>
-	<Binding name="CLICK ProfessionsForeverKey_shop:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_transfer:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK ProfessionsForeverKey_shop:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK ProfessionsForeverKey_search:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_cooldowns:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_skillup:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_scout:LeftButton" category="ADDONS"/>

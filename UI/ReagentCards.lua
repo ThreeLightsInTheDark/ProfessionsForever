@@ -165,20 +165,24 @@ function UI:CreateReagentCards(d, c)
     end
 end
 
-local REAGENT_TOP, REAGENT_GAP, CARD_MIN = 140, 4, 30
+local REAGENT_GAP, CARD_MIN = 4, 30
 local HEADER_GAP, HEADER_MIN = 12, 62 -- between the header's last line and the cards; the least the icon and tiles need
 local DESC_LINES, DESC_MIN = 6, 2 -- the description's lines: as many as the cards leave room for
+local DESC_RESERVE = 2 -- the lines kept free for a description that is still loading and was never measured
 
 -- Where the cards start, below the top of the panel: under the header's last line (the description), whatever the
 -- recipe's header holds. A long description is cut to fewer lines when the cards, at their smallest, would not fit
--- above what is `below` them.
-local function ReagentTop(d, lines, below, contentH)
+-- above what is `below` them. `reserve` is given while the description is still loading: the lines it is taken to
+-- have, so the cards are already where they belong when it arrives. Nothing while the panel has no place on screen.
+local function ReagentTop(d, lines, below, contentH, reserve)
     local need = lines * CARD_MIN + (lines - 1) * REAGENT_GAP
+    local lineH = d.desc:GetLineHeight()
     local top
     for n = DESC_LINES, DESC_MIN, -1 do
         d.desc:SetMaxLines(n)
-        local panelTop, bottom = d.content:GetTop(), d.desc:GetBottom()
-        if not (panelTop and bottom) then return REAGENT_TOP end -- not placed yet
+        local panelTop, descTop, bottom = d.content:GetTop(), d.desc:GetTop(), d.desc:GetBottom()
+        if not (panelTop and descTop and bottom) then return end -- not placed yet
+        if reserve then bottom = descTop - math.min(n, reserve) * lineH end
         top = math.max(HEADER_MIN, math.ceil(panelTop - bottom) + HEADER_GAP)
         if contentH - top - below >= need then break end
     end
@@ -188,14 +192,31 @@ end
 -- Cards shrink so the last line stays clear of the cost line, or of the enchant target above it.
 local function LayoutReagentCards(d, count, targeted)
     local lines = math.max(1, math.ceil(count / 2))
-    local contentH, h = d.content:GetHeight(), CARD_H
+    local contentH = d.content:GetHeight()
     local below = targeted and 206 or 134
-    local top = REAGENT_TOP
-    if contentH > 100 then
-        top = ReagentTop(d, lines, below, contentH)
-        local free = contentH - top - below
-        h = math.max(CARD_MIN, math.min(CARD_H, math.floor((free - (lines - 1) * REAGENT_GAP) / lines)))
+    local recipe, known = d.cardRecipe, FP.db.descLines
+    -- A description that has yet to load takes the lines it had the last time it was seen (FP.db.descLines).
+    local loading = recipe and (d.desc:GetText() or "") == "" and UI.DescriptionPending(recipe)
+    local reserve = loading and (known[recipe] or DESC_RESERVE)
+    local top = contentH > 100 and ReagentTop(d, lines, below, contentH, reserve ~= 0 and reserve or nil)
+    if not top then
+        -- The panel has no size or place yet (the window's first frame): the cards are placed once, a frame later,
+        -- and not at a guess first.
+        if not d.cardRetry and d.content:IsVisible() then
+            d.cardRetry = true
+            C_Timer.After(0, function()
+                d.cardRetry = nil
+                if d.content:IsVisible() then LayoutReagentCards(d, d.cardCount, d.cardTargeted) end
+            end)
+        end
+        return
     end
+    if recipe and not loading then
+        local shown = math.floor((d.desc:GetTop() - d.desc:GetBottom()) / d.desc:GetLineHeight() + 0.5)
+        known[recipe] = shown ~= DESC_RESERVE and shown or nil
+    end
+    local free = contentH - top - below
+    local h = math.max(CARD_MIN, math.min(CARD_H, math.floor((free - (lines - 1) * REAGENT_GAP) / lines)))
     local key = h .. ":" .. #d.rows .. ":" .. top
     if d.cardLayout == key then return end
     d.cardLayout = key
@@ -218,7 +239,7 @@ end
 -- One card per reagent: icon, name, owned / needed, and the queue, shopping list and vendor badges.
 function UI.UpdateReagentCards(d, e, ev)
     for i = #d.rows + 1, #ev.reagents do d.AddReagentCard(i) end
-    d.cardCount, d.cardTargeted = #ev.reagents, FP.Recipes:IsEnchant(e.id)
+    d.cardRecipe, d.cardCount, d.cardTargeted = e.id, #ev.reagents, FP.Recipes:IsEnchant(e.id)
     LayoutReagentCards(d, d.cardCount, d.cardTargeted)
     for i = 1, #d.rows do
         local row, r = d.rows[i], ev.reagents[i]

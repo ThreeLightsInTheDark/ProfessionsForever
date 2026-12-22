@@ -1,4 +1,31 @@
 # Changelog
+## 0.13.0
+
+### Added
+- **Cost or profit in the recipe list:** each recipe can show what one craft costs or its profit at the auction house in place of the number craftable. Pick it under Show in List in the new View menu above the list, which also holds Row Spacing.
+- **Every source of a recipe:** a new Sources button on the recipe panel, at the start of the line that says where a recipe comes from, drops down a list of every trainer, vendor, quest and drop for it. Each one shows its zone, how far away it is, and notes such as a limited supply or its drop chance, and a click on it sets a waypoint to that exact one. A green check marks the sources seen in Forever; a gray ? marks the ones that come from older data and are not confirmed yet. The list follows the recipe you select, and the source line now also counts the other kinds of source a recipe has. A quest shows its level and whether you have done it or have it in your log, and its tooltip lists the profession skill it requires, the quests to finish first and the items to bring. When the recipe's item can be traded and an auction price is known for it, an Auction House row with that price stays at the top of the list, the source line says "Auction:" with it, and a click on the row searches the auction house for the item. A list too long to show whole gets a tab for each kind of source, and shows one kind at a time.
+- **Cost and profit in the Crafting Queue:** a queued recipe's tooltip shows what its crafts cost in materials and the profit from selling them at the auction house. The bottom of the window shows what the whole queue's materials cost and the profit from selling what it makes, and its tooltip how much of the materials you already hold and how much is still to buy.
+- **Choose the profession quick buttons:** a new list beside Show Profession Buttons under Options, Quick Buttons picks which of the character's professions get a button. Each character keeps its own choice.
+- **Recipe Search quick button:** the quick buttons have a Recipe Search button, with a key binding. Show Recipe Search Button under Options, Quick Buttons turns it off.
+
+### Changed
+- **Drop chances say where they come from:** a recipe's drop chance now tells whether it was counted in Forever or carried over from Classic. One counted in Forever shows how many were looted for it, such as "Drop Chance: ~1.1% (183 Looted in Forever)"; with fewer than 20 looted it shows the count and no rate; the rest read "(Classic Rate)". A drop counted in Forever has the green check, and boss drops of recipes seen in Forever's dungeons and raids are listed with their measured rates. This shows in the Sources list, Recipe Scout and creature tooltips.
+- **Queue tooltip lists are easier to tell apart:** in a queued recipe's tooltip, the headings Missing Materials, Needs From the Bank, Waiting in Your Mailbox and From Your Other Characters each have their own color, and the items under each are set in a little.
+- **Quick button order:** Crafting Queue, Transfer Planner and Shopping List now come in the same order as the buttons in those windows, and stay together on one row. With Fixed Rows the buttons now run across each row, not down each column.
+- **More recipes say where they come from:** three kinds of source are new. Recipes a quest teaches directly now name the quest and its giver (Restorative Potion, the three Ornate Mithril pieces, Mooncloth Boots, Onyxia Scale Cloak, Smoked Desert Dumplings, Tranquil Mechanical Yeti). Recipes whose pattern comes out of another item say Contained In, with the chance (the Darkrune plans and Runed Stygian patterns, among 65 recipes). Recipe items another profession crafts say Crafted With (Recipe: Goblin Rocket Fuel and Plans: Inlaid Mithril Cylinder, which engineers make), and a click on that line in the Sources list opens the crafting recipe. Lockboxes, junkboxes and other general loot are left out.
+- **Game data:** vendors, drops and quests updated to the newest forever-db.
+- **Quests that give recipes are recorded:** handing in a quest that rewards a recipe's item, or teaches the recipe itself, is now noted the way opening a trainer or vendor is, so the quest can be confirmed as seen in Forever.
+- **Skill up chance beside the icon:** in the recipe list, the skill up chance now has its own column between the icon and the name.
+- **Unlearned recipes stand out:** in the recipe list and the Crafting Queue, the icon of a recipe you haven't learned is now gray and dimmed.
+
+### Fixed
+- **Reagents no longer jump when a recipe opens:** the reagent cards on the recipe panel used to move down a moment after a recipe was shown, when its description arrived. Room is now kept for the description from the start.
+- **Smelt Dark Iron had no source:** the recipe is now listed as a reward of the quest The Spectral Chalice in Blackrock Depths.
+- **The two engineering teleporters had no source:** Jhordy Lapforge in Gadgetzan teaches Ultrasafe Transporter - Gadgetzan for free to Gnomish Engineers with 260 skill, and Zap Farflinger in Everlook teaches Dimensional Ripper - Everlook to Goblin Engineers the same way.
+- **Heavy Runecloth Bandage priced:** it was given the old trainer price. Doctor Gustaf VanHowzen in Theramore teaches it for free.
+- **Reagent Bot listed as a vendor:** a Reagent Bot a player put down is no longer offered as a place to buy anything.
+- **Vendors that no longer sell a reagent:** with Questie, a vendor seen in Forever without a reagent was still offered for it, such as Helenia Olden for Rune Thread.
+
 ## 0.12.0
 
 ### Added

@@ -54,6 +54,21 @@ function W.SourceIds(recipeID, kinds)
     return out or nil
 end
 
+-- Which database names the id as a source of the recipe: its letter in Data/RecipeSources.lua ("p" seen by a player
+-- in Forever ... "c" classic-db), for a kind there ("T", "V", "L", "D", "O", "Q"); nil when the shipped data doesn't.
+local sourceTags = {} -- [recipe ID] = { ["T1632"] = "p", ... }
+function W.SourceTag(recipeID, kind, id)
+    local of = sourceTags[recipeID]
+    if not of then
+        of = {}
+        sourceTags[recipeID] = of
+        for k, tag, ids in (FP.RecipeSources[recipeID] or ""):gmatch("(%u)(%l):([%d,]+)") do
+            for v in ids:gmatch("%d+") do of[k .. v] = tag end
+        end
+    end
+    return of[kind .. id]
+end
+
 -- A trainer's window names each recipe by what it makes ("Steel Bar" for Smelt Steel), or by its own name when it
 -- makes nothing (an enchant). Recordings are kept by recipe ID, so a service is matched to recipes here: by the item
 -- it makes when the window gives one, else by its name, in the client's own language. The item comes first because
@@ -163,3 +178,60 @@ function W.Known(kind)
         end
     end
 end
+
+---------------------------------------------------------------------------
+-- A quest you hand in is recorded with the recipes it gave: FP.db.questRecipes, [recipe ID] = "questId,questId".
+-- tools/merge_npcs.lua merges it into Data/Npcs.lua, and tools/gen_npcs.py then names the quest as a source seen in
+-- Forever, as a trainer seen teaching a recipe is.
+---------------------------------------------------------------------------
+local function RecordQuest(recipeID, questID)
+    local list = FP.db.questRecipes[recipeID]
+    if ("," .. (list or "") .. ","):find("," .. questID .. ",", 1, true) then return end
+    FP.db.questRecipes[recipeID] = list and (list .. "," .. questID) or tostring(questID)
+    FP.UI:QueueRefresh()
+end
+
+-- The quest window lists the items the quest gives: the ones everyone gets and the ones to choose from. Its recipe
+-- items are read when the quest is offered and again when it is handed in, and kept by quest until then: the
+-- window's data can come late, and an addon that hands quests in at once leaves no time for a second look. One of a
+-- choice counts too: the quest gives it to whoever picks it.
+local offered = {} -- [quest ID] = { [recipe ID] = true } of the quests seen with a recipe item, until handed in
+local function ReadRewards()
+    local questID = GetQuestID()
+    for kind, count in pairs({ reward = GetNumQuestRewards(), choice = GetNumQuestChoices() }) do
+        for i = 1, count do
+            local _, _, _, _, _, item = GetQuestItemInfo(kind, i)
+            local recipeID = FP.RecipeItems[item]
+            if recipeID then
+                offered[questID] = offered[questID] or {}
+                offered[questID][recipeID] = true
+            end
+        end
+    end
+end
+FP:RegisterEvent("QUEST_DETAIL", ReadRewards)
+FP:RegisterEvent("QUEST_COMPLETE", ReadRewards)
+
+-- A quest can also teach a recipe itself, with no item: the recipe is then learned in the moment the quest is handed
+-- in, just before or just after the game says so. Nothing ties the two but the time, so the quest is only noted
+-- when it is the one quest handed in around then: with several (an addon handing a row of them in), none is.
+local TAUGHT_WITHIN = 1 -- seconds between a recipe being learned and the quest that taught it being handed in
+local handIns = {} -- { quest = its ID, at = when }, the newest last; the ones too old to matter are dropped
+FP:RegisterEvent("QUEST_TURNED_IN", function(_, questID)
+    for recipeID in pairs(offered[questID] or {}) do RecordQuest(recipeID, questID) end
+    offered[questID] = nil
+    local now = GetTime()
+    while handIns[1] and now - handIns[1].at > 3 * TAUGHT_WITHIN do table.remove(handIns, 1) end
+    handIns[#handIns + 1] = { quest = questID, at = now }
+end)
+FP:RegisterEvent("NEW_RECIPE_LEARNED", function(_, recipeID)
+    if not W.RecipeLine(recipeID) then return end -- not a recipe of a profession the addon covers
+    local at = GetTime()
+    C_Timer.After(TAUGHT_WITHIN, function() -- once every hand-in that could be near it has been seen
+        local quest, count = nil, 0
+        for _, h in ipairs(handIns) do
+            if math.abs(h.at - at) <= TAUGHT_WITHIN then quest, count = h.quest, count + 1 end
+        end
+        if count == 1 then RecordQuest(recipeID, quest) end
+    end)
+end)

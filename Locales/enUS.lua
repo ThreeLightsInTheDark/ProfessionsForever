@@ -10,7 +10,8 @@ for _, k in ipairs({
     "Close", "Minimize", "Restore", "Shopping List", "Options", "Queue", "Clear Waypoint", "Overview",
     "Removes the waypoint ProfessionsForever set in Polestar, Shortest Path Forever, WaypointUI or TomTom. It also clears itself when you arrive.",
     "Search...", "Sort", "Name", "Skill Up", "Skill Up Difficulty", "Skill Up Chance", "Chance", "Craftable", "Craftable Amount", "Sale Price",
-    "Compact", "Normal", "Roomy", "Spacious", "Row Spacing",
+    "Compact", "Normal", "Roomy", "Spacious", "Row Spacing", "View", "Show in List", "Number Craftable", "Crafting Cost",
+    "What each recipe shows at the right of its row: how many you can craft, what one craft costs, or its profit at the auction house.",
     "How tall each row in the list is. Taller rows are easier to read; shorter rows fit more in the list.", "Filters", "Orange and Yellow Only", "Skill Up (No Effect at 300)", "Can Skill Up", "Any",
     "Reverse the Sort Order", "All Categories", "Expand All Categories", "Collapse All Categories", "Reset All Filters", "Clear Search",
     "Learned and Unlearned", "Unlearned Only", "Ready to Craft", "Have Main Materials", "Have Some Materials", "Show Category Headers",
@@ -27,7 +28,7 @@ for _, k in ipairs({
     "Click to choose the item to enchant.", "Enchant", "The enchant target is no longer available.",
     "Learned", "Unlearned", "Requires skill %d", "Skill Up: Optimal", "Skill Up: Medium", "Skill Up: Easy", "Skill Up: Trivial",
     "New in Forever", "Changed in Forever: %s", "Result", "Trainer Skill", "Trainer Cost", -- "Reagents" is listed further down
-    "Trainer Asks: Skill %d, %s", "Trainer Asks: Skill %d, %s (Classic Value)",
+    "Trainer Asks: Skill %d, %s", "Trainer Asks: Skill %d", "Trainer Asks: Skill %d, %s (Classic Value)", "Trainer Asks: Skill %d (Classic Value)",
     "Trained by: %s", "Trained by", "Sold by: %s", "Looking up vendors...", "Source not discovered yet",
     "Location not currently known", "Set a waypoint to where this recipe is learned",
     "Visit a trainer for this profession and ProfessionsForever will remember what they teach.",
@@ -43,9 +44,9 @@ for _, k in ipairs({
     "Vendor Price", "Show Vendor Price", "Neutral Auction Price", "Home Auction Price", "Show Neutral Auction Price",
     "The last price Auctionator saw at the neutral auction house, on the same tooltips, with your faction's auction house price as Home Auction Price while Auctionator's own line shows the neutral one. Costs and profits use the home price; a search at the neutral auction house doesn't change them.",
     "What a vendor charges for one, on shopping list rows and on the item tooltips of items on your shopping list or needed by your queues. Auctionator learns the price when you open a vendor that sells the item.",
-    "Cost to Craft x%d: %s", "%d reagent prices unavailable.", "Cost unavailable: no known prices.",
+    "Cost to Craft x%d: %s", "Cost to Craft x%d", "%d reagent prices unavailable.", "Cost unavailable: no known prices.",
     "No reagents to price.", "The cheapest of the vendor price, the auction price and the cost of crafting it.",
-    "Profit on x%d: %s", "vendor", "auction", "crafted", "no price", "Profit: not sellable (soulbound)", "Profit unavailable: no auction price",
+    "Profit on x%d: %s", "Profit on x%d", "vendor", "auction", "crafted", "no price", "Profit: not sellable (soulbound)", "Profit unavailable: no auction price",
     "Profit unavailable: reagent prices unknown", "Profit: loading item data...", "Sell for at least %s to break even",
     "Profit Estimate", "Profit", "Reagent Cost", "Auction Price (each)", "Items Made", "Loading item data...",
     "Some reagent prices are missing, so the real profit is lower.",
@@ -138,7 +139,7 @@ for _, k in ipairs({
     "Nothing in your bags to send %s. Unbound weapons and armor of uncommon quality or better can be mailed to them to disenchant.",
     "Send it to %s to disenchant it.", "Withdraw from bank to mail it.", "Send it to %s to disenchant",
     "Withdraw from bank, then mail it to %s to disenchant it.",
-    "Lists the gear in your bags you could send %s to disenchant, what each may give and what that is worth.", "Materials for the queue are on %d other character(s). Opening the transfer planner.", "Opening profession for %s...", "Crafting %dx %s", "Crafting interrupted.", "Expected Skill", "%d to %d", "The skill this queue should take each profession to, crafted from the top down, starting at the skill now. An estimate: each craft counts for its chance of a skill up, so the real result can end a little higher or lower.", "A Skill Up Route step counts no further than the skill it stops at. The queue keeps crafting it until then, so that skill is reached.", "%d is the cap of the rank trained. Crafts past it give no skill ups until the next rank is trained.", "%d queued recipe(s) not learned yet are not counted.", "This Character Only", "Added by %s", "Lists only what this character's crafting queue needs and what it added by hand, leaving out your other characters' needs. The tracker, the vendor's Buy List button, Export and the Auctionator list follow. Kept per character.", "%s: skill %d reached. Click Stop Craft or move to cancel the craft under way.", "Your bags are full: no room for %s. Make room, then click Craft Queue to continue.",
+    "Lists the gear in your bags you could send %s to disenchant, what each may give and what that is worth.", "Materials for the queue are on %d other character(s). Opening the transfer planner.", "Opening profession for %s...", "Crafting %dx %s", "Crafting interrupted.", "Expected Skill", "%d to %d", "The skill this queue should take each profession to, crafted from the top down, starting at the skill now. An estimate: each craft counts for its chance of a skill up, so the real result can end a little higher or lower.", "A Skill Up Route step counts no further than the skill it stops at. The queue keeps crafting it until then, so that skill is reached.", "%d is the cap of the rank trained. Crafts past it give no skill ups until the next rank is trained.", "%d queued recipe(s) not learned yet are not counted.", "Made for another queued recipe.", "What the materials for the whole queue cost. What one queued recipe makes for another is not counted twice.", "All Materials", "Already Held", "Auction Sales After the 5% Cut", "%d item(s) the queue makes are soulbound or have no auction price, and count for nothing.", "This Character Only", "Added by %s", "Lists only what this character's crafting queue needs and what it added by hand, leaving out your other characters' needs. The tracker, the vendor's Buy List button, Export and the Auctionator list follow. Kept per character.", "%s: skill %d reached. Click Stop Craft or move to cancel the craft under way.", "Your bags are full: no room for %s. Make room, then click Craft Queue to continue.",
     "Crafting did not start. Click Craft Queue to continue.", "Click the game world to craft %s.", "Click Craft Queue to open the profession for %s.", "Profession window changed. Click the game world to craft.", "Skipping to the next recipe...",
     "Queue stopped.", "Queue finished.", "%d recipes skipped (missing materials).",
 
@@ -148,7 +149,7 @@ for _, k in ipairs({
     "Remove Done", "Export", "Reset to Queue",
     "Waypoint to Vendor", "Find Recipes", "Remove", "Right: Menu", "Right-click: more actions",
     "Change Quantity", "Click: Auction House", "Click: search the auction house",
-    "Need: Quantity", "Click the Need number: change the quantity",
+    "Click Need: Set Quantity",
     "Set by EllesmereUI while its skin is active.",
     "Total Craftable", "Reagents in Stock",
     "other faction",
@@ -299,6 +300,7 @@ for _, k in ipairs({
     "Nothing new to show for this version.",
 
     "Show Profession Buttons", "A button for each of your professions with a crafting window, opening it like its tab, without the main window.",
+    "Which of this character's professions get a button. Each character keeps its own choice.",
     "Click to open or close. Right-click to find a trainer.",
 
     -- Options: Integrations
@@ -513,7 +515,7 @@ for _, k in ipairs({
     "Unlearned: Available from Trainer at skill %d", "Unlearned: Available from Trainer at about skill %d (estimated)",
     "Show Skill Up Route in the Footer",
     "The Skill Up Route cell along the bottom of the main window, with your next leveling step. Off: the window still opens from its quick button or /pf route.",
-    "Show Skill Up Route Button", "Show Recipe Scout Button", "Opens Recipe Scout for the zone you are in.",
+    "Show Skill Up Route Button", "Show Recipe Scout Button", "Show Recipe Search Button", "Opens Recipe Scout for the zone you are in.",
     "Skill Up Chance: %d%%", "Show Skill Up Chance in the Recipe List and Queue", "Hide Skill Ups at 300",
     "Animated Skill Bars", "Skill Bars", "Skin, font, accent color and animated skill bars.",
     "The skill bar at the top of the main window and the bars on the Overview's profession cards are filled with the game's animated profession art.",
@@ -634,10 +636,19 @@ for _, k in ipairs({
     "Shift-click: Ignore", "Shift-click: ignore this recipe in this zone",
     "Shift-click: Stop Ignoring", "Shift-click: stop ignoring this recipe in this zone",
     "List the recipes you ignored in this zone, so they can be turned back on.",
-    "All Drops", "Zone Drops Only", "No Drops", "Drops", "Drops: %s", "~%s%%", "Drop Chance: %s", "Unknown", "Drops on Creature Tooltips",
+    "All Drops", "Zone Drops Only", "No Drops", "Drops", "Drops: %s", "~%s%%", "Drop Chance: %s", "Drop Chance: %s (%d Looted in Forever)", "Drop Chance: Unknown (%d in %d Looted in Forever)", "Drop Chance: %s (Classic Rate)", "Unknown", "Drops on Creature Tooltips",
     "A creature's tooltip names the recipes you have not learned that it drops, as the Drops setting below lists them. Each with its chance.",
     "Which of the recipes that creatures drop and that chests and other objects hold are listed. Zone Drops Only leaves out the recipes that also drop in other zones or in a dungeon. The chances shown are 1.12's and may differ in Forever; a ? means none is known.",
     "Recipes You Already Have", "Lists the recipes whose item is in your bags, your bank or your mailbox, waiting to be learned.",
+
+    -- Sources flyout (Waypoints/WaypointSourceList.lua, Panels/Sources.lua, UI/DetailPanel.lua)
+    "Trainers", "Vendors", "Quests", "Dropped By", "Found In", "Sources (%d)", "All Sources", "Click: All Sources",
+    "Lists every trainer, vendor, quest and drop this recipe comes from, with where each one is and whether it was seen in Forever. Click one to set a waypoint to it.",
+    "Seen in Forever", "Not Confirmed in Forever", "Data: %s", "No place on the map is known for it.", "Click: waypoint to the entrance of %s",
+    "Trains From Skill %d", "Your Own Visit", "Confirmed in Forever", "Seen by Players in Forever", "Classic Database (1.12)", "Community Database",
+    "Auction House", "Auction: %s", "The recipe's item can be traded. This is the price it was last seen for at the auction house.",
+    "Contained In", "Crafted With", "Contained in: %s", "Crafted with: %s", "The recipe's item is found inside this item.", "The recipe's item is crafted with this recipe.", "Forever Game Data",
+    "Completed", "In Your Quest Log", "After one of: %s", "Bring: %s",
 
     -- Crates and Writs (Core/Orders.lua, Panels/Orders.lua, Tooltips/Orders.lua)
     "Quantity not confirmed yet: the cost is for one.", "Checking Quantity",

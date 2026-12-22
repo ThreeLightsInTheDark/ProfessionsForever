@@ -7,6 +7,14 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.13.0"] = {
+        { "INV_Scroll_03", "Every Source of a Recipe", "A new Sources button on the recipe panel lists every trainer, vendor, quest and drop for a recipe, with its zone and distance. Click one for a waypoint to it. A green check marks what was seen in Forever, a gray ? what comes from older data." },
+        { "INV_Misc_Coin_02", "Cost or Profit in the Recipe List", "The new View menu above the recipe list can show what one craft costs, or its profit at the auction house, in place of the number craftable. A recipe item you can buy at auction shows its price in the Sources list." },
+        { "INV_Misc_Note_01", "What Your Queue Costs", "A queued recipe's tooltip shows what its crafts cost and the profit from selling them. The bottom of the Crafting Queue shows the same for the whole queue." },
+        { "INV_Misc_Map_01", "Drop Chances Counted in Forever", "A drop chance now says whether players counted it in Forever, and over how many looted, or whether it is carried over from Classic. Boss drops seen in Forever's dungeons are listed too." },
+        { "INV_Misc_Wrench_01", "Pick Your Quick Buttons", "Choose which professions get a quick button, and add a Recipe Search button with its own key. Options, Quick Buttons." },
+        { "INV_Misc_Gift_02", "And More", "Quests that give a recipe are noted when you hand them in, the two engineering teleporters name who teaches them, unlearned recipes are dimmed in the list, and data for the newest forever-db." },
+    },
     ["0.12.0"] = {
         { "INV_Misc_Book_09", "Minimize the Window", "A new button beside the gear shrinks the window to a small bar you can drag anywhere. Escape, the Professions key and combat now minimize it too, and the + brings the window and its side windows back where they were. Only the X closes it." },
         { "INV_Misc_Note_01", "Add a Craft to Your Route", "Making bags to sell anyway? Add Craft in the Skill Up Route window, Add to Route in the recipe panel or Alt-click on a recipe adds a number of crafts, and the route is worked out again around them." },

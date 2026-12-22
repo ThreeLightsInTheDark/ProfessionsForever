@@ -107,7 +107,7 @@ function Zone:DropsFrom(npcId)
             local spec = FP.RecipeSpecialization[id]
             if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and (FP.db.zoneShowIgnored or not ignoredHere[id])
                 and not (scope == "zone" and select(2, Drop(id, here))) then
-                out[#out + 1] = { name = C_Spell.GetSpellName(id), profession = p.name, chance = W.DropChance(id, "D", npcId) }
+                out[#out + 1] = W.WithChance({ name = C_Spell.GetSpellName(id), profession = p.name }, id, "D", npcId)
             end
         end
     end

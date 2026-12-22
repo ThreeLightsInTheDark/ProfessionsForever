@@ -1,0 +1,11 @@
+# Trainers, vendors, creatures and quests that give a recipe in WoW: Forever, as a player saw and told of them where
+# the addon recorded nothing. Reviewed by hand: add a line only for what was seen in game. tools/gen_npcs.py adds each
+# to the recipe in Data/RecipeSources.lua as a source seen by a player ("Tp", "Vp", "Lp", "Dp", "Qp"), the same as a
+# recording, and stops when a line can't be shown (no source has the NPC's or the quest giver's name and place) or
+# when a recording or another file here says otherwise. An object that teaches a recipe goes in object_sources.tsv,
+# a recipe taught for free from a dialog choice in granted_recipes.tsv.
+# Kinds: T trainer, V vendor, L vendor with a limited supply, D creature that drops it, Q quest that rewards it.
+# Detail: for a trainer, the skill it asks and the cost in copper ("195 6500"); empty for the others.
+# recipe spell ID <tab> kind <tab> NPC or quest ID <tab> detail <tab> note (recipe, source, how it is known)
+14891	Q	4083		Smelt Dark Iron, The Spectral Chalice (given by the Spectral Chalice by Gloom'rel in Blackrock Depths): the owner, 2026-12-20
+1266936	Q	91564		Dimensional Transporter - Mt. Hyjal, Itching for a Fixing (given by Hnaz Blunderflame in Mount Hyjal): the owner, 2026-12-22
