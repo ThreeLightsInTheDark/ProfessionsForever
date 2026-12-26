@@ -261,6 +261,9 @@ local defaults = {
     -- The layouts the player changed, by kind of tooltip (Tooltips/Lines.lua has the kinds and their defaults):
     -- [kind] = the parts in order, top to bottom, "_" a blank line. A kind not here goes by its default.
     tipLayouts = {},
+    tipTrackedReagents = false, -- "Used in" marks professions whose queued recipes use the item (an older version named the key)
+    tipObjectiveReagents = false, -- and those whose tracked recipes use it
+    tipFavoriteReagents = false, -- and those with a favorite recipe that uses it
     queueTooltipGroup = true, -- the recipes under a header per character; off: one list, alts' names after theirs
     queueTooltipCrafts = true, -- "x40" after each recipe
     altTipBank = true, -- "(26 bank)" on it

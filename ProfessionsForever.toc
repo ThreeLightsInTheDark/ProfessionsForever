@@ -111,6 +111,7 @@ Tooltips\Alts.lua
 Tooltips\Disenchant.lua
 Tooltips\Orders.lua
 Tooltips\RecipeItems.lua
+Tooltips\UsedIn.lua
 Tooltips\Preview.lua
 Tooltips\Builder.lua
 Tooltips\Drops.lua
