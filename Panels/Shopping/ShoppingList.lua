@@ -486,6 +486,8 @@ local function BuildButtons(f)
     -- Only with the shared list: a character's own list is this character's already.
     f.ownOnly = UI:Check(f, L["This Character Only"], function(on) Shop:SetOwnOnly(on) end)
     f.ownOnly:SetPoint("LEFT", f.reset, "RIGHT", 8, 0)
+    f.ownOnly.label:SetPoint("RIGHT", f.totalLabel, "LEFT", -8, 0)
+    f.ownOnly.label:SetWordWrap(false)
     UI:Tooltip(f.ownOnly, function(tip)
         tip:AddLine(L["This Character Only"], 1, 1, 1)
         tip:AddLine(L["Lists only what this character's crafting queue needs and what it added by hand, leaving out your other characters' needs. The tracker, the vendor's Buy List button, Export and the Auctionator list follow. Kept per character."], 0.8, 0.8, 0.8, true)

@@ -30,6 +30,8 @@ local function BuildMainWindow(page)
     warn:SetText(L["Changing this needs a UI reload to take full effect."])
     local reload = UI:Button(page, L["Reload UI"], 100, 22, function() ReloadUI() end)
     reload:SetPoint("RIGHT", page, "TOPRIGHT", 0, page.y - O.ROW_H / 2)
+    warn:SetPoint("RIGHT", reload, "LEFT", -8, 0)
+    warn:SetWordWrap(false)
     page.y = page.y - O.ROW_H
     O.Check(page, L["Show Skill Up Chance in the Recipe List and Queue"], function() return db.showSkillChance end, function(v)
         db.showSkillChance = v

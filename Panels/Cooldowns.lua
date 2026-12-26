@@ -181,7 +181,6 @@ function Panel:Create()
     f.summary:SetTextColor(0.7, 0.7, 0.7)
 
     local showIgnored = UI:CheckBox(f)
-    showIgnored:SetPoint("BOTTOMRIGHT", -100, 8)
     showIgnored:SetChecked(FP.db.showIgnoredCooldowns)
     showIgnored:SetScript("OnClick", function(s)
         FP.db.showIgnoredCooldowns = s:GetChecked() and true or false
@@ -190,6 +189,7 @@ function Panel:Create()
     UI:Tooltip(showIgnored, L["List the cooldowns you ignored, so they can be turned back on."], "ANCHOR_TOP")
     f.showIgnored = showIgnored
     local label = UI:Text(f, 0)
-    label:SetPoint("LEFT", showIgnored, "RIGHT", 2, 0)
+    label:SetPoint("BOTTOMRIGHT", -14, 14)
+    showIgnored:SetPoint("RIGHT", label, "LEFT", -2, 0)
     label:SetText(L["Show Ignored"])
 end

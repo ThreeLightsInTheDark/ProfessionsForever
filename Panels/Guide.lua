@@ -618,8 +618,9 @@ local function PaintRow(row, e)
     row.name:SetPoint("LEFT", icon and row.icon or row, icon and "RIGHT" or "LEFT", icon and 4 or 8, 0)
     row.name:SetPoint("RIGHT", row.cost, "LEFT", -4, 0)
     row.side:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
-    -- A rank's row with no cost to show lets its text at the right ("Requires Level 20") run over that column.
-    local wide = kind == "step" and e.s.kind == "rank" and not (Panel.route.priced and (e.s.cost or 0) > 0)
+    -- Headers and rank rows without a price can use both right-hand columns.
+    local wide = kind == "head"
+        or (kind == "step" and e.s.kind == "rank" and not (Panel.route.priced and (e.s.cost or 0) > 0))
     row.side:SetWidth(wide and SIDE_W + 4 + COST_W or SIDE_W)
     row.cost:SetText("")
     if kind == "head" then
@@ -856,9 +857,11 @@ function Panel:Create()
         local label = UI:Text(f, 0)
         label:SetPoint("BOTTOMLEFT", 12 + col * (TOTAL_LABEL_W + TOTAL_AMOUNT_W + TOTAL_GAP), 40 + (1 - line) * TOTAL_ROW_H)
         label:SetWidth(TOTAL_LABEL_W)
+        label:SetWordWrap(false)
         local amount = UI:Text(f, 0, "RIGHT")
         amount:SetPoint("LEFT", label, "RIGHT", 0, 0)
         amount:SetWidth(TOTAL_AMOUNT_W)
+        amount:SetWordWrap(false)
         f.totals[i] = { label = label, amount = amount }
     end
     -- At their right, what is wrong with the prices behind them, if anything.
@@ -918,9 +921,11 @@ function Panel:Create()
     end)
     UI:Tooltip(f.showSkipped, L["Alt-click a step to skip its recipe: the route is worked out again without it. Each character has its own skipped recipes. Show Skipped lists them at the end of the route; Alt-click one there to put it back."], "ANCHOR_TOP")
     local skippedLabel = UI:Text(f, 0)
-    skippedLabel:SetPoint("BOTTOMRIGHT", -12, 16)
+    f.showSkipped:SetPoint("LEFT", f.queueNext, "RIGHT", 8, 0)
+    skippedLabel:SetPoint("LEFT", f.showSkipped, "RIGHT", 2, 0)
+    skippedLabel:SetPoint("RIGHT", f, "BOTTOMRIGHT", -12, 22)
+    skippedLabel:SetWordWrap(false)
     skippedLabel:SetText(L["Show Skipped"])
-    f.showSkipped:SetPoint("RIGHT", skippedLabel, "LEFT", -2, 0)
 
     f.empty = UI:Text(f, 0, "CENTER")
     f.empty:SetPoint("CENTER", 0, 20)
