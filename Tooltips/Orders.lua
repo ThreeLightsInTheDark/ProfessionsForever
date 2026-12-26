@@ -8,7 +8,12 @@ local Tips = FP.Tooltips
 local OT = {}
 FP.OrderTips = OT
 
-local GREEN, WHITE, GRAY, RED, LABEL = { 0.2, 0.9, 0.2 }, { 1, 1, 1 }, { 0.6, 0.6, 0.6 }, { 0.9, 0.2, 0.2 }, { 1, 0.82, 0 }
+local COLOR = Tips.COLOR
+local GREEN, WHITE, GRAY, RED = COLOR.good, COLOR.value, COLOR.detail, COLOR.bad
+
+-- A crate's or a writ's label and value: the label gold, as in the Crates and Writs window's own lines.
+local function Field(tip, label, value, color) Tips:Field(tip, label, value, color, COLOR.header) end
+OT.Field = Field
 
 -- A number without a trailing ".0": 11.5 Favor, 10 Favor.
 local function Num(n) return (("%.1f"):format(n):gsub("%.0$", "")) end
@@ -35,30 +40,29 @@ OT.Amount = Amount
 
 -- e: an Orders:Crate entry.
 function OT.AddCrate(tip, e)
-    local one = Tips:Indent(1)
     if e.pay then
         local pay = L["%s Favor"]:format(Num(e.pay))
         if e.expected ~= e.pay then pay = L["%s (%s With Performance Bonus)"]:format(pay, Num(e.expected)) end
-        tip:AddDoubleLine(L["Hand-In Pays"], pay, LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+        Field(tip, L["Hand-In Pays"], pay)
     else
-        tip:AddDoubleLine(L["Hand-In Pays"], L["Not Known Yet"], LABEL[1], LABEL[2], LABEL[3], GRAY[1], GRAY[2], GRAY[3])
+        Field(tip, L["Hand-In Pays"], L["Not Known Yet"], GRAY)
     end
     if e.copies > 1 and e.pay then
         local pay = L["%s Favor"]:format(Num(e.pay * e.copies))
         if e.expected ~= e.pay then pay = L["%s (%s With Performance Bonus)"]:format(pay, Num(e.expected * e.copies)) end
-        tip:AddDoubleLine(L["%d Crates Pay"]:format(e.copies), pay, LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+        Field(tip, L["%d Crates Pay"]:format(e.copies), pay)
     end
-    tip:AddLine(L[e.copies > 1 and "Fill Them With Any One Of:" or "Fill It With Any One Of:"], LABEL[1], LABEL[2], LABEL[3])
+    Tips:Header(tip, L[e.copies > 1 and "Fill Them With Any One Of:" or "Fill It With Any One Of:"])
     for _, g in ipairs(e.bundles) do
         local text, c = OT.Describe(g)
         local n = g == e.best and WHITE or GRAY
-        tip:AddDoubleLine(one .. Amount(g), text, n[1], n[2], n[3], c[1], c[2], c[3])
+        Tips:Sub(tip, 1, Amount(g), text, n, c)
     end
     if e.fillPerFavor and e.fillPerFavor > 0 then
-        tip:AddDoubleLine(L["Cheapest Fill"], L["%s per Favor"]:format(FP.Prices:Format(e.fillPerFavor)), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+        Field(tip, L["Cheapest Fill"], L["%s per Favor"]:format(FP.Prices:Format(e.fillPerFavor)))
     end
     if not e.pay then
-        tip:AddLine(L["Hand one in and ProfessionsForever will remember what it pays."], GRAY[1], GRAY[2], GRAY[3], true)
+        Tips:Note(tip, L["Hand one in and ProfessionsForever will remember what it pays."])
     end
 end
 
@@ -74,53 +78,55 @@ end
 -- character below it. e: an Orders:Writ entry, or a sealed writ's (Orders:WritMarket).
 function OT.AddWritTier(tip, e)
     local coin = FP.Orders.WRIT_COIN[e.tier]
-    tip:AddDoubleLine(L["And Up To"], FP.Prices:Format(coin), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
-    if e.level then
-        local c = e.tooLow and RED or { 1, 1, 1 }
-        tip:AddDoubleLine(L["Requires"], L["Level %d"]:format(e.level), LABEL[1], LABEL[2], LABEL[3], c[1], c[2], c[3])
-    end
+    Field(tip, L["And Up To"], FP.Prices:Format(coin))
+    if e.level then Field(tip, L["Requires"], L["Level %d"]:format(e.level), e.tooLow and RED or nil) end
 end
 
 -- e: an Orders:Writ entry.
 function OT.AddWrit(tip, e)
-    tip:AddDoubleLine(L["Delivery Pays"], L["%d Reputation"]:format(e.rep), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+    Field(tip, L["Delivery Pays"], L["%d Reputation"]:format(e.rep))
     OT.AddWritTier(tip, e)
     local text, c = OT.Describe(e.get)
-    tip:AddDoubleLine(Amount(e.get), text, 1, 1, 1, c[1], c[2], c[3])
+    Tips:Sub(tip, 1, Amount(e.get), text, WHITE, c)
     if not e.qtyKnown then
-        tip:AddLine(L["Quantity not confirmed yet: the cost is for one."], GRAY[1], GRAY[2], GRAY[3], true)
+        Tips:Note(tip, L["Quantity not confirmed yet: the cost is for one."])
     end
     if e.perRep and e.perRep > 0 then
-        tip:AddDoubleLine(L["Cost"], L["%s per Reputation"]:format(FP.Prices:Format(e.perRep)), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+        Field(tip, L["Cost"], L["%s per Reputation"]:format(FP.Prices:Format(e.perRep)))
     end
-    if #e.crafters > 0 then
-        local names = {}
-        for _, key in ipairs(e.crafters) do names[#names + 1] = FP.Alts:Label(FP.db.characters[key]) end
-        tip:AddLine(L["Can craft it: %s"]:format(table.concat(names, ", ")), 1, 1, 1, true)
-    end
+    Tips:AddCrafters(tip, e.crafters, COLOR.header)
     if e.customer then
-        tip:AddDoubleLine(L["Customer"], OT.CustomerText(e.customer), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+        Field(tip, L["Customer"], OT.CustomerText(e.customer))
     else
-        tip:AddDoubleLine(L["Customer"], L["Not Known Yet"], LABEL[1], LABEL[2], LABEL[3], GRAY[1], GRAY[2], GRAY[3])
+        Field(tip, L["Customer"], L["Not Known Yet"], GRAY)
     end
     if e.done then
-        tip:AddLine(L["Delivered. A writ can be delivered only once."], RED[1], RED[2], RED[3], true)
+        Tips:Note(tip, L["Delivered. A writ can be delivered only once."], RED)
     end
 end
 
-local function Add(tip, _, itemID)
-    if Tips.preview or not FP.db.orderTooltip then return end
-    local owner = tip:GetOwner()
-    if owner and owner.orderRow then return end -- the window's rows add these lines themselves, among their own
-    if FP.Crates[itemID] then
-        Tips:Space(tip)
-        OT.AddCrate(tip, FP.Orders:Crate(itemID))
-        return true
-    elseif FP.Writs[itemID] then
-        Tips:Space(tip)
-        OT.AddWrit(tip, FP.Orders:Writ(itemID))
-        return true
-    end
+-- The two parts. In the options' previewer only its crate and writ samples show them, and the Crates and Writs
+-- window's rows write these lines themselves, among their own (window.orderRow).
+local function Shows(c)
+    if not c.itemID then return false end
+    if Tips.preview and not Tips.preview.orders then return false end
+    return not (c.window and c.window.orderRow)
 end
 
-Tips:Register("orders", Add)
+Tips:Part("crate", function(tip, c)
+    if not (Shows(c) and FP.Crates[c.itemID]) then return end
+    Tips:Lead(tip)
+    OT.AddCrate(tip, FP.Orders:Crate(c.itemID))
+end)
+
+Tips:Part("writ", function(tip, c)
+    if not (Shows(c) and FP.Writs[c.itemID]) then return end
+    Tips:Lead(tip)
+    OT.AddWrit(tip, FP.Orders:Writ(c.itemID))
+end)
+
+-- For the layout's builder.
+Tips:Describe("crate", { label = L["Waylaid Crate"], style = "header",
+    desc = L["On a Waylaid Crate: what handing it in pays and the cheapest way to fill it."] })
+Tips:Describe("writ", { label = L["Craftsman's Writ"], style = "header", sample = "writ",
+    desc = L["On a Craftsman's Writ: its reputation and what its item costs you."] })

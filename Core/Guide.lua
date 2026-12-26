@@ -956,15 +956,15 @@ local function LearnCost(recipeID, how)
 end
 
 -- What a vendor recipe's item sells for at auction, in copper, and the item: the cheapest of its recipe items that
--- can be traded. nil when every one binds when picked up, none has an auction price, or none has loaded yet. Buying
--- it there is often quicker than the trip to its vendor.
+-- can be traded. nil when every one binds when picked up or none has an auction price. An item the game has not
+-- loaded yet is asked for and counts as one that can be traded: a price there says it was up for auction, and
+-- waiting for it would make the price show late. Buying it there is often quicker than the trip to its vendor.
 function Guide:RecipeAuction(recipeID)
     local best, bestItem
     for _, item in ipairs(FP.Waypoint.RecipeItemsOf(recipeID)) do
         local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(item)
-        if not name then
-            C_Item.RequestLoadItemDataByID(item)
-        elseif bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST then
+        if not name then C_Item.RequestLoadItemDataByID(item) end
+        if bindType ~= FP.BIND_PICKUP and bindType ~= FP.BIND_QUEST then
             local price = FP.Prices:Unit(item)
             if price and not (best and best <= price) then best, bestItem = price, item end
         end
@@ -1565,7 +1565,7 @@ function Guide:QueueInfo(recipeID, skillLine)
     local reagents = {}
     for i, r in ipairs(FP.Uses:ReagentsOf(recipeID)) do reagents[i] = { itemID = r.itemID, qty = r.qty } end
     return { id = recipeID, name = C_Spell.GetSpellName(recipeID) or "?", skillLine = skillLine, reagents = reagents,
-        icon = made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(recipeID),
+        icon = FP.RecipeIcon(recipeID),
         output = made and { itemID = made, qty = (FP.Recipes:OutputQuantity(recipeID)) } or nil,
         enchant = not made and skillLine == FP.ENCHANTING or nil }
 end
@@ -1599,6 +1599,9 @@ function Guide:QueueSteps(route, steps)
         local e = byRecipe[recipeID]
         crafts = crafts + FP.Queue:SetGuide(self:QueueInfo(recipeID, route.skillLine), e.crafts, not e.part and e.untilSkill or nil, who.key)
     end
+    -- A recipe is queued where its first step stands, or where it already was on the queue, so what makes the
+    -- reagents of its later steps may have landed after it.
+    FP.Queue:OrderByDependency(who.key)
     local listed = ListRecipes(self, who, steps)
     if who.key then FP.Outgoing:AnnouncePlan(who.key) end
     FP:Changed("queue")

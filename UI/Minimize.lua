@@ -2,13 +2,18 @@ local _, FP = ...
 local L = FP.L
 local UI = FP.UI
 
--- The main window minimized: it hides and a small bar stands in for it. The side panels that were open hide with it
--- and are remembered (UI:StowSidePanels), and so is the open profession, which stays open in the game. Showing the
--- main window again, by the bar or by anything else that opens it, takes the bar away and brings the window and the
--- panels back where they were. FP.db.minimized = { panels = ... } while it is minimized, so the bar is back after a
--- reload or the next login; the bar's X closes the window for good. Only the window's own X closes it: Escape, the
--- toggle (key, slash command, minimap and micro buttons, a quick button of the profession it shows), the game closing
--- the profession and combat (UI:CombatMinimize) all minimize it.
+-- The main window minimized: it hides, and with Show a Bar While Minimized on (FP.db.minimizedBar) a small bar stands
+-- in for it. The side panels that were open hide with it and are remembered (UI:StowSidePanels), and so is the open
+-- profession, which stays open in the game. Showing the main window again, by the bar or by anything else that opens
+-- it, takes the bar away and brings the window and the panels back where they were. FP.db.minimized = { panels = ... }
+-- while it is minimized, so it is still minimized after a reload or the next login; the bar's X closes the window for
+-- good.
+--
+-- The window's minimize button and combat (UI:CombatMinimize) always minimize it, and its X always closes it. What
+-- else puts it away (UI:PutAway: Escape, the key, the slash command, the minimap and micro buttons, a quick button of
+-- the profession it shows, the game closing the profession) minimizes it too, or closes it with Close Instead of
+-- Minimizing on (FP.db.dismissCloses). With Reopen After Combat on (FP.db.reopenAfterCombat) a window that combat
+-- minimized comes back when the fight ends (UI:AfterCombat).
 --
 -- The bar has a place of its own, apart from the window's: FP.db.minimizedBarPos = { x, y } of its top left corner in
 -- UIParent's units (as a side panel's pin is saved), once it has been dragged. Until then it sits on the window's top
@@ -156,9 +161,24 @@ UI:OnSkinChanged(RefreshBar)
 UI:OnFontsChanged(RefreshBar)
 
 function UI:ShowMinimizedBar()
+    if not FP.db.minimizedBar then return end
     if not bar then CreateBar() end
     RefreshBar()
     bar:Show()
+end
+
+-- Show a Bar While Minimized was switched: a window minimized just now gets its bar, or loses it.
+function UI:UpdateMinimizedBar()
+    if FP.db.minimized and FP.db.minimizedBar then
+        self:ShowMinimizedBar()
+    elseif bar then
+        bar:Hide()
+    end
+end
+
+-- Puts the open window away as the options say: minimized, or closed as by its X.
+function UI:PutAway()
+    if FP.db.dismissCloses then FP:Close() else self:Minimize() end
 end
 
 function UI:Minimize()
@@ -178,7 +198,16 @@ function UI:CombatMinimize()
     if not (f and f:IsShown()) then return end
     FP.db.minimized = { panels = self:StowSidePanels() }
     self.minimizing = true
+    self.combatMinimized = true
     self:ShowMinimizedBar()
+end
+
+-- Combat ended: the window it minimized comes back, with Reopen After Combat on and unless it was reopened or closed
+-- in the meantime.
+function UI:AfterCombat()
+    local reopen = self.combatMinimized and FP.db.reopenAfterCombat
+    self.combatMinimized = nil
+    if reopen then self:Restore() end
 end
 
 -- Brings the window back as it was. A profession that closed in the game meanwhile has nothing left to show: the
@@ -197,6 +226,7 @@ end
 function UI:EndMinimize()
     local panels = FP.db.minimized.panels
     FP.db.minimized = nil
+    self.combatMinimized = nil
     if bar then bar:Hide() end
     self:UnstowSidePanels(panels)
 end
@@ -204,6 +234,7 @@ end
 -- The bar's X: closes the minimized window, as closing the window itself would have.
 function UI:CloseMinimized()
     FP.db.minimized = nil
+    self.combatMinimized = nil
     bar:Hide()
     if self.frame then self:EndSession() end
 end

@@ -68,19 +68,31 @@ function W:QuestsFor(recipeID)
     return out
 end
 
--- How likely the creature ("D") or object ("O") is to give the recipe's item, in ten-thousandths (FP.DropChances);
--- nil where no source says.
-local chances = {} -- [recipe] = { D = { [id] = chance }, O = { ... } }
+-- How likely the creature ("D"), object ("O") or item that is opened ("I") is to give the recipe's item, in
+-- ten-thousandths (FP.DropChances); nil where no source says. Then, for one counted in Forever, how often the item
+-- dropped and out of how many looted: with too few looted for a rate, the chance is nil and the counts are not.
+local chances = {} -- [recipe] = { D = { [id] = { chance, dropped, looted } }, O = { ... }, I = { ... } }
 function W.DropChance(recipeID, kind, id)
     local of = chances[recipeID]
     if not of then
-        of = { D = {}, O = {} }
+        of = { D = {}, O = {}, I = {} }
         chances[recipeID] = of
         for k, list in (FP.DropChances[recipeID] or ""):gmatch("(%u)([%d:,]+)") do
-            for source, chance in list:gmatch("(%d+):(%d+)") do of[k][tonumber(source)] = tonumber(chance) end
+            for entry in list:gmatch("[^,]+") do
+                local source, chance, dropped, looted = strsplit(":", entry)
+                chance = tonumber(chance)
+                of[k][tonumber(source)] = { chance > 0 and chance or nil, tonumber(dropped), tonumber(looted) }
+            end
         end
     end
-    return of[kind][id]
+    local known = of[kind][id]
+    if known then return known[1], known[2], known[3] end
+end
+
+-- A table's chance, dropped and looted fields set from W.DropChance; returns the table.
+function W.WithChance(t, recipeID, kind, id)
+    t.chance, t.dropped, t.looted = W.DropChance(recipeID, kind, id)
+    return t
 end
 
 -- A drop chance as shown: "~0.5%", or "?" where it is not known. The figures are 1.12's, so they are marked as
@@ -91,6 +103,29 @@ function W.ChanceText(chance)
     local text = (percent < 1 and "%.2f" or percent < 10 and "%.1f" or "%.0f"):format(percent)
     if text:find(".", 1, true) then text = text:gsub("0+$", ""):gsub("%.$", "") end
     return L["~%s%%"]:format(text)
+end
+
+-- The "Drop Chance" line of a source (its chance, dropped and looted fields, W.WithChance's): a rate counted in
+-- Forever names how many were looted for it, one counted too little shows the count and no rate, and 1.12's figure
+-- says that it is.
+function W.ChanceLine(s)
+    if s.looted then
+        if s.chance then return L["Drop Chance: %s (%d Looted in Forever)"]:format(W.ChanceText(s.chance), s.looted) end
+        return L["Drop Chance: Unknown (%d in %d Looted in Forever)"]:format(s.dropped, s.looted)
+    end
+    if s.chance then return L["Drop Chance: %s (Classic Rate)"]:format(W.ChanceText(s.chance)) end
+    return L["Drop Chance: %s"]:format(L["Unknown"])
+end
+
+-- The same under a heading that already says it is a drop ("Dropped By", "Found In"), in a source list: the rate or
+-- the count alone, and "Drop Chance Unknown" in full only where neither is known.
+function W.ChanceNote(s)
+    if s.looted then
+        if s.chance then return L["%s (%d Looted in Forever)"]:format(W.ChanceText(s.chance), s.looted) end
+        return L["%d in %d Looted in Forever"]:format(s.dropped, s.looted)
+    end
+    if s.chance then return L["%s (Classic Rate)"]:format(W.ChanceText(s.chance)) end
+    return L["Drop Chance Unknown"]
 end
 
 -- Where the recipe's item drops, from the built-in data (FP.DropCreatures, FP.DropObjects): a spot per zone for each
@@ -109,19 +144,22 @@ function W:DropsFor(recipeID)
         for v in (W.SourceIds(recipeID, kind) or ""):gmatch("%d+") do
             local id = tonumber(v)
             local name, side, spots = strsplit("^", data[id])
-            local chance, place = W.DropChance(recipeID, kind, id), kind == "O" and FP.ObjectPlaces[id] or nil
+            local place = kind == "O" and FP.ObjectPlaces[id] or nil
+            local function Spot(t) out[#out + 1] = W.WithChance(t, recipeID, kind, id) end
             if not side:find(mine) then
                 for map in spots:gmatch("d(%d+)") do
                     map = tonumber(map)
                     local d = FP.Dungeons[map]
-                    out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, dungeon = map, area = d.name,
-                        uiMap = d.uiMap, x = d.x, y = d.y, chance = chance, place = place }
+                    out.unplaced[#out.unplaced + 1] = W.WithChance({ id = id, kind = kind, name = name, dungeon = map,
+                        area = d.name, uiMap = d.uiMap, x = d.x, y = d.y, place = place }, recipeID, kind, id)
                 end
-                if spots == "" then out.unplaced[#out.unplaced + 1] = { id = id, kind = kind, name = name, chance = chance, place = place } end
+                if spots == "" then
+                    out.unplaced[#out.unplaced + 1] = W.WithChance({ id = id, kind = kind, name = name, place = place }, recipeID, kind, id)
+                end
                 for uiMap, x, y in spots:gmatch("(%d+):(%d+):(%d+)") do
                     uiMap = tonumber(uiMap)
-                    out[#out + 1] = { id = id, kind = kind, name = name, uiMap = uiMap, x = x / 1000, y = y / 1000,
-                        area = C_Map.GetMapInfo(uiMap).name, chance = chance, place = place }
+                    Spot({ id = id, kind = kind, name = name, uiMap = uiMap, x = x / 1000, y = y / 1000,
+                        area = C_Map.GetMapInfo(uiMap).name, place = place })
                 end
             end
         end
@@ -144,6 +182,42 @@ function W:DropSummary(recipeID)
     for _, s in ipairs(all.unplaced) do Add(s) end
     return parts.D[1] and L["Dropped by: %s"]:format(table.concat(parts.D, ", ")) or nil,
         parts.O[1] and L["Found in: %s"]:format(table.concat(parts.O, ", ")) or nil
+end
+
+-- The items the recipe's item comes out of when opened ("I" sources): { id, chance (W.DropChance's) }, as the data
+-- lists them, the likeliest first.
+function W:ContainersFor(recipeID)
+    local out = {}
+    for v in (W.SourceIds(recipeID, "I") or ""):gmatch("%d+") do
+        local id = tonumber(v)
+        out[#out + 1] = W.WithChance({ id = id }, recipeID, "I", id)
+    end
+    return out
+end
+
+-- The recipes that craft the recipe's item ("C" sources: engineers make Recipe: Goblin Rocket Fuel): { id (the
+-- crafting recipe's spell), name, line (its profession's skill line), profession (that profession's name) }.
+function W:CraftedWith(recipeID)
+    local out = {}
+    for v in (W.SourceIds(recipeID, "C") or ""):gmatch("%d+") do
+        local id = tonumber(v)
+        local line = W.RecipeLine(id)
+        out[#out + 1] = { id = id, name = C_Spell.GetSpellName(id) or "?", line = line,
+            profession = C_TradeSkillUI.GetTradeSkillDisplayName(line) }
+    end
+    return out
+end
+
+-- "Contained in: Item ~5%, Item ?" (three at most) and "Crafted with: Recipe (Profession)" for the recipe; nil for
+-- the one it has none of.
+function W:MadeSummary(recipeID)
+    local inside, crafted = {}, {}
+    for i, c in ipairs(self:ContainersFor(recipeID)) do
+        if i <= 3 then inside[i] = ("%s %s"):format(FP.ItemName(c.id), W.ChanceText(c.chance)) end
+    end
+    for i, c in ipairs(self:CraftedWith(recipeID)) do crafted[i] = Label(c.name, c.profession) end
+    return inside[1] and L["Contained in: %s"]:format(table.concat(inside, ", ")) or nil,
+        crafted[1] and L["Crafted with: %s"]:format(table.concat(crafted, ", ")) or nil
 end
 
 -- Where a waypoint can lead for the recipe's drops: the creatures and objects on a zone map, and the entrance of

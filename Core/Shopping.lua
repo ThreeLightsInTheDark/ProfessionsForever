@@ -1,4 +1,5 @@
 local _, FP = ...
+local L = FP.L
 local Shop = {}
 FP.Shop = Shop
 
@@ -176,6 +177,23 @@ Shop.QueueNeeds = FP.Cached(function(self)
     return out, own, per
 end)
 
+-- Which other characters `qty` of an item bought now is for, by the shared list: { { key, qty } }, each no more than
+-- its queue still needs and it added by hand. Empty when the list shows this character's needs alone.
+function Shop:SendTo(itemID, qty)
+    local out = {}
+    if FP.db.shoppingScope ~= "account" or self:OwnOnly() then return out end
+    local _, _, per = self:QueueNeeds()
+    local me, need = FP.Alts:GetCharacterKey(), self:AddedBy(itemID)
+    for key, items in pairs(per) do
+        if items[itemID] then need[key] = (need[key] or 0) + items[itemID] end
+    end
+    for key, n in pairs(need) do
+        if key ~= me then out[#out + 1] = { key = key, qty = math.min(n, qty) } end
+    end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    return out
+end
+
 -- Who covers what of the shared list's queue needs (see QueueNeeds); empty with the character's own list.
 function Shop:Cover()
     self:QueueNeeds()
@@ -329,7 +347,8 @@ Shop.Aggregate = FP.Cached(function(self)
         local unit = FP.Prices:BuyUnit(r.itemID)
         out[#out + 1] = { itemID = r.itemID, name = FP.ItemName(r.itemID), needed = r.need, owned = owned,
             queue = parts[r.itemID].queue, mine = parts[r.itemID].mine, cover = self.cover[r.itemID],
-            alts = alts, plan = it, toBuy = toBuy, unit = unit, cost = unit and unit * toBuy or nil }
+            alts = alts, plan = it, toBuy = toBuy, unit = unit, cost = unit and FP.Prices:BuyCost(r.itemID, toBuy) or nil,
+            vendor = FP.Prices:BuysAtVendor(r.itemID) } -- one for a vendor, not the auction house
     end
     table.sort(out, function(a, b)
         if (a.toBuy > 0) ~= (b.toBuy > 0) then return a.toBuy > 0 end
@@ -345,6 +364,45 @@ function Shop:QueueMissing(itemID)
         if e.itemID == itemID then return math.min(e.queue, e.toBuy) end
     end
     return 0
+end
+
+-- The other character of yours of this faction with the most points in Bartering, when that is more than this one
+-- has: its key, and what it pays at a vendor as a share of this character's price there (0.9 with two points against
+-- none). Nil with no such character. Bartering alone: what reputation discounts the other character has is not known
+-- here.
+function Shop:BarterAlt()
+    local W = FP.Waypoint
+    local mine, best, bestRank = W:Bartering(), nil, 0
+    for _, key in ipairs(FP.Alts:Eligible()) do
+        local rank = FP.db.characters[key].bartering or 0
+        if rank > bestRank then best, bestRank = key, rank end
+    end
+    if bestRank > mine then return best, (100 - W.BARTERING_OFF * bestRank) / (100 - W.BARTERING_OFF * mine) end
+end
+
+-- The marker of a Shopping List row to buy at a vendor while BarterHint's line shows: the vendor badge of the
+-- reagent cards.
+Shop.VENDOR_MARK = "|TInterface\\Icons\\INV_Misc_Map_01:0|t"
+
+-- "Elaadrin Windsight Has Bartering: Save 1g 20s at Vendors" when BarterAlt's character would pay less for `spend`
+-- copper of vendor purchases at this character's prices: a Buy List's total, or with `marked` the Shopping List's
+-- rows to buy at a vendor, which then reads "... on Marked Items" with the rows' marker after it. Nil with no such
+-- character, or when less than a copper would be saved.
+function Shop:BarterHint(spend, marked)
+    local key, share = self:BarterAlt()
+    local saved = key and spend * (1 - share)
+    if not saved or saved < 1 then return end
+    local text = L[marked and "%s Has %s: Save %s on Marked Items" or "%s Has %s: Save %s at Vendors"]:format(
+        FP.Alts:CharacterName(key), C_Spell.GetSpellName(FP.Waypoint.BARTERING_SPELL), FP.Prices:Format(saved))
+    return marked and text .. " " .. self.VENDOR_MARK or text
+end
+
+-- Whether anything still to buy is for the auction house: not an item a vendor sells for no more (e.vendor).
+function Shop:NeedsAuction()
+    for _, e in ipairs(self:Aggregate()) do
+        if e.toBuy > 0 and not e.vendor then return true end
+    end
+    return false
 end
 
 -- Items still to buy, their estimated total cost, and how many have no price. data: an Aggregate result.

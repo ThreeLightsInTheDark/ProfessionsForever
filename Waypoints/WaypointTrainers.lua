@@ -181,13 +181,14 @@ local function GoToArtisan(skillLine, profession)
 end
 
 -- Recorded and shipped trainers for the profession. A recording that names no profession goes by the shipped
--- entry's, and by its title when there is none.
+-- entry's, and by its title when there is none. An NPC that only grants a recipe from its dialog (`grants` in the
+-- shipped data: Jhordy Lapforge) is no trainer of the profession, and is left out.
 local function TrainerCandidates(line, profession)
     local cands = {}
     for id, t in W.Known("trainers") do
         local shipped = FP.NpcData.trainers[id]
         local known = t.line or shipped and shipped.line
-        if W.Usable(t, "trainers", id) and (known == line or not known and Teaches(t.sub, line)) then
+        if W.Usable(t, "trainers", id) and not t.grants and (known == line or not known and Teaches(t.sub, line)) then
             cands[#cands + 1] = { id = id, sub = t.sub or profession, uiMap = t.uiMap, x = t.x, y = t.y, name = t.npc, area = t.zone }
         end
     end
@@ -279,6 +280,7 @@ local function RecipeLine(recipeID)
     end
     return recipeLine[recipeID]
 end
+W.RecipeLine = RecipeLine
 
 -- Every recorded or shipped trainer of your faction that teaches the recipe (the built-in sources, your own
 -- recordings and other players' shipped ones, all by the recipe's ID): the ones that train you at your skill
@@ -300,6 +302,13 @@ function W:TrainersFor(recipeID)
         for _, t in ipairs(rest) do out[#out + 1] = t end
     end
     return out
+end
+
+-- The skill a trainer of the recipe asks for before it trains you at all, while yours in the recipe's profession is
+-- below it; nil for one that trains you now.
+function W.TrainerAsks(recipeID, npcId)
+    if W.TrainsAt(npcId, SkillIn(RecipeLine(recipeID))) then return end
+    return FP.NpcData.trainers[npcId].minSkill
 end
 
 -- Whether any trainer, of either faction, teaches the recipe: one the data names that you have not seen without it.

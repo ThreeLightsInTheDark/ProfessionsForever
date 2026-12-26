@@ -6,6 +6,9 @@ local Shop = FP.Shop -- created in Core/Shopping.lua
 -- The shopping list window: its rows and their tooltips, the add box, and the totals.
 
 local ROWS, ROW_H = 11, 24
+-- The list ends this far above the window's bottom, and HINT_H higher while the line above the Add box shows
+-- (Shop:BarterHint).
+local LIST_BOTTOM, HINT_H = 140, 18
 local ACTION_BUTTON_H = 20
 local ICON_SLOT = 20 -- the icon of the item typed in the add box, as tall as the box
 Shop.ACTION_BUTTON_H = ACTION_BUTTON_H
@@ -13,6 +16,7 @@ Shop.ACTION_BUTTON_H = ACTION_BUTTON_H
 -- Columns run right to left; "Alts" only shows while alts count toward planning.
 local COLS = { { "cost", "Cost", 100 }, { "buy", "Buy" }, { "alts", "Alts" }, { "have", "Own" }, { "need", "Need" } }
 local COL_W, COL_GAP = 36, 4
+local NEED_PAD = 5 -- space inside the Need box on either side of the column
 local LIST_RIGHT = UI.BAR_GUTTER -- inset of the rows and the scroll bar from the window's right edge
 local COLS_RIGHT = LIST_RIGHT + 46 -- the rightmost column's distance from the window's right edge: past the row's buttons
 local ARROW_TEXTURE = "Interface\\AddOns\\ProfessionsForever\\Media\\arrow" -- white, pointing up (tools/gen_arrow.py)
@@ -74,6 +78,15 @@ function Shop:Update()
     if f.track then f.track:SetChecked(FP.db.trackShopping) end
     f.ownOnly:SetShown(FP.db.shoppingScope == "account")
     f.ownOnly:SetChecked(self:OwnOnly())
+    -- Above the Add box: another character of yours pays less for the rows to buy at a vendor. The list makes room.
+    local spend = 0
+    for _, e in ipairs(data) do
+        if e.toBuy > 0 and e.vendor and e.cost then spend = spend + e.cost end
+    end
+    local hint = self:BarterHint(spend, true)
+    f.barter:SetText(hint or "")
+    local bottom = hint and LIST_BOTTOM + HINT_H or LIST_BOTTOM
+    if f.fpListBottom ~= bottom then UI.SetPanelListBottom(f, bottom) end
     local shown, offset = UI.PanelWindow(f, #data, ROW_H)
     f.empty:SetShown(#data == 0)
     local hasPrices = FP.Prices:Available()
@@ -97,12 +110,14 @@ function Shop:Update()
             row.need:SetText(e.needed)
             row.have:SetText(e.owned)
             row.alts:SetText(e.alts > 0 and e.alts or "")
-            row.plan, row.queue, row.mine, row.cover = e.plan, e.queue, e.mine, e.cover
+            row.plan = e.plan
             row.buy:SetText(e.toBuy)
-            row.toBuy = e.toBuy
+            row.toBuy, row.vendor = e.toBuy, e.vendor
             row.way:SetShown(FP.Waypoint:VendorNavAvailable(e.itemID))
             row.cost:SetShown(hasPrices)
-            row.cost:SetText(e.toBuy == 0 and "" or (e.cost and FP.Prices:Format(e.cost) or "-"))
+            -- A row the line above the Add box counts has its marker before the cost.
+            local mark = hint and e.toBuy > 0 and e.vendor and e.cost and self.VENDOR_MARK .. " " or ""
+            row.cost:SetText(e.toBuy == 0 and "" or (e.cost and mark .. FP.Prices:FormatShort(e.cost) or "-"))
             local c = e.toBuy == 0 and colors.full or (e.owned > 0 and colors.partial or colors.missing)
             row.name:SetTextColor(c[1], c[2], c[3])
             row.buy:SetTextColor(c[1], c[2], c[3])
@@ -130,40 +145,28 @@ end
 ---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
-local GRAY = { 0.6, 0.6, 0.6 }
 
--- A row's tooltip, on GameTooltip or on `tip` (the options' previewer: row.preview holds its made-up price, alts and
--- vendor). The queue and alts blocks come in Options, Tooltips, General's order; each part as its options say.
--- The owner says it writes its own queue lines and hint line, so Tooltips/ leaves those off (ownQueueLines, ownHints).
+-- Whether a click on the row sets a waypoint to the item's vendor and doesn't search the auction house: a vendor
+-- sells it for no more than the auction price (row.vendor, Shop.Aggregate), and one can be navigated to.
+local function ClickGoesToVendor(row)
+    return row.vendor and FP.Waypoint:VendorNavAvailable(row.itemID)
+end
+
+-- A row's tooltip, on GameTooltip or on `tip` (the options' previewer, whose made-up price, alts and vendor are in
+-- Tips.preview). The parts come as the tooltip's layout has them, each as its options say. The row tells them what
+-- only it knows (ROW_CONTEXT).
+local ROW_CONTEXT = { shopRow = true }
 function Shop:FillRowTooltip(row, tip)
     tip = tip or GameTooltip
-    local db, Tips, pv, id = FP.db, FP.Tooltips, row.preview, row.itemID
+    local db, Tips, id = FP.db, FP.Tooltips, row.itemID
+    local pv = Tips.preview
     tip:SetItemByID(id)
-    local hidden = Tips.hidden -- detail a provider held back (every disenchant result)
-    FP.Prices:AddUnitLine(tip, id, pv and pv.unit)
-    if not pv then
-        FP.Prices:AddNeutralLine(tip, id)
-        FP.Prices:AddVendorLine(tip, id)
-    end
-    local blocks = {
-        queue = function()
-            if row.queue <= 0 then return end
-            local c = row.cover
-            Tips:Space(tip)
-            tip:AddDoubleLine(L["Needed by Crafting Queues"], c and c.need or row.queue, 0.8, 0.8, 0.8, 1, 1, 1)
-            if db.queueTooltipShopRows and Tips:AddQueueRecipes(tip, id) then hidden = true end
-            if Tips:AddMadeBy(tip, c) then hidden = true end
-            if row.mine ~= 0 then
-                tip:AddDoubleLine(L["Your Change"], ("%+d"):format(row.mine), 0.8, 0.8, 0.8, 1, 1, 1)
-            end
-        end,
-        alts = function()
-            if row.plan then UI:AddAltLines(tip, row.plan, nil, pv and pv.alts) end
-        end,
-    }
-    for _, key in ipairs(Tips:Order()) do
-        if blocks[key] then blocks[key]() end
-    end
+    -- The alts block needs the row's place in the plan. On a row to buy from a vendor, the prices block adds under
+    -- the vendor's price what one costs the character of yours with more points in Bartering (Shop:BarterAlt).
+    local window = ROW_CONTEXT
+    window.plan, window.barterAlt, window.barterShare = row.plan, nil, nil
+    if not pv and row.vendor and row.toBuy > 0 then window.barterAlt, window.barterShare = self:BarterAlt() end
+    Tips:Window(tip, window)
     -- Who added it by hand, on the shared list.
     if not pv then
         local by, keys = self:AddedBy(id), {}
@@ -173,12 +176,7 @@ function Shop:FillRowTooltip(row, tip)
             tip:AddDoubleLine(L["Added by %s"]:format(FP.Alts:CharacterName(key)), by[key], 0.8, 0.8, 0.8, 1, 1, 1)
         end
     end
-    local vendor
-    if db.tipVendor then
-        if pv then vendor = pv.vendor
-        elseif FP.Waypoint:VendorNavAvailable(id) then vendor = FP.Waypoint:VendorSummary(id) end
-    end
-    if vendor then tip:AddLine(L["Sold by: %s"]:format(vendor), 1, 0.82, 0, true) end
+    if db.tipVendor and (pv or FP.Waypoint:VendorNavAvailable(id)) then UI.AddVendorRows(tip, id) end
     -- A recipe that binds when picked up (the Skill Up Route lists those too) is never at auction.
     if FP.RecipeItems[id] then
         local bindType = select(14, C_Item.GetItemInfo(id))
@@ -186,15 +184,18 @@ function Shop:FillRowTooltip(row, tip)
             tip:AddLine(L["Binds when Picked Up: buy it from its vendor."], 1, 0.5, 0.3, true)
         end
     end
-    local hints = { { L["Click: Auction House"], L["Click: search the auction house"] } }
-    hints[#hints + 1] = { L["Need: Quantity"], L["Click the Need number: change the quantity"] }
-    hints[#hints + 1] = { L["Right: Menu"], L["Right-click: more actions"] }
-    UI:AddHints(tip, hints, hidden, GRAY)
+    Tips:Hint(L["Click Need: Set Quantity"], L["Click Need: Set Quantity"])
+    if ClickGoesToVendor(row) then
+        Tips:Hint(L["Click: Waypoint to Vendor"], L["Click: set a waypoint to its vendor"])
+    else
+        Tips:Hint(Tips.HINT.auction)
+    end
+    Tips:Hint(L["Right: Menu"], L["Right-click: more actions"])
+    Tips:Finish(tip)
 end
 
 local function RowTooltip(row)
     if not row.itemID then return false end
-    row.ownQueueLines, row.ownHints = true, true
     Shop:FillRowTooltip(row)
 end
 
@@ -218,6 +219,7 @@ local function RowClick(row, button)
     Shop.frame.closeNeedEdit()
     if not row.itemID or UI.LinkItemToChat(row.itemID) then return end
     if button == "RightButton" then return RowMenu(row) end
+    if ClickGoesToVendor(row) then return FP.Waypoint:NearestVendor(row.itemID) end
     Shop:SearchAuctionHouse(row.itemID, row.toBuy)
 end
 
@@ -266,7 +268,7 @@ local function BuildList(f)
     end
     f.costHeader = f.headers.cost
 
-    UI:AddPanelList(f, { name = "ProfessionsForeverShopScroll", top = 56, bottom = 140, rows = ROWS, rowH = ROW_H,
+    UI:AddPanelList(f, { name = "ProfessionsForeverShopScroll", top = 56, bottom = LIST_BOTTOM, rows = ROWS, rowH = ROW_H,
         update = function() Shop:Update() end, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
         build = function(row)
             row.libRowMenus = true -- its menu opens at the mouse (UI:OpenMenu)
@@ -287,7 +289,7 @@ local function BuildList(f)
             row.way.icon:SetVertexColor(1, 0.82, 0)
             UI:Tooltip(row.way, function(tip)
                 tip:AddLine(L["Waypoint to Vendor"], 1, 1, 1)
-                tip:AddLine(L["Sold by: %s"]:format(FP.Waypoint:VendorSummary(row.itemID)), 1, 0.82, 0, true)
+                UI.AddVendorRows(tip, row.itemID)
             end)
             for _, col in ipairs(COLS) do
                 local fs = UI:Text(row, 0, "RIGHT")
@@ -334,6 +336,13 @@ local function BuildList(f)
     f.empty:SetPoint("CENTER", 0, 20)
     f.empty:SetText(L["Shopping list is empty"])
 
+    -- Just above the Add box, where the list ends: Shop:BarterHint for the rows to buy at a vendor.
+    f.barter = UI:Text(f, -1)
+    f.barter:SetPoint("BOTTOMLEFT", 16, LIST_BOTTOM - 2)
+    f.barter:SetPoint("BOTTOMRIGHT", -16, LIST_BOTTOM - 2)
+    f.barter:SetWordWrap(false)
+    f.barter:SetTextColor(1, 0.82, 0)
+
     -- Estimated total of everything still to buy, priced from Auctionator's last scan.
     f.unpriced = UI:Text(f, -2, "RIGHT")
     f.unpriced:SetPoint("BOTTOMRIGHT", -16, 14)
@@ -346,13 +355,17 @@ local function BuildList(f)
     f.totalLabel:SetTextColor(0.7, 0.7, 0.7)
 end
 
--- Quantity: a click on a row's Need number puts this one box over it, with the number selected. Enter sets the item
--- to the number typed (zero removes it); Escape, a click on a row, or closing the window leaves it as it was. The box
--- follows its item while the list redraws or scrolls, and closes when the item leaves the view.
+-- Quantity: a click on a row's Need number puts this one box over it, with the number selected. Enter, Tab or a
+-- click anywhere else sets the item to the number typed (zero removes it); Escape or closing the window leaves it
+-- as it was. The box follows its item while the list redraws or scrolls, and closes when the item leaves the view.
 local function BuildNeedEdit(f)
     local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    box:SetSize(COL_W, 18)
+    box:SetHeight(18)
     UI:SkinInput(box, "numbox")
+    -- The typed number sits where the row's number was, with the same space inside the box on either side of the
+    -- column. The template's left cap is drawn outside the box, so the box is that much narrower while it has one.
+    box:SetTextInsets(0, NEED_PAD, 0, 0)
+    UI:AddRefit(box, function(cap) box:SetWidth(COL_W + NEED_PAD * 2 - cap) end)
     box:SetAutoFocus(false)
     box:SetNumeric(true)
     box:SetMaxLetters(4)
@@ -372,18 +385,26 @@ local function BuildNeedEdit(f)
             if on then
                 found = true
                 box:ClearAllPoints()
-                box:SetPoint("RIGHT", row.need, "RIGHT", 0, 0)
+                box:SetPoint("RIGHT", row.need, "RIGHT", NEED_PAD, 0)
                 box:SetFrameLevel(row:GetFrameLevel() + 3)
             end
         end
         if box.itemID and not found then Close() end
     end
-    box:SetScript("OnEnterPressed", function(s)
-        local id, count = s.itemID, tonumber(s:GetText())
+    local function Commit()
+        local id, count = box.itemID, tonumber(box:GetText())
         Close()
         if id and count then Shop:SetQuantity(id, count) end
-    end)
+    end
+    box:SetScript("OnEnterPressed", Commit)
+    box:SetScript("OnTabPressed", Commit)
     box:SetScript("OnEscapePressed", Close)
+    -- An edit box keeps the keyboard when something else is clicked, so the click is watched for while it shows.
+    box:SetScript("OnShow", function(s) s:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+    box:SetScript("OnHide", function(s) s:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+    box:SetScript("OnEvent", function(s)
+        if not s:IsMouseOver() then Commit() end
+    end)
     f:HookScript("OnHide", Close)
     f.placeNeedEdit, f.closeNeedEdit = Place, Close
     f.editNeed = function(itemID)
@@ -475,6 +496,7 @@ end
 function Shop:Create()
     local f = UI:CreateSidePanel({ name = "ProfessionsForeverShoppingFrame", key = "shop", title = L["Shopping List"],
         width = 460, height = 460, onShow = function() Shop:Update() end,
+        staysWith = function() return UI.AuctionWindow() and "ah" end, -- the main window closing leaves it at the auction house
         openSound = SOUNDKIT.IG_BACKPACK_OPEN, closeSound = SOUNDKIT.IG_BACKPACK_CLOSE })
     self.frame = f
     BuildTracking(f)
@@ -485,13 +507,13 @@ function Shop:Create()
 end
 Shop.Toggle = UI.ToggleSidePanel
 
--- At the auction house: the list opens beside it (db.ahShopping: when anything is on it, or something to buy), and closes with it (UI:OpenSidePanelFor,
+-- At the auction house: the list opens beside it (db.ahShopping: when anything is on it, or something to buy that is not a vendor's), and closes with it (UI:OpenSidePanelFor,
 -- "ah"). It follows the auction window itself, not AUCTION_HOUSE_SHOW, which didn't open it on Forever (seen
 -- 2026-12-06): the window loads with Blizzard_AuctionHouseUI, and its OnShow and OnHide (UI.WatchGameWindow) do the rest.
 local function AuctionShown()
     UI.ScheduleSidePanelReflow() -- open side windows move beside it
     local mode = FP.db.ahShopping
-    local open = mode == "always" and #Shop:Aggregate() > 0 or mode == "buy" and (Shop:Summary()) > 0
+    local open = mode == "always" and #Shop:Aggregate() > 0 or mode == "buy" and Shop:NeedsAuction()
     if open then UI:OpenSidePanelFor(Shop, "ah") end
 end
 local function WatchAuctionHouse()

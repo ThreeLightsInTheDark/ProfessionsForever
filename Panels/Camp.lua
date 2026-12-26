@@ -47,44 +47,32 @@ function Panel:Open()
 end
 Panel.Toggle = UI.ToggleSidePanel
 
-local function Names(keys)
-    local out = {}
-    for _, key in ipairs(keys) do out[#out + 1] = FP.Alts:Label(FP.db.characters[key]) end
-    return table.concat(out, ", ")
-end
-
 local function RowTooltip(row)
     local r = row.entry
     if not (r and r.kind == "entry") then return false end
     local e, tip = r.e, GameTooltip
     tip:SetItemByID(e.id)
-    tip:AddLine(" ")
+    FP.Tooltips:Window(tip)
     if e.extra then
         local left = FP.Camp:EntryRemaining(e)
         if left > 0 then tip:AddLine(L["Can be used again in %s"]:format(FP.Cooldowns.Format(left)), 0.9, 0.2, 0.2) end
-        tip:AddLine(e.extra == "toy" and L["A toy: it is never used up."] or L["It is never used up."], 0.6, 0.6, 0.6, true)
         return
     end
     local need = FP.Guide:RequiredSkill(e.recipe)
     tip:AddLine(need and L["Crafted with %s (skill %d)"]:format(e.prof, need) or L["Crafted with %s"]:format(e.prof), GRAY[1], GRAY[2], GRAY[3])
-    if e.bags > 0 then tip:AddLine(L["In your bags: %d"]:format(e.bags), 1, 1, 1) end
-    if e.bank > 0 then tip:AddLine(L["In your bank: %d"]:format(e.bank), 1, 1, 1) end
+    FP.Tooltips:AddHeld(tip, e.bags, e.bank)
     for _, h in ipairs(e.holders) do
         tip:AddLine(L["%s has %d"]:format(FP.Alts:Label(FP.db.characters[h.key]), h.count), 1, 1, 1)
     end
     if IsPlayerSpell(e.recipe) then tip:AddLine(L["You know the recipe."], 0.2, 0.9, 0.2) end
-    if #e.crafters > 0 then tip:AddLine(L["Can craft it: %s"]:format(Names(e.crafters)), 1, 1, 1, true) end
+    FP.Tooltips:AddCrafters(tip, e.crafters)
     local left = FP.Camp:Remaining(e.category)
     if left > 0 then
         tip:AddLine(L["Can be placed again in %s"]:format(FP.Cooldowns.Format(left)), 0.9, 0.2, 0.2)
         tip:AddLine(e.category == FP.Camp.CAMPFIRES and L["All campfire kits share this cooldown."]
             or L["All camp features share this cooldown."], 0.6, 0.6, 0.6, true)
     end
-    if e.canPlace then
-        tip:AddLine(L["It is used up when placed."], 0.6, 0.6, 0.6, true)
-    else
-        tip:AddLine(L["Placing it needs %s."]:format(e.prof), 0.9, 0.2, 0.2, true)
-    end
+    if not e.canPlace then tip:AddLine(L["Placing it needs %s."]:format(e.prof), 0.9, 0.2, 0.2, true) end
 end
 
 local function RowClick(row)

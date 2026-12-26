@@ -24,7 +24,9 @@ local function Width() return UI:UsesGameArt() and W + ListGutter() or W end
 local HEAD_H, SOURCE_H, ROW_H, MAX_LIST = 24, 24, 18, 306 -- the list scrolls past that height
 local ICON, INDENT = 20, 26 -- a profession's name stands after its icon
 local SOURCE_INDENT, RECIPE_INDENT = 4, 16
-local CHANCE_H, CHANCE_INDENT = 14, 26 -- a dropped recipe's "Drop Chance" line, under its name and a step further in
+local RECIPE_ICON, ICON_GAP = 14, 4 -- a recipe's icon, before its name
+local NAME_INDENT = RECIPE_INDENT + RECIPE_ICON + ICON_GAP
+local CHANCE_H, CHANCE_INDENT = 14, NAME_INDENT + 10 -- a dropped recipe's "Drop Chance" line, under its name and a step further in
 
 local function Dropped(e) return e.kind == "D" or e.kind == "O" end
 local skillW -- the width of the widest "Requires skill N", measured with the first row
@@ -83,7 +85,7 @@ end
 local function Create()
     local f = CreateFrame("Frame", NAME, UIParent, "BackdropTemplate")
     f:SetWidth(Width())
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("LOW") -- under every window and the bags
     f:SetMovable(true)
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
@@ -169,7 +171,6 @@ local function Create()
     return f
 end
 
-local HINT_COLOR = UI.HINT_COLOR
 
 local function SourceText(e)
     if e.kind == "T" then return L["Trained by: %s"]:format(e.npc) end
@@ -190,27 +191,26 @@ local function RowTooltip(tip, row)
     if row.isSource then
         tip:AddLine(SourceText(e), 1, 1, 1)
         if CanWaypoint(e) then
-            UI:AddHints(tip, { { L["Click: Waypoint"], L["Click: waypoint to %s"]:format(e.npc) } }, false, HINT_COLOR)
+            FP.Tooltips:Hint(L["Click: Waypoint"], L["Click: waypoint to %s"]:format(e.npc))
+            FP.Tooltips:Finish(tip)
         end
         return
     end
     local shown = e.kind ~= "T" and e.item or FP.RecipeOutputs[e.recipe]
     if shown then tip:SetItemByID(shown) else tip:SetSpellByID(e.recipe) end
-    tip:AddLine(" ")
+    local Tips = FP.Tooltips
+    Tips:Window(tip)
     UI.AddSourceLines(e.recipe, true, tip) -- as a learned one: its right-click waypoint hint is the recipe list's
-    if Dropped(e) then -- the row's second line again
-        tip:AddLine(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]), 0.7, 0.7, 0.7)
-    end
     if e.held then tip:AddLine(L[e.held], 0.1, 1, 0.1) end
     if e.ignored then tip:AddLine(L["Ignored"], 0.6, 0.6, 0.6) end
-    local hints = { { L["Click: Open"], L["Click: open this recipe"] } }
-    if CanWaypoint(e) then
-        hints[2] = { L["Right-click: Waypoint"], L["Right-click: waypoint to %s"]:format(e.npc) }
+    Tips:Hint(Tips.HINT.open)
+    if CanWaypoint(e) then Tips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to %s"]:format(e.npc)) end
+    if e.ignored then
+        Tips:Hint(L["Shift: Stop Ignoring"], L["Shift-click: stop ignoring this recipe in this zone"])
+    else
+        Tips:Hint(L["Shift: Ignore"], L["Shift-click: ignore this recipe in this zone"])
     end
-    hints[#hints + 1] = e.ignored
-        and { L["Shift-click: Stop Ignoring"], L["Shift-click: stop ignoring this recipe in this zone"] }
-        or { L["Shift-click: Ignore"], L["Shift-click: ignore this recipe in this zone"] }
-    UI:AddHints(tip, hints, false, HINT_COLOR)
+    Tips:Finish(tip)
 end
 
 -- A recipe row. Click: the recipe in the main window. Right-click: a waypoint to its source. Shift-click: ignores
@@ -300,7 +300,11 @@ end
 local function FillHead(head, e, width)
     head.entry, head.isSource = nil, false
     head:EnableMouse(false)
+    head.icon:SetSize(ICON, ICON)
+    head.icon:ClearAllPoints()
+    head.icon:SetPoint("LEFT")
     head.icon:SetTexture(e.icon)
+    head.icon:SetDesaturated(false) -- the row may have been an ignored recipe's
     head.icon:Show()
     head.dist:Hide()
     head.arrow:Hide()
@@ -331,14 +335,19 @@ end
 -- A recipe's row. What drops or is found in something says how likely that is on a second line: "Drop Chance:
 -- ~0.5%", or "Drop Chance: Unknown" where no source says.
 local function FillRecipe(row, e, width, dropped)
-    row.icon:Hide()
+    row.icon:SetSize(RECIPE_ICON, RECIPE_ICON)
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
+    row.icon:SetTexture(FP.RecipeIcon(e.recipe))
+    row.icon:SetDesaturated(e.ignored and true or false)
+    row.icon:Show()
     row.dist:Hide()
     row.arrow:Hide()
     row.name:ClearAllPoints()
-    row.name:SetPoint("LEFT", row, "TOPLEFT", RECIPE_INDENT, -ROW_H / 2)
+    row.name:SetPoint("LEFT", row, "TOPLEFT", NAME_INDENT, -ROW_H / 2)
     row.chance:SetShown(dropped)
     if dropped then
-        row.chance:SetText(L["Drop Chance: %s"]:format(e.spot.chance and FP.Waypoint.ChanceText(e.spot.chance) or L["Unknown"]))
+        row.chance:SetText(FP.Waypoint.ChanceLine(e.spot))
     end
     if e.ignored then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(1, 1, 1) end
     row.entry, row.isSource = e, false
@@ -350,7 +359,7 @@ local function FillRecipe(row, e, width, dropped)
         row.skill:SetText(L["Requires skill %d"]:format(e.need))
         row.skill:SetTextColor(c[1], c[2], c[3])
     end
-    row.name:SetWidth(width - RECIPE_INDENT - (e.need and RECIPE_INDENT + skillW + 8 or 4))
+    row.name:SetWidth(width - NAME_INDENT - (e.need and RECIPE_INDENT + skillW + 8 or 4))
     -- After the name: an ignored recipe says so, in gray; one whose item the character already has says where
     -- it is, in green; one the vendor sells only after a quest names the quest; one the vendor has a limited
     -- supply of says that.

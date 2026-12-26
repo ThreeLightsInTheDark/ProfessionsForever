@@ -1,4 +1,76 @@
 # Changelog
+## 0.14.0
+
+### Added
+- **Vendor prices with your discounts:** a vendor price is now what your character pays, with the Bartering talent and the Honored reputation discount taken off, at vendors you have not visited too. The Vendor Price line says how much is off. When another character of yours has more points in Bartering, the Shopping List and the vendor's Buy List confirmation say who and what buying there would save.
+- **Advanced Market Tool 2.9:** Shopping List costs use what its saved listings would really cost for the quantity, and its merchant prices fill in vendor prices the addon doesn't have.
+
+### Changed
+- **Major tooltip overhaul:** every tooltip the addon writes was rebuilt on shared pieces, so the same fact reads the same way everywhere and nothing is said twice.
+  - A new Layout page under Options, Tooltips builds each kind of tooltip line by line, with a tab for items, recipes, crates and writs, Shopping List rows and the addon's other windows: drag parts to reorder them, add or remove them, place blank lines, or leave a part to the detail key. It replaces Block Order and the options that only switched a line on or off: a line you had switched off shows again until you remove it there.
+  - The addon's lines sit in a box labeled ProfessionsForever. Group the Addon's Lines under Options, Tooltips, General changes its look or turns it off.
+  - An item that teaches a recipe says where the recipe comes from and which of your characters know it or could learn it.
+  - Sources are listed one to a line under a heading, nearest first. The first few show; the detail key shows the rest.
+  - A new key binding, Open Hovered Recipe's Sources, shows the Sources list of the recipe under the mouse in a popup, on any character.
+  - The addon no longer repeats an auction price that Auctionator or Blackwater Forever already shows.
+  - Vendor Price shows on any item a vendor sells.
+  - Held counts, Known By and item counts ("33x Name") are worded the same on every tooltip.
+  - Click hints follow the Click Hints setting everywhere, quick buttons and footer cells included, and are blue.
+  - Quick button and footer cell tooltips are tidier, with icons and costs in a column.
+  - The Transfer Planner says where the sender has an item.
+  - The previewer beside Options, Tooltips has crate and writ samples, and its samples are the same on every character.
+- **Crafting Queue buys a reagent when that is cheaper:** a reagent you are short of and know how to make is now queued as a craft only when its materials cost less than buying it; otherwise it goes on the Shopping List, and chat says so. The queue checks again on its own as your stock, the Transfer Planner or the prices change. Materials you already hold count as free unless Count Held Materials as Free is unticked. Both options are under Options, General, Crafting Queue, where Buy Reagents When Cheaper turns the price check off.
+- **Icons in Recipe Scout:** each recipe's row now starts with the icon of what the recipe makes.
+- **Recipe search matches words in any order:** the recipe list's search now finds a recipe that has every word typed, whatever comes between them, so "enchant bracer minor" finds Enchant Bracer - Minor Deflect. A search that finds nothing as typed allows for typos. The suggestions under a search box show the names in full and scroll. The search is cleared when another profession is opened.
+- **Vendor materials stay off the auction house:** a material a vendor sells for less than its auction price is no longer put on Auctionator's shopping list or in the recipe panel's Search. A click on its Shopping List row sets a waypoint to the vendor; the auction search is in the row's right-click menu. With Open at the Auction House set to When Something Needs Buying, such materials no longer open the list there.
+- **Skill Up Route queue buttons stop at the rank's cap:** Queue Next Step and Queue to Skill no longer queue steps past the cap of the rank you are leveling; queue those after you train. Queue to Skill is now the first of the two buttons.
+- **Buy List confirmation shows a proper list:** each item has its icon, its name in its quality color, its cost and its tooltip, with the total under a line. A check box on each item picks what is bought, and an item for another character names who to send it to. The confirmation closes with the vendor's window.
+- **Dragged windows follow what they are dropped against:** a Crafting Queue, Transfer Planner or Shopping List dragged and dropped against the auction house, the main window, the mailbox or the bank now moves with that window when it is moved.
+- **Shopping List stays at the auction house:** closing the main window at the auction house no longer closes the Shopping List. It stays beside the auction house and closes with it.
+- **Minimizing leaves nothing on screen:** the minimized window no longer leaves a bar behind; the Professions key, `/pf` or the minimap button brings it back as it was. Options, General, Main Window has three new settings: Show a Bar While Minimized, Close Instead of Minimizing for Escape and the Professions key, and Reopen After Combat.
+- **Game data:** recipe drops updated to the newest forever-db.
+
+### Fixed
+- **Vendors that don't sell a recipe:** Kithas no longer lists Formula: Enchant Chest - Lesser Intellect, and Borya no longer lists the Invoker's Mantle and Invoker's Cord patterns. Vendors known only from 1.12 data are no longer marked as seen in Forever.
+- **Another player's profession counted as yours:** reloading with a profession from a chat link open could add it to your character until the next login.
+- **Recipe Scout over other windows:** Recipe Scout now sits under the game's windows and the bags instead of covering them.
+- **Item numbers in the login reminder:** the chat line that says what this character should send could show item:1234 in place of a name.
+- **Error in the Sources list:** a recipe sold by a vendor that only Questie lists raised an error when its sources were shown.
+- **Error in combat with Disenchanting Mode on:** with the mode left on and the window minimized, picking up loot or using an item in a fight raised a blocked action error. The mode's list now waits for the fight to end.
+- **Crude Wax Effigy and Hexed Pendant can be disenchanted:** Disenchanting Mode and the disenchant tooltip left them out. They are now listed like gear, with Luminous Residue as the result.
+- **Sources list left open:** the Sources list stayed open with no way to close it after switching to a profession whose list was empty. It now closes with the profession and on a click outside it.
+- **Enchant Bracer - Minor Deflect names its quest:** the recipe now lists the Northshire quest Milly Osworth, seen teaching it in Forever, as a source.
+- **Crates and Writs in combat:** opening the window in combat could fail with a "script ran too long" error.
+- **Skill Up Route queued materials after their recipe:** queuing steps of one recipe from the Skill Up Route could put the crafts of its materials after it on the Crafting Queue. They now go ahead of it.
+- **Side windows beside other auction addons:** with Advanced Market Tool replacing the auction house, the side windows opened at the left edge of the screen; they now open beside its window. They also no longer open on top of Polestar's shopping list or Advanced Market Tool's window at the auction house, and dock to the right of them instead.
+
+## 0.13.0
+
+### Added
+- **Cost or profit in the recipe list:** each recipe can show what one craft costs or its profit at the auction house in place of the number craftable. Pick it under Show in List in the new View menu above the list, which also holds Row Spacing.
+- **Every source of a recipe:** a new Sources button on the recipe panel, at the start of the line that says where a recipe comes from, drops down a list of every trainer, vendor, quest and drop for it. Each one shows its zone, how far away it is, and notes such as a limited supply or its drop chance, and a click on it sets a waypoint to that exact one. A green check marks the sources seen in Forever; a gray ? marks the ones that come from older data and are not confirmed yet. The list follows the recipe you select, and the source line now also counts the other kinds of source a recipe has. A quest shows its level and whether you have done it or have it in your log, and its tooltip lists the profession skill it requires, the quests to finish first and the items to bring. When the recipe's item can be traded and an auction price is known for it, an Auction House row with that price stays at the top of the list, the source line says "Auction:" with it, and a click on the row searches the auction house for the item. A list too long to show whole gets a tab for each kind of source, and shows one kind at a time.
+- **Cost and profit in the Crafting Queue:** a queued recipe's tooltip shows what its crafts cost in materials and the profit from selling them at the auction house. The bottom of the window shows what the whole queue's materials cost and the profit from selling what it makes, and its tooltip how much of the materials you already hold and how much is still to buy.
+- **Choose the profession quick buttons:** a new list beside Show Profession Buttons under Options, Quick Buttons picks which of the character's professions get a button. Each character keeps its own choice.
+- **Recipe Search quick button:** the quick buttons have a Recipe Search button, with a key binding. Show Recipe Search Button under Options, Quick Buttons turns it off.
+
+### Changed
+- **Drop chances say where they come from:** a recipe's drop chance now tells whether it was counted in Forever or carried over from Classic. One counted in Forever shows how many were looted for it, such as "Drop Chance: ~1.1% (183 Looted in Forever)"; with fewer than 20 looted it shows the count and no rate; the rest read "(Classic Rate)". A drop counted in Forever has the green check, and boss drops of recipes seen in Forever's dungeons and raids are listed with their measured rates. This shows in the Sources list, Recipe Scout and creature tooltips.
+- **Queue tooltip lists are easier to tell apart:** in a queued recipe's tooltip, the headings Missing Materials, Needs From the Bank, Waiting in Your Mailbox and From Your Other Characters each have their own color, and the items under each are set in a little.
+- **Quick button order:** Crafting Queue, Transfer Planner and Shopping List now come in the same order as the buttons in those windows, and stay together on one row. With Fixed Rows the buttons now run across each row, not down each column.
+- **More recipes say where they come from:** three kinds of source are new. Recipes a quest teaches directly now name the quest and its giver (Restorative Potion, the three Ornate Mithril pieces, Mooncloth Boots, Onyxia Scale Cloak, Smoked Desert Dumplings, Tranquil Mechanical Yeti). Recipes whose pattern comes out of another item say Contained In, with the chance (the Darkrune plans and Runed Stygian patterns, among 65 recipes). Recipe items another profession crafts say Crafted With (Recipe: Goblin Rocket Fuel and Plans: Inlaid Mithril Cylinder, which engineers make), and a click on that line in the Sources list opens the crafting recipe. Lockboxes, junkboxes and other general loot are left out.
+- **Game data:** vendors, drops and quests updated to the newest forever-db.
+- **Quests that give recipes are recorded:** handing in a quest that rewards a recipe's item, or teaches the recipe itself, is now noted the way opening a trainer or vendor is, so the quest can be confirmed as seen in Forever.
+- **Skill up chance beside the icon:** in the recipe list, the skill up chance now has its own column between the icon and the name.
+- **Unlearned recipes stand out:** in the recipe list and the Crafting Queue, the icon of a recipe you haven't learned is now gray and dimmed.
+
+### Fixed
+- **Reagents no longer jump when a recipe opens:** the reagent cards on the recipe panel used to move down a moment after a recipe was shown, when its description arrived. Room is now kept for the description from the start.
+- **Smelt Dark Iron had no source:** the recipe is now listed as a reward of the quest The Spectral Chalice in Blackrock Depths.
+- **The two engineering teleporters had no source:** Jhordy Lapforge in Gadgetzan teaches Ultrasafe Transporter - Gadgetzan for free to Gnomish Engineers with 260 skill, and Zap Farflinger in Everlook teaches Dimensional Ripper - Everlook to Goblin Engineers the same way.
+- **Heavy Runecloth Bandage priced:** it was given the old trainer price. Doctor Gustaf VanHowzen in Theramore teaches it for free.
+- **Reagent Bot listed as a vendor:** a Reagent Bot a player put down is no longer offered as a place to buy anything.
+- **Vendors that no longer sell a reagent:** with Questie, a vendor seen in Forever without a reagent was still offered for it, such as Helenia Olden for Rune Thread.
+
 ## 0.12.0
 
 ### Added

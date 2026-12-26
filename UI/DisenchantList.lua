@@ -273,6 +273,7 @@ local function CreateRow(p)
         local it = s.entry
         if not it or it.header then return false end
         tip:SetHyperlink(it.link)
+        FP.Tooltips:Window(tip)
         AddWarningLines(tip, Warnings(it))
         local to = Recipient()
         if it.owner then

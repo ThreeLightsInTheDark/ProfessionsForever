@@ -38,33 +38,66 @@ end
 local MAX_ROWS = 10
 local WHITE, GRAY, GOLD = { 1, 1, 1 }, { 0.8, 0.8, 0.8 }, { 1, 0.82, 0 }
 
+-- The blank line before a section. The title has one under it already, so the first section adds none.
+local function Gap(tip)
+    if _G[tip:GetName() .. "TextLeft" .. tip:NumLines()]:GetText() ~= " " then tip:AddLine(" ") end
+end
+
 local function Section(tip, text)
-    tip:AddLine(" ")
+    Gap(tip)
     tip:AddLine(text, GOLD[1], GOLD[2], GOLD[3])
 end
 
--- rows: { left, right, leftColor, rightColor }; stops at `limit` (MAX_ROWS by default) with "and N more".
+local function WithIcon(icon, text) return FP.Tooltips:WithIcon(icon, text) end
+
+-- How many, before a name: "12x", in `color` when given (what is missing, what waits in the mailbox).
+local function Count(n, color)
+    return color and (UI.Hex(color) .. n .. "x|r") or (n .. "x")
+end
+
+-- rows: { left, right (or nil), leftColor, rightColor }; stops at `limit` (MAX_ROWS by default) with "and N more".
+-- One row over the limit is shown too: "and 1 more" would take the same room.
+-- A row with `icon` is an item's: how many (`n`, in `nColor` when given), its icon and its name, the left text
+-- ("12x [icon] Linen Cloth"). The counts of a list stand right-aligned in one column as wide as the largest shown,
+-- so the icons and names line up; a row with an icon and no count (money to send) keeps that column empty. 134400, the question mark, stands in for an icon the
+-- game has not loaded.
 local function AddRows(tip, rows, limit)
     limit = limit or MAX_ROWS
+    if #rows == limit + 1 then limit = #rows end
+    local Tips, widest = FP.Tooltips, nil
+    for i = 1, math.min(#rows, limit) do
+        local n = rows[i].n
+        if n and (not widest or n > widest) then widest = n end
+    end
     for i, row in ipairs(rows) do
         if i > limit then
             tip:AddLine(L["and %d more"]:format(#rows - limit), 0.6, 0.6, 0.6)
             break
         end
+        local left, count = row[1], nil
+        if row.icon then
+            left = WithIcon(row.icon, left)
+            if widest then
+                count = row.n and Count(row.n, row.nColor) or ""
+                left = count .. " " .. left
+            end
+        end
         local lc, rc = row[3] or WHITE, row[4] or WHITE
-        tip:AddDoubleLine(row[1], row[2], lc[1], lc[2], lc[3], rc[1], rc[2], rc[3])
+        if row[2] then
+            tip:AddDoubleLine(left, row[2], lc[1], lc[2], lc[3], rc[1], rc[2], rc[3])
+        else
+            tip:AddLine(left, lc[1], lc[2], lc[3])
+        end
+        if count then Tips:AlignLast(tip, "", count, Count(widest)) end
     end
 end
 
--- A name with its icon in front, trimmed like Blizzard's own icons; 134400 is the question mark.
-local function WithIcon(icon, text)
-    return ("|T%s:14:14:0:0:64:64:5:59:5:59|t %s"):format(icon or 134400, text)
-end
-
+-- A row per item, the count in `color` when given.
 local function ItemRows(items, field, color)
     local rows = {}
     for _, item in ipairs(items) do
-        rows[#rows + 1] = { WithIcon(C_Item.GetItemIconByID(item.itemID), FP.ItemName(item.itemID)), item[field], GRAY, color }
+        rows[#rows + 1] = { FP.ItemName(item.itemID), nil, GRAY, icon = C_Item.GetItemIconByID(item.itemID) or 134400,
+            n = item[field], nColor = color }
     end
     return rows
 end
@@ -78,10 +111,9 @@ local function AddQueue(tip, key, data, limit, colorOf)
     local crafts, rows = 0, {}
     for _, q in ipairs(data) do
         crafts = crafts + q.qty
-        rows[#rows + 1] = { WithIcon(q.icon, q.name), q.qty .. "x",
-            colorOf and colorOf(q) or WHITE }
+        rows[#rows + 1] = { q.name, nil, colorOf and colorOf(q) or WHITE, icon = q.icon or 134400, n = q.qty }
     end
-    tip:AddLine(" ")
+    Gap(tip)
     tip:AddDoubleLine(FP.Alts:CharacterName(key), L["%d recipes, %d crafts"]:format(#data, crafts), 1, 1, 1,
         GRAY[1], GRAY[2], GRAY[3])
     AddRows(tip, rows, limit)
@@ -147,7 +179,7 @@ function TIPS.transfer(tip)
         Section(tip, L["Send to %s"]:format(FP.Alts:CharacterName(p.key)) .. ":")
         local rows = ItemRows(FP.Outgoing.AllItems(p), "qty")
         if p.gold > 0 then
-            table.insert(rows, 1, { WithIcon("Interface\\Icons\\INV_Misc_Coin_01", L["Money"]), FP.Prices:Format(p.gold), GRAY })
+            table.insert(rows, 1, { L["Money"], FP.Prices:Format(p.gold), GRAY, icon = "Interface\\Icons\\INV_Misc_Coin_01" })
         end
         AddRows(tip, rows)
     end
@@ -177,9 +209,9 @@ function TIPS.shop(tip)
     local priced = P:Available()
     for _, e in ipairs(data) do
         if e.toBuy > 0 then
-            local right = tostring(e.toBuy)
-            if priced then right = right .. "   " .. (e.cost and P:Format(e.cost) or "-") end
-            rows[#rows + 1] = { WithIcon(C_Item.GetItemIconByID(e.itemID), e.name), right, GRAY }
+            -- How many to buy with the name, and what that many cost at the right, so the costs line up.
+            rows[#rows + 1] = { e.name, priced and (e.cost and P:Format(e.cost) or "-") or nil, GRAY,
+                icon = C_Item.GetItemIconByID(e.itemID) or 134400, n = e.toBuy }
         end
     end
     if #rows == 0 then
@@ -190,7 +222,7 @@ function TIPS.shop(tip)
     if priced then
         local _, cost, unpriced = FP.Shop:Summary(data)
         tip:AddLine(" ")
-        if cost > 0 then tip:AddDoubleLine(L["Estimated Cost"], P:Format(cost), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
+        if cost > 0 then FP.Tooltips:Field(tip, L["Estimated Cost"], P:Format(cost)) end
         if unpriced > 0 then tip:AddLine(L["%d without a price"]:format(unpriced), 0.6, 0.6, 0.6) end
         local scan = P:ScanText()
         if scan then tip:AddLine(scan) end
@@ -206,7 +238,8 @@ function TIPS.skillup(tip)
     for _, p in ipairs(list) do
         local s = p.steps[1]
         Section(tip, p.name)
-        tip:AddDoubleLine(s.text, s.detail, 1, 1, 1, GRAY[1], GRAY[2], GRAY[3])
+        -- What the step makes or buys; a rank to train has the profession's own icon.
+        tip:AddDoubleLine(WithIcon(FP.GuidePanel.StepIcon(s) or p.icon, s.text), s.detail, 1, 1, 1, GRAY[1], GRAY[2], GRAY[3])
     end
 end
 
@@ -227,7 +260,7 @@ function TIPS.camp(tip)
         -- Listed below only when you could use it right now: in the bags, its profession known, its cooldown not running.
         if e.bags > 0 and e.canPlace and left == 0 then
             -- The extras are only ever one, so no count.
-            rows[#rows + 1] = { WithIcon(C_Item.GetItemIconByID(e.id), e.name), not e.extra and (e.bags .. "x") or "", GRAY }
+            rows[#rows + 1] = { e.name, nil, GRAY, icon = C_Item.GetItemIconByID(e.id) or 134400, n = not e.extra and e.bags or nil }
         end
     end
     for _, c in ipairs(cooldowns) do
@@ -239,7 +272,23 @@ function TIPS.camp(tip)
     if #rows == 0 then tip:AddLine(L["Nothing to place"], GRAY[1], GRAY[2], GRAY[3]) else AddRows(tip, rows) end
 end
 
--- Crates and Writs: your standing and Favor, then what you hold.
+-- The icon that stands for every item of `list` (FP.Crates, FP.Writs): its lowest item ID's, found once.
+local kindIcons = {}
+local function KindIcon(list)
+    local icon = kindIcons[list]
+    if not icon then
+        local first
+        for id in pairs(list) do
+            if not first or id < first then first = id end
+        end
+        icon = C_Item.GetItemIconByID(first)
+        kindIcons[list] = icon
+    end
+    return icon
+end
+
+-- Crates and Writs: your standing and Favor, then what you hold. The Favor has its currency's icon, crates and writs
+-- one of theirs, and what is ready the Notarized Shipping Container's; a reputation has none.
 function TIPS.orders(tip)
     local Orders = FP.Orders
     local standing = Orders:Standing()
@@ -247,8 +296,12 @@ function TIPS.orders(tip)
     local name = _G["FACTION_STANDING_LABEL" .. standing.reaction]
     tip:AddDoubleLine(standing.name or L["Reputation"], standing.need > 0 and ("%s %d / %d"):format(name, standing.have, standing.need)
         or name, WHITE[1], WHITE[2], WHITE[3], WHITE[1], WHITE[2], WHITE[3])
-    AddRows(tip, { { L["Merchant's Favor"], standing.favor }, { L["Crates Held"], crates }, { L["Writs Held"], writs },
-        { L["Ready to Hand In"], ready, WHITE, ready > 0 and { 0.2, 0.9, 0.2 } or WHITE } })
+    AddRows(tip, {
+        { WithIcon(C_CurrencyInfo.GetCurrencyInfo(Orders.FAVOR).iconFileID, L["Merchant's Favor"]), standing.favor },
+        { WithIcon(KindIcon(FP.Crates), L["Crates Held"]), crates },
+        { WithIcon(KindIcon(FP.Writs), L["Writs Held"]), writs },
+        { WithIcon(C_Item.GetItemIconByID(FP.OrderItems.container), L["Ready to Hand In"]), ready, WHITE,
+            ready > 0 and { 0.2, 0.9, 0.2 } or WHITE } })
 end
 
 -- Disenchanting Mode isn't a window: the cell and quick button open Enchanting in the mode, or, without Enchanting, the
@@ -262,10 +315,11 @@ function TIPS.disenchant(tip)
     end
     tip:AddLine(L["Lists the gear in your bags you could send %s to disenchant, what each may give and what that is worth."]
         :format(FP.Alts:Label(r[1].rec)), GRAY[1], GRAY[2], GRAY[3], true)
-    if #r > 1 then UI.AddHint(tip, L["Right-click to choose another enchanter."], true) end
+    if #r > 1 then FP.Tooltips:Hint(L["Right: Other Enchanter"], L["Right-click to choose another enchanter."]) end
 end
 
--- Adds the lines for the window under `key` (queue, cooldowns, transfer, shop, skillup, camp, orders, disenchant) to `tip`.
+-- Adds the lines for the window under `key` (queue, cooldowns, transfer, shop, skillup, camp, orders, disenchant) to
+-- `tip`. Its click hints are left for the caller to write with its own (Tips:Finish).
 function UI.FillWindowTip(tip, key)
     TIPS[key](tip)
 end
@@ -291,10 +345,12 @@ local function MakeCell(f, key, title, onClick, secure)
         fs:SetWordWrap(false)
     end
     UI:Tooltip(c, function(tip)
-        tip:AddLine(title, 1, 0.82, 0)
+        local Tips = FP.Tooltips
+        Tips:Header(tip, title)
+        tip:AddLine(" ") -- every button's tooltip has its title set apart
         UI.FillWindowTip(tip, key)
-        tip:AddLine(" ")
-        UI.AddHint(tip, L["Click to open or close."])
+        Tips:Hint(L["Click: Open"], L["Click to open or close."])
+        Tips:Finish(tip)
     end, "ANCHOR_TOP")
     return c
 end

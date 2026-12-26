@@ -151,15 +151,28 @@ end
 
 -- Redraws the view shown: the Seen Results or Log panel, or the item list and its detail panel; `rescan` re-reads
 -- the bags first.
+-- In combat it waits for the end of it: the window is minimized then, and the detail panel holds the secure cast
+-- button, so the game blocks showing or hiding its parts (a bag change in a fight got here).
+local afterCombat
 function UI:UpdateDisenchantMode(rescan)
     local f = self.frame
     if not (self.deMode and f and f.deLeft) then return end
+    if InCombatLockdown() then
+        afterCombat = true
+        return
+    end
     if Mode.view ~= "items" then return Mode.UpdateHistory() end
     if rescan then Mode.Rescan() end
     f.deLeft.header:Sync()
     Mode.UpdateList()
     Mode.UpdateDetail()
 end
+
+FP:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if not afterCombat then return end
+    afterCombat = false
+    UI:UpdateDisenchantMode(true)
+end)
 
 -- Shows the mode's panels in place of the recipe ones while it is on and the recipes page is shown.
 function UI:ApplyDisenchantMode()

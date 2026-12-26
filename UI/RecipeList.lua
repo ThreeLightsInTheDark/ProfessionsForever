@@ -26,6 +26,15 @@ local filterOpts = {}
 function UI:RefreshFilter()
     local db, o = FP.db, filterOpts
     local R = FP.Recipes
+    -- Another profession: what was typed for the last one finds nothing here, so the search starts empty.
+    local key = LastRecipeKey()
+    if key and key ~= self.searchKey then
+        if self.searchKey and self.search ~= "" then
+            self.search = ""
+            self.frame.search:SetText("")
+        end
+        self.searchKey = key
+    end
     if self.categoryName then
         local found = false
         for _, c in ipairs(R:CategoryNames()) do
@@ -113,28 +122,32 @@ local function Craftable(recipeID)
     return ev, ev.craftBags, ev.craftTotal - ev.craftBags, ev.listWithAlts - ev.craftTotal
 end
 
--- A recipe row's tooltip, on GameTooltip or on `tip` (the options' previewer). `pv` stands in for what needs the
--- profession open: { itemID, chance, reagents, satisfied, bags, bank, alts, source = { trainer } }.
-function UI.FillRecipeTooltip(e, tip, pv)
+-- A recipe row's tooltip, on GameTooltip or on `tip` (the options' previewer, whose Tips.preview.recipe stands in for
+-- what needs the profession open: { itemID, chance, reagents, satisfied, bags, bank, alts }).
+function UI.FillRecipeTooltip(e, tip)
     tip = tip or GameTooltip
+    local Tips = FP.Tooltips
+    local pv = Tips.preview and Tips.preview.recipe
     local output = not pv and FP.Recipes:OutputInfo(e.id)
     if pv then tip:SetItemByID(pv.itemID)
     elseif output and output.hyperlink then tip:SetHyperlink(output.hyperlink)
     elseif output and output.itemID then tip:SetItemByID(output.itemID)
     else tip:AddLine(e.name, 1, 1, 1) end
-    tip:AddLine(e.name, 1, 0.82, 0)
+    Tips:Window(tip)
     tip:AddLine(e.learned and L["Learned"] or L["Unlearned"], 0.6, 0.6, 0.6)
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then tip:AddLine(required) end
     local skill = select(2, RankInfo()) or 0
     local hidden = not pv and FP.Recipes:SkillUpsHidden(skill)
     local difficulty = not hidden and DIFF_LABELS[e.difficulty]
-    if difficulty then tip:AddLine(L[difficulty], 1, 0.82, 0) end
     local chance
     if pv then chance = pv.chance
     else chance = e.learned and not hidden and FP.Recipes:SkillUpChance(e.id, skill) end
-    if chance and chance > 0 and chance < 1 then
-        tip:AddLine(L["Skill Up Chance: %d%%"]:format(math.floor(chance * 100 + 0.5)), 0.8, 0.8, 0.8)
+    -- One line: "Skill Up: Medium 60%", the chance left off where there is none to give.
+    if difficulty then
+        local text = L[difficulty]
+        if chance and chance > 0 then text = ("%s %d%%"):format(text, math.floor(chance * 100 + 0.5)) end
+        tip:AddLine(text, 1, 0.82, 0)
     end
     if not pv then
         local cooldown = FP.Cooldowns:DetailText(e.id)
@@ -142,7 +155,7 @@ function UI.FillRecipeTooltip(e, tip, pv)
         local description = UI.RecipeDescription(e.id)
         if description then tip:AddLine(description, 0.9, 0.9, 0.9, true) end
     end
-    if UI.ShowsSource(e) then UI.AddSourceLines(e.id, e.learned, tip, pv and pv.source) end
+    local waypoint = UI.ShowsSource(e) and UI.AddSourceLines(e.id, e.learned, tip)
     local reagents, satisfied, bags, bank, alts
     if pv then
         reagents, satisfied, bags, bank, alts = pv.reagents, pv.satisfied, pv.bags, pv.bank, pv.alts
@@ -161,8 +174,11 @@ function UI.FillRecipeTooltip(e, tip, pv)
         tip:AddDoubleLine(L["Total Craftable"], bags + bank + alts, 1, 1, 1, 1, 1, 1)
         tip:AddDoubleLine(L["Reagents in Stock"], satisfied .. " / " .. reagents, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     end
-    if not pv and PreviewLink(e.id) then UI.AddHint(tip, L["Ctrl-click: preview"]) end
-    if not pv and FP:IsOwnProfession() then UI.AddHint(tip, L["Alt-click: add to the Skill Up Route"]) end
+    local HINT = Tips.HINT
+    if waypoint then Tips:Hint(HINT.waypoint) end
+    if not pv and PreviewLink(e.id) then Tips:Hint(HINT.preview) end
+    if not pv and FP:IsOwnProfession() then Tips:Hint(HINT.route) end
+    Tips:Finish(tip)
 end
 
 -- The skill up chance of a learned recipe, in its difficulty color; nothing once it is gray or when the option is off.
@@ -170,7 +186,7 @@ local function ChanceText(e, skill)
     if not (FP.db.showSkillChance and e.learned) or FP.Recipes:SkillUpsHidden(skill) then return "" end
     local chance = FP.Recipes:SkillUpChance(e.id, skill)
     if not chance or chance <= 0 then return "" end
-    return Hex(DIFF_COLORS[e.difficulty] or WHITE_RGB) .. math.floor(chance * 100 + 0.5) .. "%|r "
+    return Hex(DIFF_COLORS[e.difficulty] or WHITE_RGB) .. math.floor(chance * 100 + 0.5) .. "%|r"
 end
 
 -- "4 +7 +12": bags in green, then what the bank adds in cyan, then what alts add in purple. With nothing craftable it
@@ -182,6 +198,23 @@ local function CraftableText(ev, bags, bank, alts)
     if alts > 0 then parts[#parts + 1] = Hex(UI.ALT_COLOR) .. "+" .. alts .. "|r" end
     if #parts > 0 then return table.concat(parts, " ") end
     return Hex(STATUS_COLORS[ev.status] or STATUS_COLORS.none) .. ev.satisfied .. "/" .. #ev.reagents .. "|r"
+end
+
+-- What a row shows in place of the craftable counts (the View menu, FP.db.listShows): what one craft costs, or its
+-- profit at the auction house in green ("+") or red ("-"), the same sums as the recipe panel's lines (UI/Profit.lua).
+-- A gray "?" when a reagent has no price, a gray "Bound" when what it makes binds when picked up, a gray "-" when
+-- it makes no item or the item has no price.
+local function MoneyText(e, ev, shows)
+    local cost, priced, unpriced = FP.Prices:CraftCost(ev.reagents)
+    if priced == 0 or unpriced > 0 then return Hex(GRAY_RGB) .. "?|r" end
+    if shows == "cost" then return FP.Prices:FormatShort(cost) end
+    local enchant = FP.Recipes:IsEnchant(e.id)
+    local r = FP.Prices:Profit(not enchant and FP.Recipes:OutputItemID(e.id) or nil, enchant and 1 or FP.Prices:AverageMade(e.id), cost)
+    if r.status == "loading" then return "" end
+    if r.status == "soulbound" then return Hex(GRAY_RGB) .. L["Bound"] .. "|r" end
+    if r.status ~= "ok" then return Hex(GRAY_RGB) .. "-|r" end
+    if r.profit < 0 then return Hex(STATUS_COLORS.missing) .. "-" .. FP.Prices:FormatShort(-r.profit) .. "|r" end
+    return Hex(STATUS_COLORS.full) .. "+" .. FP.Prices:FormatShort(r.profit) .. "|r"
 end
 
 -- A recipe row's tooltip docked outside the main window (Options, Tooltips, Recipes), so it doesn't cover the recipe
@@ -303,6 +336,8 @@ function UI:EnsureRows(n)
         row.forever:Hide()
         row.mats = self:Text(row, -1, "RIGHT")
         row.mats:SetPoint("RIGHT", -4, 0)
+        row.chance = self:Text(row, -1, "RIGHT") -- the skill up chance, in a column of its own between icon and name
+        row.chance:SetPoint("LEFT", row.icon, "RIGHT", 2, 0)
         row.name = self:Text(row, 0)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
         row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
@@ -331,6 +366,7 @@ local function FillCategoryRow(row, item, a, art)
     local category = item.category
 row.recipeID, row.categoryID = nil, category.id
 row.icon:Hide()
+row.chance:Hide()
 row.fav:Hide()
 row.forever:Hide() -- a row reused from a recipe kept its mark
 row.bar:Hide()
@@ -351,8 +387,9 @@ else
 end
 end
 
--- A recipe's row: icon, marks, name in its skill up color, and at the right its chance, cooldown and craftable counts.
-local function FillRecipeRow(row, item, a, art, skill)
+-- A recipe's row: icon, marks, its skill up chance, name in its skill up color, and at the right its cooldown and craftable counts
+-- (or its cost or profit, as the View menu has it).
+local function FillRecipeRow(row, item, a, art, skill, chanceWidth)
     local e = item.recipe
 row.categoryID = nil
 row.icon:Show()
@@ -363,7 +400,13 @@ row.forever:SetShown(forever ~= nil)
 row.bar:Show()
 row.icon:ClearAllPoints()
 row.icon:SetPoint("LEFT", 10 + item.depth * 6, 0)
-row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+-- The chance column is only there on a row with a chance; the name of any other starts beside the icon.
+local chance = ChanceText(e, skill)
+local chances = chance ~= ""
+row.chance:SetShown(chances)
+row.chance:SetWidth(chanceWidth)
+row.chance:SetText(chance)
+row.name:SetPoint("LEFT", chances and row.chance or row.icon, "RIGHT", chances and 3 or 4, 0)
 row.name:SetPoint("RIGHT", row.mats, "LEFT", -4, 0)
 local ev, bags, bank, alts = Craftable(e.id)
 local c = STATUS_COLORS[ev.status]
@@ -371,11 +414,17 @@ local c = STATUS_COLORS[ev.status]
 if (ev.status == "partial" or ev.status == "missing") and alts > 0 then c = UI.ALT_COLOR end
 row.recipeID = e.id
 row.icon:SetTexture(e.icon)
+-- An unlearned recipe's icon is gray and dimmed: its name is the same gray as a learned recipe past its skill ups.
+row.icon:SetDesaturated(not e.learned)
+local shade = e.learned and 1 or 0.5
+row.icon:SetVertexColor(shade, shade, shade)
 row.bar:SetColorTexture(c[1], c[2], c[3], 1)
 local dc = e.learned and (not FP.Recipes:SkillUpsHidden(skill) and DIFF_COLORS[e.difficulty] or WHITE_RGB) or GRAY_RGB
 row.name:SetTextColor(dc[1], dc[2], dc[3])
 row.name:SetText(e.learned and e.name or (e.name .. " *"))
-row.mats:SetText(ChanceText(e, skill) .. FP.Cooldowns:RowText(e.id) .. (#ev.reagents > 0 and CraftableText(ev, bags, bank, alts) or ""))
+local shows, last = FP.db.listShows, ""
+if #ev.reagents > 0 then last = shows == "craftable" and CraftableText(ev, bags, bank, alts) or MoneyText(e, ev, shows) end
+row.mats:SetText(FP.Cooldowns:RowText(e.id) .. last)
 row.mats:SetTextColor(1, 1, 1)
 if e.id ~= FP.selected then
     row.sel:SetColorTexture(0, 0, 0, 0)
@@ -398,6 +447,13 @@ function UI:UpdateList()
     local a = self:GetAccent()
     local skill = select(2, RankInfo()) or 0
     local art = UI:UsesGameArt()
+    -- The skill up chance column is as wide as "100%" in the rows' font, measured on a text of its own.
+    if not f.chanceProbe then
+        f.chanceProbe = self:Text(f.list, -1)
+        f.chanceProbe:Hide()
+    end
+    f.chanceProbe:SetText("100%")
+    local chanceWidth = math.ceil(f.chanceProbe:GetStringWidth())
     for i, row in ipairs(self.rows) do
         local item = (i <= self.numRows) and data[offset + i] or nil
         local e = item and item.recipe
@@ -411,7 +467,7 @@ function UI:UpdateList()
             FillCategoryRow(row, item, a, art)
             row:Show()
         elseif e then
-            FillRecipeRow(row, item, a, art, skill)
+            FillRecipeRow(row, item, a, art, skill, chanceWidth)
             row:Show()
         else
             row.recipeID, row.categoryID = nil, nil

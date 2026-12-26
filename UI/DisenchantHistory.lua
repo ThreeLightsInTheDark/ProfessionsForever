@@ -103,7 +103,7 @@ local function SeenTooltip(tip, e)
     local g, r = e.group, e.result
     if not r then return false end
     tip:SetItemByID(r.itemID)
-    tip:AddLine(" ")
+    FP.Tooltips:Window(tip)
     if r.unlisted then tip:AddLine(L["The addon's data doesn't list this result for these items."], RED[1], RED[2], RED[3], true) end
     if r.rateOff then tip:AddLine(L["Seen more or less often than the data's chance by more than luck explains."], RED[1], RED[2], RED[3], true) end
     if r.amountOff then tip:AddLine(L["An amount outside the data's range was seen."], RED[1], RED[2], RED[3], true) end

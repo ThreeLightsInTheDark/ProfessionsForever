@@ -8,9 +8,12 @@ keys and otherwise uses what was typed.
 local _, ns = ...
 local UI = ns.UI
 
-local MAX_ROWS, ROW_H = 6, 20
+local MAX_ROWS, ROW_H = 12, 20
+local MAX_W = 420 -- the list grows past the box's width for a long name, up to this
 
--- Suggestions for edit box eb: a drop list of matches and gray text completing the first one. Tab or a click
+-- Suggestions for edit box eb: a drop list of matches, as wide as its longest name needs and no narrower than the
+-- box, and gray text completing the first one. More matches than MAX_ROWS scroll, with the wheel, the bar or the
+-- arrow keys. Tab or a click
 -- accepts; Up/Down pick a row. getMatches(text) returns the full names to offer, best first. The caller decides
 -- when to call :Update() (so it can wait out typing) and :Clear() on every text change. up: the list opens above.
 -- :Selected() is the row picked with the arrow keys, for a caller that handles Enter itself. With onPick, a click
@@ -27,19 +30,32 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
 
     local g = {}
     local names, sel, accepted, list = {}, 0, nil, nil
+    local offset = 0 -- how many names are scrolled off above the first row
 
     local function HideList()
-        names, sel = {}, 0
+        names, sel, offset = {}, 0, 0
         if list then list:Hide() end
     end
 
     local function DrawRows()
         local accent = UI:GetAccent()
+        -- More names than rows: the rows make room for the bar, which shows where the list is scrolled to.
+        local over = #names > MAX_ROWS
+        local right = over and -(UI:BarGutter() + 1) or -2
+        list.bar:Update(offset, #names, MAX_ROWS)
+        list.bar.track:SetShown(over)
         for i, row in ipairs(list.rows) do
-            row:SetShown(names[i] ~= nil)
-            row.text:SetText(names[i] and (label and label(names[i]) or names[i]) or "")
-            row.sel:SetColorTexture(accent[1], accent[2], accent[3], i == sel and 0.35 or 0)
+            local name = names[offset + i]
+            row:SetPoint("TOPRIGHT", right, -2 - (i - 1) * ROW_H)
+            row:SetShown(name ~= nil)
+            row.text:SetText(name and (label and label(name) or name) or "")
+            row.sel:SetColorTexture(accent[1], accent[2], accent[3], offset + i == sel and 0.35 or 0)
         end
+    end
+
+    local function ScrollTo(new)
+        offset = math.max(0, math.min(#names - MAX_ROWS, new))
+        DrawRows()
     end
 
     local function Accept(name)
@@ -53,8 +69,14 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
     local function BuildList()
         list = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         list:SetFrameStrata(UI.STRATA.popup)
+        list:SetClampedToScreen(true) -- it can be wider than the box it hangs from
         list:EnableMouse(true)
+        list:EnableMouseWheel(true)
+        list:SetScript("OnMouseWheel", function(_, delta) ScrollTo(offset - delta * 3) end)
         UI:Skin(list, "button", true) -- solid: it opens over the controls and rows below the box
+        list.bar = UI:RowScrollbar(list, ScrollTo, { top = 4, bottom = 4 })
+        list.measure = UI:Text(list, 0) -- never shown: how wide a name is
+        list.measure:Hide()
         list.rows = {}
         for i = 1, MAX_ROWS do
             local row = CreateFrame("Button", nil, list)
@@ -72,7 +94,7 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
             row.text:SetWordWrap(false)
             -- On press, before the click could take the keyboard focus from the box.
             row:SetScript("OnMouseDown", function()
-                local name = names[i]
+                local name = names[offset + i]
                 if not name then return end
                 if onPick then
                     ghost:Hide()
@@ -88,10 +110,16 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
 
     local function ShowList()
         if not list then BuildList() end
-        DrawRows()
         -- The list hangs from UIParent, so it takes the scale of the window the box is in.
         list:SetScale(eb:GetEffectiveScale() / UIParent:GetEffectiveScale())
-        list:SetSize(eb:GetWidth(), 4 + #names * ROW_H)
+        local width = 0
+        for _, name in ipairs(names) do
+            list.measure:SetText(label and label(name) or name)
+            width = math.max(width, list.measure:GetUnboundedStringWidth())
+        end
+        width = width + 14 + (#names > MAX_ROWS and UI:BarGutter() + 1 or 2)
+        list:SetSize(math.max(eb:GetWidth(), math.min(width, MAX_W)), 4 + math.min(#names, MAX_ROWS) * ROW_H)
+        DrawRows()
         list:ClearAllPoints()
         if up then list:SetPoint("BOTTOMLEFT", eb, "TOPLEFT", 0, 2) else list:SetPoint("TOPLEFT", eb, "BOTTOMLEFT", 0, -2) end
         list:Show()
@@ -128,8 +156,7 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
         local text = eb:GetText()
         if not eb:HasFocus() or text == accepted then return HideList() end
         local found = getMatches(text)
-        names, sel = {}, 0
-        for i = 1, math.min(#found, MAX_ROWS) do names[i] = found[i] end
+        names, sel, offset = found, 0, 0
         if #names == 0 then return HideList() end
         ShowList()
         ShowGhost(text)
@@ -147,7 +174,8 @@ function UI:AttachCompletion(eb, getMatches, up, onPick, label)
         if key == "DOWN" then sel = sel >= #names and 1 or sel + 1
         elseif key == "UP" then sel = sel <= 1 and #names or sel - 1
         else return end
-        DrawRows()
+        -- The row picked stays in view.
+        ScrollTo(sel <= offset and sel - 1 or sel > offset + MAX_ROWS and sel - MAX_ROWS or offset)
     end)
     eb:SetScript("OnTabPressed", function(self)
         -- Fresh unless a row was picked: the shown list can lag a keystroke behind.

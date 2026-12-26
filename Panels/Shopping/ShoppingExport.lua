@@ -56,8 +56,8 @@ function Shop:ShowExport()
     f.edit:HighlightText()
 end
 
--- Keeps Auctionator's "ProfessionsForever" shopping list the same as what is still to buy, through its public API v1
--- (exact name and quantity per item). A changed amount is altered and an item no longer needed is deleted in place,
+-- Keeps Auctionator's "ProfessionsForever" shopping list the same as what is still to buy at auction, through its
+-- public API v1 (exact name and quantity per item). What a vendor sells for no more (e.vendor) is left off. A changed amount is altered and an item no longer needed is deleted in place,
 -- which leaves Auctionator's Shopping tab on the list and results it is showing. The API cannot add one item, so a
 -- new item re-creates the list, and at the auction house that opens it in the Shopping tab. Run by FP:Changed
 -- (UI/Redraw.lua) on the frame after anything the list depends on changes.
@@ -68,7 +68,7 @@ function Shop:SyncAuctionator()
     local want, terms = {}, {}
     for _, e in ipairs(self:Aggregate()) do
         local name = C_Item.GetItemNameByID(e.itemID) -- not loaded yet: synced when "items" says it arrived
-        if e.toBuy > 0 and name then
+        if e.toBuy > 0 and not e.vendor and name then
             want[name] = api.ConvertToSearchString(addonName, { searchString = name, isExact = true, quantity = e.toBuy })
             terms[#terms + 1] = want[name]
         end

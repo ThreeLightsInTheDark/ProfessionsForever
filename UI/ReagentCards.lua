@@ -1,7 +1,6 @@
 local _, FP = ...
 local L = FP.L
 local UI = FP.UI
-local HINT_COLOR = UI.HINT_COLOR
 local Skin = UI.ActiveSkin
 local CARD_H, STATUS_COLORS, ItemName = UI.CARD_H, UI.STATUS_COLORS, FP.ItemName
 
@@ -95,57 +94,43 @@ function UI:CreateReagentCards(d, c)
         row.count:SetPoint("RIGHT", row.bankTag, "LEFT", -4, 0)
         row.count:SetWordWrap(false)
         row.vBadge = Badge(row, BADGE_VENDOR, function(r)
-            GameTooltip:AddLine(L["Sold by a vendor"], 1, 0.82, 0)
-            GameTooltip:AddLine(FP.Waypoint:VendorSummary(r.itemID), 1, 1, 1, true)
-            UI.AddHint(GameTooltip, L["Click: waypoint to the nearest vendor"])
+            UI.AddVendorRows(GameTooltip, r.itemID)
+            FP.Tooltips:Hint(FP.Tooltips.HINT.vendor)
+            FP.Tooltips:Finish(GameTooltip)
         end, function(r) FP.Waypoint:NearestVendor(r.itemID) end)
         row.qBadge = Badge(row, BADGE_QUEUE, function(r)
-            GameTooltip:AddLine(L["Crafting Queue"], 0.4, 0.8, 1)
-            GameTooltip:AddLine(L["%d needed by queued recipes:"]:format(r.queueQty or 0), 1, 1, 1)
-            for _, u in ipairs(FP.Queue:UsageList(r.itemID)) do
-                GameTooltip:AddDoubleLine(u.name .. " x" .. u.crafts, u.need, 0.8, 0.8, 0.8, 1, 1, 1)
-            end
+            FP.Tooltips:Header(GameTooltip, L["Crafting Queue"])
+            FP.Tooltips:AddQueueSummary(GameTooltip, r.itemID)
         end)
         row.sBadge = Badge(row, BADGE_SHOP, function(r)
-            local want, have = r.shopQty or 0, r.owned or 0
-            GameTooltip:AddLine(L["Shopping List"], 1, 0.82, 0)
-            GameTooltip:AddDoubleLine(L["On the List"], tostring(want), 0.8, 0.8, 0.8, 1, 1, 1)
-            GameTooltip:AddDoubleLine(L["You Have"], tostring(have), 0.8, 0.8, 0.8, 1, 1, 1)
-            GameTooltip:AddDoubleLine(L["Still to Buy"], tostring(math.max(0, want - have)), 0.8, 0.8, 0.8, 1, 1, 1)
+            FP.Tooltips:Header(GameTooltip, L["Shopping List"])
+            FP.Tooltips:AddShoppingSummary(GameTooltip, r.itemID)
         end)
         row.aBadge = Badge(row, BADGE_ALTS, function(r)
             local it = r.reagent and r.reagent.plan
             if not it then return end
             GameTooltip:AddLine(ItemName(r.itemID), 1, 1, 1)
-            GameTooltip:AddDoubleLine(L["Need for Requested Crafts"], it.need, 0.8, 0.8, 0.8, 1, 1, 1)
-            GameTooltip:AddDoubleLine(L["Current Bags"], it.bags, 0.8, 0.8, 0.8, 1, 1, 1)
-            GameTooltip:AddDoubleLine(L["Current Bank"], it.bank, 0.8, 0.8, 0.8, 1, 1, 1)
+            FP.Tooltips:Field(GameTooltip, L["Need for Requested Crafts"], it.need)
+            FP.Tooltips:AddHeld(GameTooltip, it.bags, it.bank, it.mail)
             UI:AddAltLines(GameTooltip, it)
         end)
         row.badges = { row.vBadge, row.sBadge, row.qBadge, row.aBadge }
-        row:HookScript("OnEnter", function(s)
-            if not s.itemID then return end
-            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-            s.ownHints = true -- the key hint goes in this tooltip's own hint line (Tooltips/Tooltips.lua)
-            GameTooltip:SetItemByID(s.itemID)
-            local hidden = FP.Tooltips.hidden
-            -- The normal item tooltip (with its queue block), then the window's own lines; the badges carry the counts.
-            FP.Prices:AddUnitLine(GameTooltip, s.itemID)
-            -- The count on the card is bags and bank together: here they are apart, in the card's colors.
-            local full, bank = STATUS_COLORS.full, STATUS_COLORS.bank
-            GameTooltip:AddDoubleLine(L["Current Bags"], s.reagent.bags, 0.8, 0.8, 0.8, full[1], full[2], full[3])
-            GameTooltip:AddDoubleLine(L["Current Bank"], s.reagent.bank, 0.8, 0.8, 0.8, bank[1], bank[2], bank[3])
+        UI:Tooltip(row, function(tip, s)
+            if not s.itemID then return false end
+            local Tips = FP.Tooltips
+            tip:SetItemByID(s.itemID)
+            Tips:Window(tip)
+            -- The normal item tooltip (with its price and queue blocks), then the window's own lines; the badges
+            -- carry the counts.
+            -- The count on the card is every place together: here they are apart.
+            Tips:AddHeld(tip, s.reagent.bags, s.reagent.bank, s.reagent.mail)
             local vendor = s.hasVendor and FP.db.tipVendor
-            if vendor then
-                GameTooltip:AddLine(L["Sold by: %s"]:format(FP.Waypoint:VendorSummary(s.itemID)), 1, 0.82, 0, true)
-            end
-            local hints = { { L["Click: Add to Shopping List"], L["Click to add this reagent to the shopping list."] } }
-            if vendor then hints[#hints + 1] = { L["Right: Vendor Waypoint"], L["Right-click: waypoint to the nearest vendor"] } end
-            hints[#hints + 1] = { L["Alt: Recipes"], L["Alt-click: find the recipes that use this reagent"] }
-            UI:AddHints(GameTooltip, hints, hidden, HINT_COLOR)
-            GameTooltip:Show()
+            if vendor then UI.AddVendorRows(tip, s.itemID) end
+            Tips:Hint(L["Click: Add to Shopping List"], L["Click to add this reagent to the shopping list."])
+            if vendor then Tips:Hint(L["Right: Vendor Waypoint"], L["Right-click: waypoint to the nearest vendor"]) end
+            Tips:Hint(L["Alt: Recipes"], L["Alt-click: find the recipes that use this reagent"])
+            Tips:Finish(tip)
         end)
-        row:HookScript("OnLeave", function() GameTooltip:Hide() end)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetScript("OnClick", function(s, btn)
             if UI.LinkItemToChat(s.itemID) then return end
@@ -165,45 +150,106 @@ function UI:CreateReagentCards(d, c)
     end
 end
 
-local REAGENT_TOP, REAGENT_GAP, CARD_MIN = 140, 4, 30
+local REAGENT_GAP = 4
+local CARD_TIGHT = 2 -- the most points a card's text gives up before the description above the cards is cut
 local HEADER_GAP, HEADER_MIN = 12, 62 -- between the header's last line and the cards; the least the icon and tiles need
 local DESC_LINES, DESC_MIN = 6, 2 -- the description's lines: as many as the cards leave room for
+local DESC_GAP = 6 -- between the description and the line above it, as UI:CreateDetailHeader anchors it
+local DESC_RESERVE = 2 -- the lines kept free for a description that is still loading and was never measured
+
+-- A card's margin around its icon, which the name and the count under it are as tall as together. `tight` is the
+-- points its text has given up: a tight card also has a thinner margin.
+local function CardPad(tight) return tight > 0 and 6 or 10 end
+
+-- The least height of a card: its name with the count under it, never one over the other.
+local function CardMin(tight)
+    return 2 * (UI.Opt("fontSize") - tight) + 1 + CardPad(tight) + (tight > 0 and 1 or 2)
+end
+
+-- A card's text at `delta` points from the font size. The library keeps it there when the font changes.
+local function CardFont(fs, delta)
+    if fs.libDelta == delta then return end
+    fs.libDelta = delta
+    local path, _, flag = fs:GetFont()
+    if path then fs:SetFont(path, UI.Opt("fontSize") + delta, flag or "") end
+end
+
+-- The description starts at the panel's left edge, under the icon, when the header's lines put it below the icon;
+-- beside the icon it stays in the text column. False while the panel has no place on screen.
+local function PlaceDescription(d)
+    local iconLeft, iconBottom = d.icon:GetLeft(), d.icon:GetBottom()
+    local lineLeft, lineBottom = d.cooldown:GetLeft(), d.cooldown:GetBottom()
+    if not (iconLeft and iconBottom and lineLeft and lineBottom) then return false end
+    local dx = lineBottom - DESC_GAP <= iconBottom - 2 and math.floor(iconLeft - lineLeft + 0.5) or 0
+    if d.descLeft ~= dx then
+        d.descLeft = dx
+        d.desc:SetPoint("TOPLEFT", d.cooldown, "BOTTOMLEFT", dx, -DESC_GAP)
+    end
+    return true
+end
 
 -- Where the cards start, below the top of the panel: under the header's last line (the description), whatever the
--- recipe's header holds. A long description is cut to fewer lines when the cards, at their smallest, would not fit
--- above what is `below` them.
-local function ReagentTop(d, lines, below, contentH)
-    local need = lines * CARD_MIN + (lines - 1) * REAGENT_GAP
+-- recipe's header holds, and how tight the cards have to be to fit there. The cards' text shrinks first; a long
+-- description is cut to fewer lines only when the cards, at their tightest, still would not fit above what is `below`
+-- them. `reserve` is given while the description is still loading: the lines it is taken to
+-- have, so the cards are already where they belong when it arrives. Nothing while the panel has no place on screen.
+local function ReagentTop(d, lines, below, contentH, reserve)
+    local lineH = d.desc:GetLineHeight()
     local top
+    if not PlaceDescription(d) then return end
     for n = DESC_LINES, DESC_MIN, -1 do
         d.desc:SetMaxLines(n)
-        local panelTop, bottom = d.content:GetTop(), d.desc:GetBottom()
-        if not (panelTop and bottom) then return REAGENT_TOP end -- not placed yet
+        local panelTop, descTop, bottom = d.content:GetTop(), d.desc:GetTop(), d.desc:GetBottom()
+        if not (panelTop and descTop and bottom) then return end -- not placed yet
+        if reserve then bottom = descTop - math.min(n, reserve) * lineH end
         top = math.max(HEADER_MIN, math.ceil(panelTop - bottom) + HEADER_GAP)
-        if contentH - top - below >= need then break end
+        local free = contentH - top - below - (lines - 1) * REAGENT_GAP
+        for tight = 0, CARD_TIGHT do
+            if free >= lines * CardMin(tight) then return top, tight end
+        end
     end
-    return top
+    return top, CARD_TIGHT
 end
 
 -- Cards shrink so the last line stays clear of the cost line, or of the enchant target above it.
 local function LayoutReagentCards(d, count, targeted)
     local lines = math.max(1, math.ceil(count / 2))
-    local contentH, h = d.content:GetHeight(), CARD_H
+    local contentH = d.content:GetHeight()
     local below = targeted and 206 or 134
-    local top = REAGENT_TOP
-    if contentH > 100 then
-        top = ReagentTop(d, lines, below, contentH)
-        local free = contentH - top - below
-        h = math.max(CARD_MIN, math.min(CARD_H, math.floor((free - (lines - 1) * REAGENT_GAP) / lines)))
+    local recipe, known = d.cardRecipe, FP.db.descLines
+    -- A description that has yet to load takes the lines it had the last time it was seen (FP.db.descLines).
+    local loading = recipe and (d.desc:GetText() or "") == "" and UI.DescriptionPending(recipe)
+    local reserve = loading and (known[recipe] or DESC_RESERVE)
+    local top, tight
+    if contentH > 100 then top, tight = ReagentTop(d, lines, below, contentH, reserve ~= 0 and reserve or nil) end
+    if not top then
+        -- The panel has no size or place yet (the window's first frame): the cards are placed once, a frame later,
+        -- and not at a guess first.
+        if not d.cardRetry and d.content:IsVisible() then
+            d.cardRetry = true
+            C_Timer.After(0, function()
+                d.cardRetry = nil
+                if d.content:IsVisible() then LayoutReagentCards(d, d.cardCount, d.cardTargeted) end
+            end)
+        end
+        return
     end
-    local key = h .. ":" .. #d.rows .. ":" .. top
+    if recipe and not loading then
+        local shown = math.floor((d.desc:GetTop() - d.desc:GetBottom()) / d.desc:GetLineHeight() + 0.5)
+        known[recipe] = shown ~= DESC_RESERVE and shown or nil
+    end
+    local free = contentH - top - below
+    local h = math.max(CardMin(tight), math.min(CARD_H, math.floor((free - (lines - 1) * REAGENT_GAP) / lines)))
+    local key = h .. ":" .. #d.rows .. ":" .. top .. ":" .. tight .. ":" .. UI.Opt("fontSize")
     if d.cardLayout == key then return end
     d.cardLayout = key
     local c = d.content
     for i, row in ipairs(d.rows) do
         local y = -top - math.floor((i - 1) / 2) * (h + REAGENT_GAP)
         row:SetHeight(h)
-        row.icon:SetSize(h - 10, h - 10)
+        row.icon:SetSize(h - CardPad(tight), h - CardPad(tight))
+        CardFont(row.name, -tight)
+        CardFont(row.count, 1 - tight)
         row:ClearAllPoints()
         if i % 2 == 1 then
             row:SetPoint("TOPLEFT", c, "TOPLEFT", 12, y)
@@ -218,7 +264,7 @@ end
 -- One card per reagent: icon, name, owned / needed, and the queue, shopping list and vendor badges.
 function UI.UpdateReagentCards(d, e, ev)
     for i = #d.rows + 1, #ev.reagents do d.AddReagentCard(i) end
-    d.cardCount, d.cardTargeted = #ev.reagents, FP.Recipes:IsEnchant(e.id)
+    d.cardRecipe, d.cardCount, d.cardTargeted = e.id, #ev.reagents, FP.Recipes:IsEnchant(e.id) and not FP:IsReadOnly()
     LayoutReagentCards(d, d.cardCount, d.cardTargeted)
     for i = 1, #d.rows do
         local row, r = d.rows[i], ev.reagents[i]
@@ -247,7 +293,6 @@ function UI.UpdateReagentCards(d, e, ev)
             row.bankTag:SetText(bankTag and mailTag and (bankTag .. "  " .. mailTag) or bankTag or mailTag or "")
             row.queueQty = FP.Queue:QueuedAmount(r.itemID)
             row.shopQty = FP.Shop:Quantity(r.itemID)
-            row.owned = r.total
             row.altQty = r.alts or 0
             row.reagent = r
             row.hasVendor = FP.Waypoint:VendorNavAvailable(r.itemID)

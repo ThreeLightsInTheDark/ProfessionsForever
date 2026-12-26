@@ -89,11 +89,15 @@ GetMoney
 GetNormalizedRealmName
 GetNumGroupMembers
 GetNumLootItems
+GetNumQuestChoices
+GetNumQuestRewards
 GetNumSubgroupMembers
 GetNumTrainerServices
 GetPlayerFacing
 GetProfessionInfo
 GetProfessions
+GetQuestID
+GetQuestItemInfo
 GetRealmName
 GetRealZoneText
 GetSendMailItem
@@ -163,6 +167,7 @@ pairs
 PARTY
 pcall
 PickupInventoryItem
+PixelUtil
 PlayerHasToy
 PlaySound
 Polestar

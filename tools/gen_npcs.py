@@ -48,6 +48,8 @@ NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not se
 NOT_VENDORS = ROOT / "tools" / "not_vendors.tsv"  # NPCs reviewed by hand as vendors a player puts down: never listed
 GRANTED = ROOT / "tools" / "granted_recipes.tsv"  # recipes a player saw an NPC teach for free from a dialog choice
 OBJECT_SOURCES = ROOT / "tools" / "object_sources.tsv"  # objects a player saw teach a recipe when used: no source has them
+SEEN = ROOT / "tools" / "seen_sources.tsv"  # trainers, vendors, drops and quests a player saw give a recipe and told of
+SEEN_KINDS = {"T": "trainer", "V": "vendor", "L": "vendor", "D": "creature", "Q": "quest"}
 # The reputation discount a trainer's price may have been recorded with: 10% from Honored, in 1.12 and in Forever
 # (Friendly pays the full price there, as the WhatsTraining addon found on build 1.60.1.70205).
 DISCOUNTS = (10,)
@@ -56,7 +58,8 @@ HONORED = 10
 WAGO_TABLES = ("UiMap", "UiMapAssignment", "FactionTemplate", "SkillLine", "SkillLineAbility", "SpellName", "AreaTable", "Map",
                *recipe_sources.TABLES)
 SQL_TABLES = ("creature", "creature_template", "npc_trainer", "npc_trainer_template", "npc_vendor",
-              "npc_vendor_template", "item_template", "disenchant_loot_template", "spell_template", "areatrigger_teleport", "gameobject")
+              "npc_vendor_template", "item_template", "disenchant_loot_template", "spell_template", "areatrigger_teleport", "gameobject",
+              "quest_template")
 
 TDB_TABLES = ("trainer_spell", "creature_trainer", "creature", "creature_template", "gameobject", "conditions")
 # TrinityCore conditions: SourceTypeOrReferenceId of a gossip option, ConditionTypeOrReference of a skill check
@@ -64,6 +67,7 @@ TDB_TABLES = ("trainer_spell", "creature_trainer", "creature", "creature_templat
 GOSSIP_OPTION, CONDITION_SKILL = 15, 7
 FOREVER_BUILDS = 70000  # a ForeverTDB row's VerifiedBuild from here up was seen on a Forever client (1.60.1.70124, ...)
 
+GENERAL_CONTAINER = 8  # an item that holds more recipes than this is general loot (a lockbox), not a recipe's source
 FLAG_VENDOR, FLAG_TRAINER, FLAG_BANKER = 0x4, 0x10, 0x100  # UNIT_NPC_FLAG_* of the 1.12 client
 # spell_template effect 36 learns a spell: most trainer rows are such 1.12 teaching spells ("Journeyman Mining",
 # "Smelt Thorium"). Forever's client no longer has them, so they are decoded from the dump.
@@ -312,12 +316,16 @@ def vendor_quests():
 
 
 def granted():
-    """{recipe spell: {npc}} from tools/granted_recipes.tsv."""
+    """{recipe spell: {"npcs": {npc}, "skill": the skill the line gives or None, "spec": the specialization or None}}
+    from tools/granted_recipes.tsv."""
     out = {}
     for line in GRANTED.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
-            spell, npc = line.split("\t")[:2]
-            out.setdefault(int(spell), set()).add(int(npc))
+            spell, npc, skill, spec = line.split("\t")[:4]
+            entry = out.setdefault(int(spell), {"npcs": set(), "skill": None, "spec": None})
+            entry["npcs"].add(int(npc))
+            entry["skill"] = int(skill) if skill else entry["skill"]
+            entry["spec"] = int(spec) if spec else entry["spec"]
     return out
 
 
@@ -328,6 +336,16 @@ def object_sources():
         if line.strip() and not line.startswith("#"):
             spell, obj, place = line.split("\t")[:3]
             out.setdefault(int(spell), {})[int(obj)] = place
+    return out
+
+
+def seen_sources():
+    """[(recipe spell, kind, source id, detail)] from tools/seen_sources.tsv, in the file's order."""
+    out = []
+    for line in SEEN.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            spell, kind, source_id, detail = (line.split("\t") + [""] * 4)[:4]
+            out.append((int(spell), kind, int(source_id), detail.strip()))
     return out
 
 
@@ -344,6 +362,13 @@ def recorded():
     absent = {int(spell): {int(i) for i in ids.split(",")} for spell, ids in block("trainerNot", r'"([\d,]+)"')}
     learn = {int(spell): (int(skill), int(cost)) for spell, skill, cost in block("trainerLearn", r"\{ (\d+), (\d+) \}")}
     return taught, absent, learn
+
+
+def recorded_quests():
+    """The quests players' addons saw give a recipe when handed in, from Data/Npcs.lua: {recipe spell: {quest}}."""
+    body = re.search(r"^    questRecipes = \{\n(.*?)^    \},", RECORDED.read_text(encoding="utf-8"), re.S | re.M)
+    return {int(spell): {int(i) for i in ids.split(",")}
+            for spell, ids in re.findall(r'\[(\d+)\] = "([\d,]+)"', body.group(1) if body else "")}
 
 
 def recorded_supply():
@@ -634,29 +659,59 @@ def generate(tables, sql, tdb):
                                        lambda spell: spell_names.get(str(spell), "?"))
 
     # Recipes a player saw an NPC teach for free from a dialog choice: no trainer window opens, so no recording has
-    # them. The NPC is a source seen in Forever, and the recipe costs nothing; the skill stays what the sources say.
+    # them. The NPC is a source seen in Forever, and the recipe costs nothing; the skill stays what the sources say,
+    # and is the line's own where they have none, with the specialization it names.
     free = []
-    for spell, npcs in sorted(granted().items()):
+    for spell, grant in sorted(granted().items()):
+        npcs = grant["npcs"]
         if spell not in recipes:
             sys.exit(f"{GRANTED.name}: {spell} is not a recipe")
         for npc in sorted(npcs):
             sources.add(spell, "T", npc, "p")
         was = trainer_learn.get(spell)
-        if not was:
-            sys.exit(f"{GRANTED.name}: no source has the skill {spell} asks")
-        forever_learn[spell] = (was[0], 0)
-        trainer_learn[spell] = (was[0], 0, True)
-        free.append(f"{spell_names.get(str(spell), '?')} ({spell}): free from {sorted(npcs)}, skill {was[0]} (was {was[1]} copper)")
+        if was and grant["skill"] not in (None, was[0]):
+            sys.exit(f"{GRANTED.name}: the sources have skill {was[0]} for {spell}, the line {grant['skill']}")
+        if not was and grant["skill"] is None:
+            sys.exit(f"{GRANTED.name}: no source has the skill {spell} asks; give it on the line")
+        skill = was[0] if was else grant["skill"]
+        if grant["spec"]:
+            if grant["spec"] not in known_specs:
+                sys.exit(f"{GRANTED.name}: {grant['spec']} is not a specialization ({spell})")
+            specs[spell] = grant["spec"]
+        forever_learn[spell] = (skill, 0)
+        trainer_learn[spell] = (skill, 0, True)
+        free.append(f"{spell_names.get(str(spell), '?')} ({spell}): free from {sorted(npcs)}, skill {skill}"
+                    + (f" (was {was[1]} copper)" if was else ", from the line")
+                    + (f", specialization {grant['spec']}" if grant["spec"] else ""))
     stats["granted"] = free
 
     # Forever's recipe items, and who sells, drops or rewards them.
     item_spell = recipe_sources.recipe_items(tables, recipes)
     stats["QuestieDB sources"] = recipe_sources.questie(item_spell, sources)
+    # A 1.12 quest that teaches a recipe itself, with no recipe item for the other sources to list: classic-db's
+    # reward spells (the spell cast on the player, or the one shown as the reward), through the teaching spell.
+    taught_by_quest = set()
+    for q in records(sql["quest_template"]):
+        for field in ("RewSpell", "RewSpellCast"):
+            spell = learns.get(q[field], q[field])
+            if spell in recipes:
+                sources.add(spell, "Q", q["entry"], "c")
+                taught_by_quest.add((spell, q["entry"]))
+    stats["classic quests that teach a recipe"] = len(taught_by_quest)
+    # A recipe item a profession crafts (Recipe: Goblin Rocket Fuel, which engineers make): the recipes that make it,
+    # from the Forever client.
+    crafted = recipe_sources.crafted_items(tables, recipes)
+    for item, spell in item_spell.items():
+        for maker in crafted.get(item, ()):
+            sources.add(spell, "C", maker, "w")
+    stats["recipe items a recipe crafts"] = sum(1 for item in item_spell if item in crafted)
     forever_db = recipe_sources.ForeverDB()
     forever_db.add(item_spell, sources)
     stats["forever-db sources"] = forever_db.count
     net = recipe_sources.ForeverDBNet()
     stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
+    stats["boss loot"] = net.boss_loot(item_spell, sources, forever_db)
+    stats["forever-db drops counted in Forever"] = forever_db.counted
     # Objects a player saw teach a recipe when used: they hold no recipe item, so no source above ties them to it.
     # Using one always teaches the recipe: a chance of 100%.
     taught_by, places = [], {}
@@ -678,7 +733,79 @@ def generate(tables, sql, tdb):
         if int(r["UiMapID"]) in maps.zones and r["AreaID"] != "0":
             area_ui.setdefault(int(r["AreaID"]), int(r["UiMapID"]))
     stats["questie npcs"] = add_questie(out, maps, area_ui, skill_names, NOT_TRAINERS | forever_db.ptr().keys())
+    # An NPC that grants a recipe and that no source lists as a trainer (its dialog teaches, it has no trainer
+    # window) is placed from QuestieDB. It trains nobody below the skill its recipe asks, and it is no trainer of the
+    # profession (`grants`): the addon names it for its recipe only, never as a place to train a rank.
+    questie_npcs = recipe_sources.questie_npcs()
+    for spell, grant in sorted(granted().items()):
+        for npc_id in sorted(grant["npcs"] - out["trainers"].keys()):
+            npc = questie_npcs.get(npc_id)
+            area = npc and next((a for a in sorted(npc["spawns"]) if a in area_ui), None)
+            if area is None or not npc["friendlyToFaction"]:
+                sys.exit(f"{GRANTED.name}: no source has a name, a place and a side for NPC {npc_id}")
+            x, y = npc["spawns"][area][0]
+            ui, side = area_ui[area], npc["friendlyToFaction"]
+            out["trainers"][npc_id] = {"npc": npc["name"], "sub": npc["subName"], "line": recipes[spell], "zone": maps.zones[ui],
+                                       "uiMap": ui, "x": x / 100, "y": y / 100, "alliance": "A" in side, "horde": "H" in side,
+                                       "min_skill": trainer_learn[spell][0], "grants": True}
+            stats["granted"].append(f"  NPC {npc_id} {npc['name']} <{npc['subName']}> placed from QuestieDB: {maps.zones[ui]}, {side}")
     stats["ForeverDB.net sources"] = net.count
+    # A quest QuestieDB's players' traces saw turned in is live in Forever: its reward, where a Forever data set
+    # names it, counts as traced there ("t").
+    stats["traced quests"] = [f"{spell_names.get(str(spell), '?')} ({spell}): quest {quest}"
+                              for spell, quest in recipe_sources.trace_quests(sources)]
+    # Trainers, vendors, drops and quests a player saw give a recipe and told of: sources seen in Forever ("p"), as
+    # the addon's recordings are. A line the other data can't show, or that a recording or another hand-reviewed file
+    # speaks against, stops the run: nothing is guessed.
+    told, never_taught, asked = [], recorded()[1], recorded()[2]
+    spell_items = {}
+    for item, spell in item_spell.items():
+        spell_items.setdefault(spell, []).append(item)
+    for spell, kind, source_id, detail in seen_sources():
+        where = f"{SEEN.name}: {spell} {kind} {source_id}"
+        if spell not in recipes:
+            sys.exit(f"{where}: {spell} is not a recipe")
+        if kind not in SEEN_KINDS:
+            sys.exit(f"{where}: the kind is one of {', '.join(SEEN_KINDS)}")
+        if detail and kind != "T":
+            sys.exit(f"{where}: only a trainer has a detail (the skill and the cost in copper)")
+        name = None
+        if kind == "T":
+            if source_id not in out["trainers"]:
+                sys.exit(f"{where}: no source has this trainer's name and place; record it in game")
+            if source_id in never_taught.get(spell, ()):
+                sys.exit(f"{where}: a recording has this trainer's full list without the recipe")
+            if detail:
+                if not re.fullmatch(r"\d+ \d+", detail):
+                    sys.exit(f"{where}: a trainer's detail is the skill and the cost in copper, as in 195 6500")
+                learn = tuple(map(int, detail.split()))
+                if asked.get(spell, learn) != learn:
+                    sys.exit(f"{where}: a recording has skill {asked[spell][0]} and {asked[spell][1]} copper for the recipe")
+                forever_learn[spell] = learn
+                trainer_learn[spell] = (*learn, True)
+            elif spell not in trainer_learn:
+                sys.exit(f"{where}: no source has the skill and cost of the recipe; give them as the detail")
+            name = out["trainers"][source_id]["npc"]
+        elif kind in "VL":
+            if source_id in not_vendors() or source_id in not_sold().get(spell, ()):
+                sys.exit(f"{where}: {NOT_VENDORS.name} or {NOT_SOLD.name} says this vendor does not sell it")
+            entry = out["vendors"].get(source_id) or forever_db.npc(source_id, maps.zones) or net.npc(source_id, maps.zones)
+            if not entry:
+                sys.exit(f"{where}: no source has this vendor's name and place; record it in game")
+            if any(recorded_supply().get((source_id, item), kind == "L") != (kind == "L") for item in spell_items.get(spell, ())):
+                sys.exit(f"{where}: a recording has this vendor's supply of the recipe the other way")
+            sources.limited.discard((spell, source_id))
+            name = entry["npc"]
+        elif kind == "D":
+            name = (forever_db.get("npc", source_id) or [None])[0]
+            if not name:
+                sys.exit(f"{where}: forever-db has no name for this creature")
+        sources.add(spell, kind, source_id, "p")
+        told.append((spell, kind, source_id, name))
+    # A quest a player's addon saw give a recipe when it was handed in is a source of it seen in Forever ("p").
+    handed_in = [(spell, quest) for spell, ids in sorted(recorded_quests().items()) if spell in recipes for quest in sorted(ids)]
+    for spell, quest in handed_in:
+        sources.add(spell, "Q", quest, "p")
     # A vendor classic-db doesn't have selling a recipe or a reagent is placed from forever-db, else where
     # ForeverDB.net's players saw it.
     for by_kind in sources.by_spell.values():
@@ -686,20 +813,12 @@ def generate(tables, sql, tdb):
             entry = npc_id not in out["vendors"] and (forever_db.npc(npc_id, maps.zones) or net.npc(npc_id, maps.zones))
             if entry:
                 out["vendors"][npc_id] = entry
-    # Where each quest that rewards a recipe is given, from forever-db.
-    quests = {}
-    for by_kind in sources.by_spell.values():
-        for quest_id in by_kind.get("Q", ()):
-            entry = quest_id not in quests and forever_db.quest(quest_id, maps.zones)
-            if entry:
-                quests[quest_id] = entry
-    stats["recipe quests placed"] = len(quests)
     # A creature or object another source names as dropping a recipe before forever-db has its name (QuestieDB's
     # traces do, of Forever's new creatures): there is nobody to show yet. It comes in with the run after its name does.
     nameless = set()
     for by_kind in sources.by_spell.values():
-        for kind in "DO":
-            for source_id in [i for i in by_kind.get(kind, {}) if not forever_db.get("obj" if kind == "O" else "npc", i)]:
+        for kind, table in recipe_sources.NAMED_IN.items():
+            for source_id in [i for i in by_kind.get(kind, {}) if not forever_db.get(table, i)]:
                 del by_kind[kind][source_id]
                 nameless.add(source_id)
             if kind in by_kind and not by_kind[kind]:
@@ -707,6 +826,22 @@ def generate(tables, sql, tdb):
     for spell in [spell for spell, by_kind in sources.by_spell.items() if not by_kind]:
         del sources.by_spell[spell]
     stats["droppers without a name left out"] = len(nameless)
+    # A lockbox, a junkbox or a fishing catch holds any world drop of its level, recipes among them: listing them
+    # under every such recipe says nothing about where to look. An item that holds more than GENERAL_CONTAINER
+    # recipes counts as one of those and comes off them, but for a recipe with no other source.
+    held = {}
+    for spell, by_kind in sources.by_spell.items():
+        for item in by_kind.get("I", ()):
+            held.setdefault(item, set()).add(spell)
+    general = {item for item, spells in held.items() if len(spells) > GENERAL_CONTAINER}
+    for by_kind in sources.by_spell.values():
+        if len(by_kind) > 1 and "I" in by_kind:
+            for item in general & by_kind["I"].keys():
+                del by_kind["I"][item]
+            if not by_kind["I"]:
+                del by_kind["I"]
+    stats["general loot containers left out"] = len(general)
+    stats["items that hold a recipe"] = len(held) - len(general)
     # Who drops or holds each recipe, for the sources the file lists, from forever-db.
     # The dungeons, raids and battlegrounds each of them stands in, from the spawns of classic-db and ForeverTDB.
     instances = {int(r["ID"]): r["MapName_lang"] for r in rows(tables["Map"]) if r["InstanceType"] != "0"}
@@ -733,12 +868,57 @@ def generate(tables, sql, tdb):
     for r in rows(tables["AreaTable"]):
         areas_on.setdefault(int(r["ContinentID"]), set()).add(int(r["ID"]))
     doors = [d for d in recipe_sources.dungeon_doors() if d[3] in area_ui]
-    dungeons = {}
-    for m in sorted({m for d in droppers.values() for e in d.values() for m in e[3]}):
+
+    def entrance(m):
         here = areas_on.get(m, set())
         door = next((d for d in doors if here & {d[0], *d[2]}), None) or next((d for d in doors if d[1] == instances[m]), None)
-        dungeons[m] = {"name": instances[m], **({"uiMap": area_ui[door[3]], "x": door[4] / 100, "y": door[5] / 100} if door else {})}
+        return {"name": instances[m], **({"uiMap": area_ui[door[3]], "x": door[4] / 100, "y": door[5] / 100} if door else {})}
+
+    dungeons = {m: entrance(m) for m in sorted({m for d in droppers.values() for e in d.values() for m in e[3]})}
     stats["dungeons with an entrance"] = sum(1 for d in dungeons.values() if "uiMap" in d)
+
+    # Where each quest that rewards a recipe is given, from forever-db. One whose giver stands in a dungeon is put at
+    # that dungeon's entrance, as a trainer in one is.
+    def giver_door(giver):
+        for m in sorted(inside["O" if giver[0] == "o" else "D"].get(int(giver[1:]), ())):
+            d = entrance(m)
+            if "uiMap" in d:
+                return d["uiMap"], d["x"], d["y"], m
+
+    quests = {}
+    for by_kind in sources.by_spell.values():
+        for quest_id in by_kind.get("Q", ()):
+            entry = quest_id not in quests and forever_db.quest(quest_id, maps.zones, giver_door)
+            if entry:
+                quests[quest_id] = entry
+    stats["recipe quests placed"] = len(quests)
+    # What each asks you to bring: 1.12's items with their counts where classic-db has the quest, else forever-db's
+    # items without counts (a quest new in Forever).
+    asked = {q["entry"]: q for q in records(sql["quest_template"]) if q["entry"] in quests}
+    for quest_id, e in quests.items():
+        q = asked.get(quest_id)
+        e["bring"] = ([(q[f"ReqItemId{i}"], q[f"ReqItemCount{i}"]) for i in range(1, 5) if q[f"ReqItemId{i}"]] if q
+                      else [(item, 0) for item in e["bring_ids"]])
+    stats["recipe quests with a skill, a quest before, items to bring"] = [
+        sum(1 for e in quests.values() if e[k] or k == "after" and e["after_all"]) for k in ("skill", "after", "bring")]
+    stats["recipe quests in a dungeon"] = sum(1 for q in quests.values() if q["dungeon"])
+    # What a player told of has to show: a creature with a spot or a dungeon, a quest with a giver that has one.
+    seen = []
+    for spell, kind, source_id, name in told:
+        where = f"{SEEN.name}: {spell} {kind} {source_id}"
+        if kind == "D" and not any(droppers["D"].get(source_id, ())[2:]):
+            sys.exit(f"{where}: no source has a place for this creature")
+        if kind == "Q":
+            if source_id not in quests:
+                sys.exit(f"{where}: forever-db has no quest of this id with a giver that has a place")
+            name = quests[source_id]["quest"]
+        seen.append(f"{spell_names.get(str(spell), '?')} ({spell}): {SEEN_KINDS[kind]} {name} ({source_id})"
+                    + (", limited supply" if kind == "L" else ""))
+    stats["seen"] = seen
+    # A recorded quest no source has a placed giver for stays in the data, and shows once one has it.
+    stats["handed in"] = [f"{spell_names.get(str(spell), '?')} ({spell}): quest "
+                          + (f"{quests[quest]['quest']} ({quest})" if quest in quests else f"{quest}, not listed: no source has its giver's place")
+                          for spell, quest in handed_in]
     # Vendors reviewed by hand as not selling a recipe come off it, whatever source named them.
     banned, dropped = not_sold(), []
     for spell, npcs in sorted(banned.items()):
@@ -801,6 +981,8 @@ def entry_text(e):
         parts.append(f"dungeon = {e['dungeon']}")
     if e.get("min_skill"):
         parts.append(f"minSkill = {e['min_skill']}")
+    if e.get("grants"):
+        parts.append("grants = true")
     if e.get("ranks"):
         parts.append(f'ranks = ",{",".join(map(str, e["ranks"]))},"')
     if e.get("items"):
@@ -900,12 +1082,24 @@ def render_quests(quests):
     lines = [
         "",
         "-- [quest ID] = the quest that rewards a recipe (a \"Q\" source above) and who gives it where: its name in English,",
-        "-- the level it asks, the giver (npc, an NPC or an object) and the sides that may take it.",
+        "-- the level it asks, the giver (npc, an NPC or an object) and the sides that may take it. A giver inside a",
+        "-- dungeon is placed at its entrance, with dungeon (the instance's map ID). What else it asks, where a source",
+        "-- says: skillLine and skill (the profession and rank), after (finish one of these quests first: id, name, ...),",
+        "-- afterAll (finish each of these) and bring (\"item:count,...\", count 0 where it is not known).",
         "FP.RecipeQuests = {",
     ]
     for quest_id in sorted(quests):
         e = quests[quest_id]
-        lines.append(f"    [{quest_id}] = {{ quest = {lua_string(e['quest'])}, level = {e['level']}, {entry_text(e)[2:]},")
+        more = []
+        if e["skill"]:
+            more.append(f"skillLine = {e['skill'][0]}, skill = {e['skill'][1]}")
+        for key, field in (("after", "after"), ("after_all", "afterAll")):
+            if e[key]:
+                more.append(f"{field} = {{ {', '.join(f'{q}, {lua_string(name)}' for q, name in e[key])} }}")
+        if e["bring"]:
+            more.append(f'bring = "{",".join(f"{item}:{count}" for item, count in e["bring"])}"')
+        text = entry_text(e)[2:-2] + "".join(f", {m}" for m in more) + " }"
+        lines.append(f"    [{quest_id}] = {{ quest = {lua_string(e['quest'])}, level = {e['level']}, {text},")
     return "\n".join(lines + ["}"]) + "\n"
 
 
@@ -989,8 +1183,12 @@ def main():
     undiscounted = stats.pop("undiscounted")
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
+    boss_counted, boss_report = stats.pop("boss loot")
     ptr = stats.pop("ptr")
+    traced_quests = stats.pop("traced quests")
+    handed_in = stats.pop("handed in")
     taught_by, places = stats.pop("object sources")
+    seen = stats.pop("seen")
     free = stats.pop("granted")
     questie_npcs = stats.pop("questie npcs")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
@@ -1003,11 +1201,20 @@ def main():
     print(f"{len(unlisted)} vendors a player puts down, never listed ({NOT_VENDORS.name}):")
     for line in unlisted:
         print("  " + line)
-    print(f"{len(free)} recipes an NPC teaches for free from a dialog choice ({GRANTED.name}):")
+    print(f"{sum(1 for line in free if not line.startswith('  '))} recipes an NPC teaches for free from a dialog choice ({GRANTED.name}):")
     for line in free:
         print("  " + line)
     print(f"{len(taught_by)} recipes an object teaches when used ({OBJECT_SOURCES.name}):")
     for line in taught_by:
+        print("  " + line)
+    print(f"{len(traced_quests)} quest rewards of quests QuestieDB's traces saw turned in:")
+    for line in traced_quests:
+        print("  " + line)
+    print(f"{len(handed_in)} quests players' addons saw give a recipe when handed in ({RECORDED.name}):")
+    for line in handed_in:
+        print("  " + line)
+    print(f"{len(seen)} sources a player saw and told of ({SEEN.name}):")
+    for line in seen:
         print("  " + line)
     print(f"{len(supply)} vendor supplies corrected from players' recordings ({RECORDED.name}):")
     for line in supply:
@@ -1017,6 +1224,9 @@ def main():
     print(f"{len(ptr)} test realm NPCs left out:" + "".join(f"\n  {line}" for line in ptr))
     print(f"{len(net_added)} sources new from ForeverDB.net {net_version}:")
     for line in net_added:
+        print("  " + line)
+    print(f"ForeverDB.net {net_version}: {boss_counted} boss drops of recipe items with a rate measured in Forever; {len(boss_report)} to note:")
+    for line in boss_report:
         print("  " + line)
     print(f"{len(net_unmatched)} ForeverDB.net drops and quests not matched to one id by name:")
     for line in net_unmatched:

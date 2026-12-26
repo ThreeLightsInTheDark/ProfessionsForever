@@ -4,19 +4,27 @@ beside the NPCs those sources name. Not run by itself.
 Every source is a (kind, id) pair with the code of the best source that has it. Sources in priority order:
 
     p  a player's recording on a Forever build (Data/Npcs.lua, merged by tools/merge_npcs.lua): the trainers seen
-       teaching a recipe; a trainer seen not to teach one is taken off it whatever source named it. Also an object
-       a player saw teach a recipe when used (tools/object_sources.tsv, reviewed by hand)
+       teaching a recipe; a trainer seen not to teach one is taken off it whatever source named it. Also a quest seen
+       giving a recipe when it was handed in (the same file's questRecipes). Also an object
+       a player saw teach a recipe when used (tools/object_sources.tsv, reviewed by hand), and any trainer, vendor,
+       drop or quest a player saw give a recipe and told of (tools/seen_sources.tsv, reviewed by hand)
     w  the Forever client (wago.tools, product wowf)
-    t  QuestieDB Forever, traced in game by players
+    t  QuestieDB Forever, traced in game by players: what its item traces name, and a quest reward a Forever data
+       set ("q", "f") names for a quest its quest traces saw players turn in. That quest is live in Forever; the
+       reward itself is the data set's word, no trace has it
     q  QuestieDB Forever, its base and generated Forever delta
     n  ForeverDB.net, what its players' addons recorded in Forever: vendors seen selling a recipe item, and whether
        its supply there is limited (which replaces what 1.12's data says), and a recipe item's one known drop or quest
+    s  forever-db, a drop its players' addons counted in Forever: its `seen` table has how often the item came out
+       of how many looted corpses
     f  forever-db, a merge of open databases (it does not say which of them has a given vendor or drop)
     d  ForeverTDB, rows seen on a Forever build
     c  cmangos classic-db: a 1.12 fact, not confirmed in Forever
 
 Kinds: T trainer, V vendor, L vendor with a limited supply, D creature drop, O object (a chest or node that holds the
-recipe item, or one that teaches the recipe when used), Q quest reward.
+recipe item, or one that teaches the recipe when used), Q quest reward (of the recipe's item, or a quest that teaches
+the recipe itself: classic-db's reward spells), I item the recipe item comes out of when opened, C recipe (its spell
+ID) that crafts the recipe item, which is the Forever client's own fact ("w").
 
 No source is pinned to a version: every run takes the newest of each, and the generated files name what they were made
 from. QuestieDB (Questie/QuestieDB) and forever-db (foreverfraddons/forever-db) are read at the newest commit of their
@@ -26,6 +34,7 @@ the generated file keeps its "-- Data: ForeverDB.net" line, and the addon credit
 (https://foreverdb.net)" (About, README). Recipe items are joined to recipe spells by ID with the Forever client's
 item effects.
 """
+import difflib
 import functools
 import json
 import re
@@ -40,6 +49,7 @@ QUESTIE_BASE = "data/Forever/foreverItemDB.lua"
 QUESTIE_DELTAS = ("src/corrections/Forever/generated/foreverBaseItem.lua", "src/corrections/Forever/foreverItemFixes.lua")
 QUESTIE_DUNGEONS = "support/Forever/Zones/dungeons.lua"  # where each dungeon's entrance is, in Forever percentages
 QUESTIE_TRACES = "src/corrections/Forever/traces/foreverItemTraces.lua"
+QUESTIE_QUEST_TRACES = "src/corrections/Forever/traces/foreverQuestTraces.lua"
 # Its NPCs, for the trainers and bankers no other source has: the same layers, traces last.
 QUESTIE_NPC_BASE = "data/Forever/foreverNpcDB.lua"
 QUESTIE_NPC_DELTAS = ("src/corrections/Forever/generated/foreverBaseNpc.lua", "src/corrections/Forever/foreverNPCFixes.lua",
@@ -50,16 +60,26 @@ QUESTIE_NPC_INDEX = {"name": 1, "spawns": 7, "friendlyToFaction": 13, "subName":
 # The npcFlags its fixes name where the other layers give a number; any other name counts as no trainer and no banker.
 QUESTIE_NPC_FLAGS = {"VENDOR": 0x4, "TRAINER": 0x10, "BANKER": 0x100}
 # QuestieDB.itemKeys: the field of an item's entry -> the kind of source it lists.
-QUESTIE_FIELDS = {"npcDrops": "D", "objectDrops": "O", "questRewards": "Q", "vendors": "V"}
-QUESTIE_INDEX = {"npcDrops": 2, "objectDrops": 3, "questRewards": 6, "vendors": 14}
+QUESTIE_FIELDS = {"npcDrops": "D", "objectDrops": "O", "itemDrops": "I", "questRewards": "Q", "vendors": "V"}
+QUESTIE_INDEX = {"npcDrops": 2, "objectDrops": 3, "itemDrops": 4, "questRewards": 6, "vendors": 14}
 
 FOREVER_DB = "foreverfraddons/forever-db"
 FOREVER_DB_FOLDERS = ("ForeverDB", "ForeverDB_Full")  # its data is split over the .lua files of these two addons
-# Its tables read here: vendors, creature drops, object drops and quest rewards per item; an NPC's name, the side it is
+# Its tables read here: vendors, creature drops, object drops, the items it comes out of and quest rewards per item; an
+# item's name; an NPC's name, the side it is
 # friendly to and its spots on Forever's maps (uiMap -> x, y, ... in thousandths); a quest's name and levels, who gives
 # it ("c" creature or "o" object, then the id) and who may take it; an object's name.
-FOREVER_DB_TABLES = {"vend": "V", "drop": "D", "odrop": "O", "rew": "Q", "npc": None, "nfac": None, "spz": None,
-                     "quest": None, "qg": None, "qx": None, "obj": None}
+FOREVER_DB_TABLES = {"vend": "V", "drop": "D", "odrop": "O", "idrop": "I", "rew": "Q", "npc": None, "nfac": None, "spz": None,
+                     "quest": None, "qg": None, "qx": None, "obj": None, "item": None, "seen": None}
+# `seen`, per creature ("c<id>"), object ("o<id>") or opened item ("i<id>"): [item] = {times it dropped, times looted},
+# counted in Forever by its players' addons and the Drop Tables project. A drop's chance in its drop tables is that
+# rate from the first loot on, so one drop in one corpse reads 100% there.
+SEEN_KEY = {"D": "c", "O": "o", "I": "i"}
+# The fewest looted corpses a Forever rate is shown for: below it the count is shown and no rate (forever-db's own
+# cutoff for other players' counts).
+MIN_LOOTED = 20
+# The table that names what a kind's drop table lists: a creature, an object, an item that is opened.
+NAMED_IN = {"D": "npc", "O": "obj", "I": "item"}
 # A quest's first qx value: the side in the high 32 bits (1 Alliance, 2 Horde, 0 by race), the races in the low ones.
 ALLIANCE_RACES, HORDE_RACES = 77, 178
 
@@ -68,9 +88,9 @@ FOREVERDB_NET_CREDIT = "-- Data: ForeverDB.net"
 TABLES = ("SkillLineAbility", "SpellReagents", "SpellEffect", "ItemEffect", "ItemXItemEffect")
 LEARN_TRIGGER = "6"  # ItemEffect.TriggerType of a recipe item's "learn" effect
 CREATE_ITEM = "24"   # SpellEffect.Effect that makes an item
-PRIORITY = "pwtqnfdc"
-KINDS = "TVLDOQ"
-MOST = 10  # creatures or objects listed for one recipe, the likeliest first: a world drop has hundreds
+PRIORITY = "pwtnsqfdc"  # the best first: what was seen in Forever before what was not
+KINDS = "TVLDOQIC"
+MOST = 10  # creatures, objects or items listed for one recipe, the likeliest first: a world drop has hundreds
 
 LUA_TOKEN = re.compile(r"""\s*(?:(-?\d+(?:\.\d+)?)|'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|(nil|true|false)|\[(-?\d+)\]\s*=|([{},]))""")
 
@@ -146,6 +166,18 @@ def recipe_items(tables, recipe_spells):
     return {int(r["ItemID"]): effects[r["ItemEffectID"]] for r in rows(tables["ItemXItemEffect"]) if r["ItemEffectID"] in effects}
 
 
+def crafted_items(tables, recipe_spells):
+    """{item: [recipe spells that make it]} in the Forever client, for the recipe items a profession crafts."""
+    out = {}
+    for r in rows(tables["SpellEffect"]):
+        spell = int(r["SpellID"])
+        if spell in recipe_spells and r["Effect"] == CREATE_ITEM and int(r["EffectItemType"] or 0) > 0:
+            made = out.setdefault(int(r["EffectItemType"]), [])
+            if spell not in made:
+                made.append(spell)
+    return out
+
+
 # Season of Discovery's Supply Officers, carried over in QuestieDB's base and forever-db with the recipes they sold
 # there. Forever's own Supply Officers have their own ids (256384, 256389), stand elsewhere and sell no recipes
 # (Tamelyn Aldridge seen in game, 2026-11-21: Redridge Mountains, three Merchant's Favor items).
@@ -159,6 +191,7 @@ class Sources:
         self.by_spell = {}
         self.order = {}     # (spell, kind, id) -> how likely the source is, for the ones that say
         self.limited = set()  # (spell, vendor) whose supply of the recipe is limited
+        self.looted = {}  # (spell, kind, source) = (times dropped, times looted) in Forever, the largest count known
 
     def add(self, spell, kind, source_id, code, chance=0):
         if kind in "VLD" and source_id in SOD_SUPPLY_OFFICERS:
@@ -171,6 +204,28 @@ class Sources:
         key = (spell, kind, source_id)
         self.order[key] = max(self.order.get(key, 0), chance)
 
+    def count(self, spell, kind, source_id, hits, looted):
+        """Notes how often the recipe's item came out of a source looted in Forever; of two counts the larger stays."""
+        key = (spell, kind, source_id)
+        if looted > self.looted.get(key, (0, 0))[1]:
+            self.looted[key] = (hits, looted)
+
+    def chance(self, spell, kind, source_id):
+        """The chance shown, in ten-thousandths: the rate counted in Forever from MIN_LOOTED looted on and none (0)
+        below it, else the sources' own figure (1.12's)."""
+        hits, looted = self.looted.get((spell, kind, source_id), (0, 0))
+        if looted:
+            return round(hits / looted * 10000) if looted >= MIN_LOOTED else 0
+        return self.order[spell, kind, source_id]
+
+    def rank(self, spell, kind, source_id):
+        """Sorts the likeliest first: the ones with a rate counted in Forever, then the ones counted too little for
+        one (the most looted first), then by 1.12's figure."""
+        looted = self.looted.get((spell, kind, source_id), (0, 0))[1]
+        if looted >= MIN_LOOTED:
+            return 0, -self.chance(spell, kind, source_id)
+        return (1, -looted) if looted else (2, -self.order[spell, kind, source_id])
+
     def mark_limited(self, spell, source_id):
         """Notes a vendor's limited supply of the recipe without listing the vendor: it only shows where some
         source lists that vendor."""
@@ -181,10 +236,11 @@ class Sources:
         parts = []
         for kind in KINDS:
             ids = self.by_spell[spell].get("V" if kind == "L" else kind, {})
-            listed = sorted(ids, key=lambda i: (-self.order[spell, kind, i], PRIORITY.index(ids[i]), i)) if kind in "DO" else list(ids)
+            # The likeliest first, after the ones a player saw: those stay listed whether or not their chance is known.
+            listed = sorted(ids, key=lambda i: (ids[i] != "p", self.rank(spell, kind, i), PRIORITY.index(ids[i]), i)) if kind in "DOI" else list(ids)
             if kind == "D":  # forever-db also lists a vendor as dropping what it sells
                 listed = [i for i in listed if i not in self.by_spell[spell].get("V", {})]
-            if kind in "DO":
+            if kind in "DOI":
                 listed = listed[:MOST]
             elif kind in "VL":
                 listed = [i for i in listed if ((spell, i) in self.limited) == (kind == "L")]
@@ -195,12 +251,19 @@ class Sources:
         return ";".join(parts)
 
     def chances(self, spell):
-        """"D113:50,2173:20;O2847:14": the chance, in ten-thousandths, of each creature and object text() lists that a
-        source gives one for; "" with none."""
+        """"D113:50,2173:74:3:405;O2847:14;I20469:500": the chance, in ten-thousandths, of each creature, object and item
+        text() lists that a source gives one for; "" with none. One counted in Forever has "<times dropped>:<times
+        looted>" after it, and a chance of 0 below MIN_LOOTED looted."""
         parts = []
-        for kind in "DO":
+        for kind in "DOI":
             ids = sorted(int(i) for part in self.text(spell).split(";") if part[:1] == kind for i in part.split(":")[1].split(","))
-            known = [f"{i}:{self.order[spell, kind, i]}" for i in ids if self.order[spell, kind, i] > 0]
+            known = []
+            for i in ids:
+                counted = self.looted.get((spell, kind, i))
+                if counted:
+                    known.append(f"{i}:{self.chance(spell, kind, i)}:{counted[0]}:{counted[1]}")
+                elif self.order[spell, kind, i] > 0:
+                    known.append(f"{i}:{self.order[spell, kind, i]}")
             if known:
                 parts.append(kind + ",".join(known))
         return ";".join(parts)
@@ -241,6 +304,22 @@ def questie(item_spell, sources):
             sources.add(item_spell[item], QUESTIE_FIELDS[field], source_id, "t" if (item, field, source_id) in traced else "q")
             count += 1
     return count
+
+
+def trace_quests(sources):
+    """Marks as traced ("t") each quest reward a Forever data set ("q", "f") names for a quest QuestieDB's players'
+    traces saw turned in (a finisher the traces added); returns [(recipe spell, quest)] of the ones marked. The
+    traces only hold what QuestieDB's base lacked, so a quest that is not in them is not thereby unseen."""
+    text = cached_file(QUESTIE, newest_commit(QUESTIE), QUESTIE_QUEST_TRACES).read_text(encoding="utf-8")
+    turned_in = {int(block.group(1)) for block in re.finditer(r"^        \[(\d+)\] = \{(.*?)^        \},", text, re.M | re.S)
+                 if "[questKeys.finishedBy_add]" in block.group(2)}
+    marked = []
+    for spell, by_kind in sorted(sources.by_spell.items()):
+        for quest, code in sorted(by_kind.get("Q", {}).items()):
+            if code in ("q", "f") and quest in turned_in:
+                sources.add(spell, "Q", quest, "t")
+                marked.append((spell, quest))
+    return marked
 
 
 def questie_npcs():
@@ -331,17 +410,30 @@ class ForeverDB:
             for item, spell in item_spell.items() if kind else ():
                 ids = self.get(table, item) or []
                 # A drop table lists each source with its chance in ten-thousandths.
-                pairs = zip(ids[::2], ids[1::2]) if kind in "DO" else ((i, 0) for i in ids)
+                pairs = zip(ids[::2], ids[1::2]) if kind in NAMED_IN else ((i, 0) for i in ids)
                 for source_id, chance in pairs:
                     if kind in "VLD" and source_id in ptr:
                         continue
-                    # A creature or object the drop table names before anyone has uploaded its name: there is nobody
-                    # to show yet. It comes in with the run after its name does.
-                    if kind in "DO" and not self.get("obj" if kind == "O" else "npc", source_id):
-                        print(f"  item {item}: dropped by {'object' if kind == 'O' else 'creature'} {source_id}, which forever-db has no name for: left out")
+                    # A creature, object or item the drop table names before anyone has uploaded its name: there is
+                    # nobody to show yet. It comes in with the run after its name does.
+                    if kind in NAMED_IN and not self.get(NAMED_IN[kind], source_id):
+                        print(f"  item {item}: dropped by {NAMED_IN[kind]} {source_id}, which forever-db has no name for: left out")
                         continue
                     sources.add(spell, kind, source_id, "f", chance)
                     self.count += 1
+        # What its players counted in Forever, whether or not a drop table lists it.
+        self.counted = 0
+        kinds = {prefix: kind for kind, prefix in SEEN_KEY.items()}
+        for key, raw in self.raw["seen"].items():
+            kind, source_id = kinds[key[0]], int(key[1:])
+            if (kind == "D" and source_id in ptr) or not self.get(NAMED_IN[kind], source_id):
+                continue
+            for item, hits, looted in re.findall(r"\[(\d+)\]=\{(\d+),(\d+)\}", raw):
+                spell = item_spell.get(int(item))
+                if spell and int(hits) and int(looted):
+                    sources.add(spell, kind, source_id, "s")
+                    sources.count(spell, kind, source_id, int(hits), int(looted))
+                    self.counted += 1
 
     def npc(self, npc_id, zones):
         """An NPC's entry for Data/ClassicNpcs.lua on the first zone map it has a spot on, or None."""
@@ -359,21 +451,41 @@ class ForeverDB:
         spots = self.get("spz", f"{'o' if is_object else 'c'}{source_id}") or {}
         return name[0], side, [(ui, spots[ui][0], spots[ui][1]) for ui in sorted(spots) if ui in zones and spots[ui]]
 
-    def quest(self, quest_id, zones):
+    def quest(self, quest_id, zones, door=None):
         """A quest's entry for FP.RecipeQuests on the first zone map a giver of it has a spot on, or None: its name,
-        the level it asks, the sides that may take it, and who gives it where. A quest an item starts has no place."""
+        the level it asks, the sides that may take it, and who gives it where. A quest an item starts has no place.
+        With what it asks besides: `skill` (skill line, rank), `after` and `after_all` (the quests to finish first, one
+        of the former and each of the latter, as (id, name)), and `bring_ids` (the items it wants, without counts).
+        A giver with no spot that stands in a dungeon is put at the dungeon's entrance, with `dungeon` (the instance's
+        map ID), as a trainer in one is: door(giver) gives (ui map, x, y, instance map ID) for it, or None."""
         info, extra = self.get("quest", quest_id), self.get("qx", quest_id)
         who = extra[0] if extra and isinstance(extra[0], int) else 0
         side, races = who >> 32, who & 0xffffffff
-        for giver in self.get("qg", quest_id) or ():
-            name = giver[0] in "co" and self.get("npc" if giver[0] == "c" else "obj", giver[1:])
+        givers = [g for g in self.get("qg", quest_id) or () if g[0] in "co"]
+        names = {g: self.get("npc" if g[0] == "c" else "obj", g[1:]) for g in givers}
+
+        more = list(extra or ()) + [None] * 14
+
+        def named(ids):
+            found = ((q, self.get("quest", q)) for q in ids or ())
+            return [(q, row[0]) for q, row in found if row]
+
+        def entry(giver, ui, x, y, dungeon=None):
+            return {"quest": info[0], "level": info[2], "npc": names[giver][0], "zone": zones[ui], "uiMap": ui, "x": x, "y": y,
+                    "skill": tuple(more[13]) if more[13] and len(more[13]) == 2 and more[13][1] > 1 else None,
+                    "after": named(more[2]), "after_all": named(more[3]), "bring_ids": list(more[9] or ()),
+                    "alliance": side == 1 or side == 0 and (not races or bool(races & ALLIANCE_RACES)),
+                    "horde": side == 2 or side == 0 and (not races or bool(races & HORDE_RACES)), "dungeon": dungeon}
+
+        for giver in givers:
             spots = self.get("spz", giver) or {}
             for ui in sorted(spots):
-                if info and name and ui in zones:
-                    return {"quest": info[0], "level": info[2], "npc": name[0], "zone": zones[ui], "uiMap": ui,
-                            "x": spots[ui][0] / 1000, "y": spots[ui][1] / 1000,
-                            "alliance": side == 1 or side == 0 and (not races or bool(races & ALLIANCE_RACES)),
-                            "horde": side == 2 or side == 0 and (not races or bool(races & HORDE_RACES))}
+                if info and names[giver] and ui in zones:
+                    return entry(giver, ui, spots[ui][0] / 1000, spots[ui][1] / 1000)
+        for giver in givers:
+            at = door and info and names[giver] and door(giver)
+            if at:
+                return entry(giver, *at)
 
 
 class ForeverDBNet:
@@ -390,6 +502,7 @@ class ForeverDBNet:
         self.version = re.search(r"^## Version: (\S+)", toc.read_text(encoding="utf-8"), re.M).group(1)
         npcs = (addon / "Data" / "NPCs.lua").read_text(encoding="utf-8")
         items = (addon / "Data" / "Items.lua").read_text(encoding="utf-8")
+        self.loot = (addon / "Data" / "Loot.lua").read_text(encoding="utf-8")
         self.credit = next((line for line in npcs.splitlines() if line.startswith(FOREVERDB_NET_CREDIT)), None)
         if not self.credit:
             sys.exit("ForeverDB.net's credit line is missing from its data; refusing to use it without it")
@@ -408,7 +521,8 @@ class ForeverDBNet:
 
     def add(self, item_spell, sources, forever_db):
         """Adds, for the recipe items: each vendor seen selling it in Forever, whose supply is limited or not as seen
-        there, whatever 1.12's data says; and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
+        there, whatever 1.12's data says (an item whose vendor fact is not marked seen in Forever has its 1.12 vendors
+        here, although those vendors were seen selling other things: that row is skipped); and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
         of forever-db (the item facts carry names, not ids). A name that matches none or several is listed in
         self.unmatched, unless the sources added before this one already have the recipe from one of them. Returns
         the lines to report."""
@@ -421,6 +535,8 @@ class ForeverDBNet:
         report = []
         for item, spell in sorted(item_spell.items()):
             row = self.sold.get(item, ())
+            if not any(fact[:1] == "v" and fact.rsplit("~", 1)[-1] == "1" for fact in self.facts.get(item, ())):
+                row = ()
             for npc, limited in zip(row[::4], row[3::4]):
                 if self.npcs.get(npc, [0] * 7)[6] == 1 and npc not in SOD_SUPPLY_OFFICERS and npc not in forever_db.ptr():
                     new = npc not in sources.by_spell.get(spell, {}).get("V", {})
@@ -451,6 +567,37 @@ class ForeverDBNet:
                     self.count += 1
                     report.append(f"item {item}: {'drop' if kind == 'D' else 'quest'} {ids[0]} {parts[0]}")
         return report
+
+    def boss_loot(self, item_spell, sources, forever_db):
+        """Adds the recipe items its loot browser has players seeing drop from a dungeon or raid boss in Forever
+        (Data/Loot.lua, "item:pct:src:hidden:kills:seen" with src f), with the rate measured over the looted kills
+        where it has one. A boss forever-db names otherwise, or not at all, is listed in the lines to report and left
+        out. Returns (how many were counted, the lines to report)."""
+        counted, report = 0, []
+        for npc, name, loot in re.findall(r'\{ npc = (\d+), name = "((?:[^"\\]|\\.)*)", loot = "([^"]*)"', self.loot):
+            npc, name = int(npc), re.sub(r"\\(.)", r"\1", name)
+            for entry in loot.split(";"):
+                parts = (entry.split(":") + [""] * 6)[:6]
+                spell = item_spell.get(int(parts[0])) if parts[0].isdigit() else None
+                kills, seen = int(parts[4] or 0), int(parts[5] or 0)
+                if not spell or parts[2] != "f" or not (kills or seen) or npc in SOD_SUPPLY_OFFICERS or npc in forever_db.ptr():
+                    continue
+                known = forever_db.get("npc", npc)
+                # The two spell a few names apart (Geilhast and Gelihast, Kirtonos and Kirtonos the Herald); an id that
+                # is another creature there, or an object's, has another name altogether.
+                ours, theirs = (known[0] if known else "").lower(), name.lower()
+                if not known or not (ours.startswith(theirs) or theirs.startswith(ours)
+                                     or difflib.SequenceMatcher(None, ours, theirs).ratio() >= 0.6):
+                    report.append(f"item {parts[0]}: boss {npc} {name} is {known[0] if known else 'not'} in forever-db: left out")
+                    continue
+                if npc not in sources.by_spell.get(spell, {}).get("D", {}):
+                    report.append(f"item {parts[0]}: new drop, boss {npc} {name}")
+                sources.add(spell, "D", npc, "n")
+                hits = round(float(parts[1]) / 100 * kills)
+                if hits:
+                    sources.count(spell, "D", npc, hits, kills)
+                    counted += 1
+        return counted, report
 
     def npc(self, npc_id, zones):
         """A vendor's entry for Data/ClassicNpcs.lua where it was seen in Forever, or None."""
@@ -508,9 +655,11 @@ def render(sources, tagged, item_spell, build, credits):
         "-- [recipe spell ID] = \"<kind><source>:id,id;...\": who or what the recipe is learned from.",
         "-- Kinds: T trainer, V vendor, L vendor with a limited supply, D creature that drops its recipe item (the "
         f"likeliest {MOST}),",
-        f"-- O object that holds it or teaches the recipe when used (the likeliest {MOST}), Q quest that rewards it. T, V, L and D are NPC ids.",
-        "-- Sources: p seen by a player in Forever (a trainer's window, an object used), t QuestieDB Forever (traced in game), q QuestieDB Forever (base), n ForeverDB.net (seen in",
-        "-- Forever by its players), f forever-db, d ForeverTDB (seen on a",
+        f"-- O object that holds it or teaches the recipe when used (the likeliest {MOST}), Q quest that rewards it or teaches the recipe,",
+        f"-- I item the recipe item comes out of when opened (the likeliest {MOST}), C recipe (spell ID) that crafts the recipe item.",
+        "-- T, V, L and D are NPC ids.",
+        "-- Sources: p seen by a player in Forever (recorded by the addon, or told of and reviewed by hand), w the Forever client's own data, t QuestieDB Forever (traced in game; for a quest, seen turned in), q QuestieDB Forever (base), n ForeverDB.net (seen in",
+        "-- Forever by its players), s forever-db (a drop its players counted in Forever), f forever-db, d ForeverTDB (seen on a",
         "-- Forever build), c classic-db (1.12, not confirmed in Forever). Each id is under the best source that has it.",
         "FP.RecipeSources = {",
     ]
@@ -519,9 +668,10 @@ def render(sources, tagged, item_spell, build, credits):
     lines += [
         "}",
         "",
-        "-- [recipe spell ID] = \"D<creature>:<chance>,...;O<object>:<chance>,...\": how likely each creature and object above",
-        "-- is to give the recipe's item, in ten-thousandths (50 is 0.5%), where a source says. 1.12's figures (forever-db's",
-        "-- drop tables), but for the few ForeverDB.net's players saw in Forever; not measured in Forever otherwise.",
+        "-- [recipe spell ID] = \"D<creature>:<chance>,...;O<object>:<chance>,...;I<item>:<chance>,...\": how likely each creature,",
+        "-- object and item above is to give the recipe's item, in ten-thousandths (50 is 0.5%), where a source says. \"<id>:<chance>\" is 1.12's",
+        "-- figure (forever-db's drop tables), not measured in Forever. \"<id>:<chance>:<dropped>:<looted>\" was counted in Forever (forever-db's",
+        f"-- players and ForeverDB.net's boss kills): the item dropped that often in that many looted; the chance is 0 under {MIN_LOOTED} looted.",
         "FP.DropChances = {",
         *(f'    [{spell}] = "{sources.chances(spell)}",' for spell in sorted(sources.by_spell) if sources.chances(spell)),
         "}",

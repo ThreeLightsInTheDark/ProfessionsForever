@@ -20,8 +20,9 @@ local function ToggleOverview()
 end
 
 -- In bar order: Overview and Settings, which open the main window and the options (toggle, each switched on its own
--- option), then the footer windows in footer order (planning, then activities); the profession buttons come after.
--- The icons match the reagent card badges.
+-- option), then the planning windows in the order of the side panels' own row of window buttons (UI:AddWindowButtons),
+-- Recipe Search, and the other footer windows in footer order; the profession buttons come after. The icons match the
+-- reagent card badges.
 local ITEMS = {
     { key = "overview", label = "Overview", icon = "Interface\\AddOns\\ProfessionsForever\\Media\\icon", color = { 1, 1, 1 },
         toggle = ToggleOverview, tip = "Opens the main window on the Overview.",
@@ -34,8 +35,14 @@ local ITEMS = {
         shown = function() return FP.db.quickSettings end,
         selected = function() return FP.Options.frame ~= nil and FP.Options.frame:IsShown() end },
     { key = "queue", label = "Crafting Queue", icon = ICONS.queue, color = { 1, 1, 1 } },
-    { key = "shop", label = "Shopping List", icon = ICONS.shop, color = { 1, 1, 1 } },
     { key = "transfer", label = "Transfer Planner", icon = ICONS.transfer, color = { 1, 1, 1 } },
+    { key = "shop", label = "Shopping List", icon = ICONS.shop, color = { 1, 1, 1 } },
+    -- Not a footer window: Recipe Search. A recipe scroll; the magnifier of its buttons in the windows is too small
+    -- a symbol for a button this size.
+    { key = "search", label = "Recipe Search", icon = "Interface\\Icons\\INV_Scroll_03", color = { 1, 1, 1 },
+        toggle = function() FP.ReagentSearch:Toggle() end, tip = "Search all recipes, by name or by reagent",
+        shown = function() return FP.db.quickSearch end,
+        selected = function() return FP.ReagentSearch.frame ~= nil and FP.ReagentSearch.frame:IsShown() end },
     { key = "cooldowns", label = "Cooldowns", icon = ICONS.cooldowns, color = { 0.2, 0.9, 0.2 } },
     { key = "skillup", label = "Skill Up Route", icon = ICONS.skillup, color = { 1, 1, 1 },
         shown = function() return FP.db.quickGuide end },
@@ -68,7 +75,7 @@ local function Count(key)
         local left = FP.Camp:Remaining(FP.Camp.OBJECTS)
         return left > 0 and FP.Cooldowns.Format(left) or ""
     end
-    if key == "disenchant" or key == "skillup" or key == "scout" or key == "profession" or key == "overview" or key == "settings" then
+    if key == "disenchant" or key == "skillup" or key == "scout" or key == "search" or key == "profession" or key == "overview" or key == "settings" then
         return ""
     end
     local n
@@ -98,12 +105,12 @@ local function ProfessionPreClick(b)
 end
 
 -- After a profession button's secure click: its cast opens the window (TRADE_SKILL_SHOW). When the profession was
--- already open it cast nothing, so the click shows the window on it, or minimizes the window when it was showing it.
+-- already open it cast nothing, so the click shows the window on it, or puts the window away when it was showing it.
 -- Right click finds a trainer, as on the Overview cards.
 local function ProfessionClick(b, btn)
     if btn == "RightButton" then return UI.OnProfessionOpenerClick(b, btn) end
     if b.wasOpen then
-        if b.wasShowing then UI:Minimize() else UI:Show("recipes") end
+        if b.wasShowing then UI:PutAway() else UI:Show("recipes") end
         return
     end
     if UnitIsDeadOrGhost("player") then return UI.OnProfessionOpenerClick(b, btn) end -- its saved recipes
@@ -130,6 +137,7 @@ for _, item in ipairs(ITEMS) do
     if not item.binding then _G["BINDING_NAME_" .. KeyBinding(item.key)] = L[item.label] end
 end
 for i = 1, MAX_PROFESSIONS do _G["BINDING_NAME_" .. KeyBinding("profession" .. i)] = L["Profession %d"]:format(i) end
+_G["BINDING_NAME_" .. KeyBinding("sources")] = L["Open Hovered Recipe's Sources"]
 
 -- Every key binding, in the options' order: { action, label } for the windows, { action, profession = N } for
 -- Profession N.
@@ -138,6 +146,8 @@ for _, item in ipairs(ITEMS) do Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { ac
 for i = 1, MAX_PROFESSIONS do
     Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { action = KeyBinding("profession" .. i), profession = i }
 end
+-- No quick button has it: with the mouse over an item that teaches a recipe, that recipe's Sources list.
+Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { action = KeyBinding("sources"), label = "Open Hovered Recipe's Sources" }
 Launcher.CraftingProfessions = CraftingProfessions
 
 -- The corner the buttons grow from, where the handle sits: TOPLEFT when they grow right and down.
@@ -186,28 +196,36 @@ local function Tooltip(tip, b)
     else
         tip:SetPoint("BOTTOM", b, "TOP", 0, bar:GetTop() - b:GetTop() + 4)
     end
-    tip:AddLine("ProfessionsForever", 1, 0.82, 0)
+    -- The button's own name is the title; what a click does goes last, as Options, Tooltips, Prices and Hints says.
+    local Tips = FP.Tooltips
     if b.prof then
         local p = b.prof
-        tip:AddLine(p.name, 1, 1, 1)
+        Tips:Header(tip, p.name)
+        tip:AddLine(" ")
         if p.maxRank and p.maxRank > 0 then tip:AddLine(("%d / %d"):format(p.rank or 0, p.maxRank), 0.8, 0.8, 0.8) end
-        UI.AddHint(tip, L["Click to open or close. Right-click to find a trainer."], true)
+        Tips:Hint(L["Click: Open, Right: Trainer"], L["Click to open or close. Right-click to find a trainer."])
+        Tips:Finish(tip)
         return
     end
-    tip:AddLine(L[b.item.label], 1, 1, 1)
+    Tips:Header(tip, L[b.item.label])
+    tip:AddLine(" ") -- every button's tooltip has its title set apart, as the footer's cells' have (UI/Footer.lua)
     if b.item.key == "disenchant" then
         local r = Launcher.deRecipient
         if r then tip:AddLine(L["Gear you could send %s to disenchant"]:format(FP.Alts:Label(r.rec)), 0.2, 0.9, 0.2) end
         if r and #FP.Disenchant:Recipients() > 1 then
-            UI.AddHint(tip, L["Right-click to choose another enchanter."], true)
+            Tips:Hint(L["Right: Other Enchanter"], L["Right-click to choose another enchanter."])
         end
     elseif b.item.tip then
         tip:AddLine(L[b.item.tip], 0.8, 0.8, 0.8, true)
     else
         UI.FillWindowTip(tip, b.item.key)
-        tip:AddLine(" ")
     end
-    UI.AddHint(tip, FP.db.quickButtonsLocked and L["Click to open or close."] or L["Click to open or close. Drag to move the buttons."], true)
+    if FP.db.quickButtonsLocked then
+        Tips:Hint(L["Click: Open"], L["Click to open or close."])
+    else
+        Tips:Hint(L["Click: Open, Drag: Move"], L["Click to open or close. Drag to move the buttons."])
+    end
+    Tips:Finish(tip)
 end
 
 -- The button's first key, small in its top left corner like an action button's.
@@ -313,9 +331,30 @@ function Launcher:Create()
     end
 end
 
--- Filled from the growth corner. Fixed columns: rows of quickColumns buttons, sideways first, then a new row up or
--- down. Fixed rows: columns of quickRows buttons, up or down first, then a new column sideways. The header stays above
--- the buttons, on the corner's side. Buttons switched off are left out; self.shown holds the rest.
+-- Moves the Crafting Queue, Transfer Planner and Shopping List buttons (always shown, one after the other) onto one
+-- row when a row's end would split them: the buttons after them move up to fill that row, and the three start the
+-- next. `rowLen`: the buttons each row holds. Left alone when the next row is too short for them.
+local function KeepPlanningTogether(shown, rowLen)
+    local first -- the Crafting Queue button's place
+    for i, b in ipairs(shown) do
+        if b.item.key == "queue" then first = i break end
+    end
+    local rowEnd = 0
+    for r, len in ipairs(rowLen) do
+        rowEnd = rowEnd + len
+        if first <= rowEnd then
+            local room = rowEnd - first + 1 -- places left on the row, from the Crafting Queue's on
+            if room >= 3 or (rowLen[r + 1] or 0) < 3 or #shown < first + 2 + room then return end
+            for at = first, first + room - 1 do table.insert(shown, at, table.remove(shown, at + 3)) end
+            return
+        end
+    end
+end
+
+-- Filled from the growth corner, sideways first, then a new row up or down. Fixed columns: rows of quickColumns
+-- buttons. Fixed rows: quickRows rows, as many buttons wide as it takes, in the shape columns of quickRows buttons
+-- make (the last column may be short, so the lower rows end one button early). The header stays above the buttons, on
+-- the corner's side. Buttons switched off are left out; self.shown holds the rest, in the order they are laid out.
 function Launcher:Layout()
     -- Without Enchanting, the button lists gear to send your best enchanter instead, when you have one.
     self.enchanting = FP.Disenchant:OwnEnchanting()
@@ -328,24 +367,22 @@ function Launcher:Layout()
     end
     if self.enchanting then UI:SetProfessionOpener(self.deButton, self.enchanting)
     else self.deButton:SetAttribute("macrotext1", "") end -- nothing to cast
-    -- Profession buttons after the others, for the professions with a crafting window.
-    local n = 0
-    if FP.db.quickProfessions then
-        for _, p in ipairs(CraftingProfessions()) do
-            n = n + 1
-            local b = self.profButtons[n]
+    -- Profession buttons after the others, for the professions with a crafting window, less the ones this character
+    -- switched off. Button N is always Profession N's, the one key N opens, so it shows the right key.
+    local profs = FP.db.quickProfessions and CraftingProfessions() or {}
+    for i, b in ipairs(self.profButtons) do
+        local p = profs[i]
+        if p and not FP.chardb.quickProfHidden[p.skillLine] then
             b.prof = p
             b.icon:SetTexture(p.icon)
             UI:SetProfessionOpener(b, p)
             b:Show()
             shown[#shown + 1] = b
+        else
+            b.prof = nil
+            b:SetAttribute("macrotext1", "")
+            b:Hide()
         end
-    end
-    for i = n + 1, MAX_PROFESSIONS do
-        local b = self.profButtons[i]
-        b.prof = nil
-        b:SetAttribute("macrotext1", "")
-        b:Hide()
     end
     self.shown = shown
     local db, n = FP.db, #shown
@@ -368,13 +405,20 @@ function Launcher:Layout()
     self.title:ClearAllPoints()
     self.title:SetPoint(left and "TOPRIGHT" or "TOPLEFT", left and -1 or 1, 0)
     local hx, hy = left and "RIGHT" or "LEFT", up and "BOTTOM" or "TOP"
-    for i, b in ipairs(shown) do
-        local col, row
-        if byRows then row, col = (i - 1) % rows, math.floor((i - 1) / rows)
-        else col, row = (i - 1) % cols, math.floor((i - 1) / cols) end
-        local x, y = col * (SIZE + GAP), row * (SIZE + GAP)
-        b:ClearAllPoints()
-        b:SetPoint(hy .. hx, left and -x or x, up and y or -top - y)
+    local rowLen = {}
+    for r = 1, rows do
+        rowLen[r] = byRows and math.floor((n - r) / rows) + 1 or math.min(cols, n - (r - 1) * cols)
+    end
+    KeepPlanningTogether(shown, rowLen)
+    local i = 0
+    for r, len in ipairs(rowLen) do
+        for c = 1, len do
+            i = i + 1
+            local b = shown[i]
+            local x, y = (c - 1) * (SIZE + GAP), (r - 1) * (SIZE + GAP)
+            b:ClearAllPoints()
+            b:SetPoint(hy .. hx, left and -x or x, up and y or -top - y)
+        end
     end
     self:Place()
     self:LayoutHandle()
@@ -410,6 +454,7 @@ function Launcher:CreateKeys()
             self.keys[item.key] = UI:Button(UIParent, "", 1, 1, function() Toggle(item) end, nil, KEY_PREFIX .. item.key)
         end
     end
+    self.keys.sources = UI:Button(UIParent, "", 1, 1, function() FP.Tooltips:OpenHoveredSources() end, nil, KEY_PREFIX .. "sources")
     self.profKeys = {}
     for i = 1, MAX_PROFESSIONS do
         local b = UI:Button(UIParent, "", 1, 1, function(s, btn)
