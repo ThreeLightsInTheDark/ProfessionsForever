@@ -190,15 +190,14 @@ local function AddSlots(totals, slots)
     end
 end
 
--- Unbound uncommon-or-better weapons and armor from slot tables shaped { { itemID, itemLink, quality, isBound } },
--- as { link } (Syndicator keeps no item GUIDs).
+-- Unbound uncommon-or-better weapons and armor, and the other items that can be disenchanted (DE:Kind), from slot
+-- tables shaped { { itemID, itemLink, quality, isBound } }, as { link } (Syndicator keeps no item GUIDs).
 local function AddGear(gear, slots)
     if type(slots) ~= "table" then return end
     for _, item in pairs(slots) do
         if type(item) == "table" and type(item.itemLink) == "string" and not item.isBound
-            and (item.quality or 0) >= 2 then
-            local classID = select(6, C_Item.GetItemInfoInstant(item.itemLink))
-            if classID == 2 or classID == 4 then gear[#gear + 1] = { link = item.itemLink } end
+            and (item.quality or 0) >= 2 and FP.Disenchant:Kind(item.itemLink) then
+            gear[#gear + 1] = { link = item.itemLink }
         end
     end
 end
@@ -504,8 +503,8 @@ function Alts:IsSkipped(key, itemID)
     return self:Taken(key, itemID) == 0
 end
 
--- Forgets the amounts chosen for materials `crafter`'s queue no longer needs (all of them once it is empty); byItem
--- is the set of needed item IDs.
+-- Forgets the amounts chosen for materials `crafter`'s queue no longer uses (all of them once it is empty); byItem
+-- is the set of the item IDs its recipes take.
 function Alts:KeepTakes(byItem, crafter)
     local takes, dropped = Takes(crafter), false
     for key, t in pairs(takes) do

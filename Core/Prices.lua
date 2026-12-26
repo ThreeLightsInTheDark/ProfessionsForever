@@ -110,23 +110,6 @@ function P:Unit(itemID, link)
     if ok and type(price) == "number" and price > 0 then return price end
 end
 
--- "Auction Price" with one item's price at the right, on the addon's own item tooltips. Options, Tooltips, Prices and Hints: by default not while
--- Auctionator already shows its auction price there, or always, or never. `unit` stands in for the real price (the
--- options' previewer).
-function P:AddUnitLine(tip, itemID, unit)
-    local mode = FP.db.tipAuctionPrice
-    if mode == "never" then return end
-    local A = _G.Auctionator
-    -- Auctionator's line is the neutral auction house's price while a home price is kept from it: the home price is
-    -- then shown whatever Auctionator shows, under its own name, and without an age (Auctionator's is the neutral one's).
-    local kept = not unit and self:KeptHome(itemID) ~= nil
-    if mode == "auto" and not kept and A and A.Config and A.Config.Get(A.Config.Options.AUCTION_TOOLTIPS) then return end
-    unit = unit or self:Unit(itemID)
-    if not unit then return end
-    if kept then return tip:AddDoubleLine(L["Home Auction Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
-    tip:AddDoubleLine(L["Auction Price"], self:Format(unit) .. self:AgeNote(itemID), 1, 0.82, 0, 1, 1, 1)
-end
-
 ---------------------------------------------------------------------------
 -- How old the prices are (Options, Integrations, Auction Prices: Show How Old Auction Prices Are)
 ---------------------------------------------------------------------------
@@ -178,28 +161,51 @@ function P:AgeNote(itemID)
     return " " .. OLD .. (days == 1 and L["(1 Day Old)"] or L["(%d Days Old)"]:format(days)) .. "|r"
 end
 
--- What a vendor charges for one, in copper; nil for an item no vendor is known to sell. In order: the price you saw
--- in a vendor's window (your reputation discount is in it), the one Auctionator saw there (with Use Auction Prices
--- on; Advanced Market Tool has none, its vendor price is what a vendor pays), a price reviewed by hand for a vendor
--- that serves you (FP.VendorSeen), and the game's own (FP.VendorPrices, Data/VendorPrices.lua) for a recipe item or
--- a reagent a known vendor sells without a limit. It needs no auction prices.
+-- What a vendor charges this character for one, in copper, and the share of the vendor's full price that is (1
+-- with no discount, 0.9 with Bartering's two points or the Honored discount; Waypoints/WaypointVendors.lua); nil for
+-- an item no vendor is known to sell. In order: the full price seen in a vendor's window, a price reviewed by hand
+-- for a vendor that serves you (FP.VendorSeen), the game's own (FP.VendorPrices, Data/VendorPrices.lua) for a recipe
+-- item or a reagent a known vendor sells without a limit, or for a tool vendors sell (FP.ToolPrice, Data/Recipes.lua:
+-- Flint and Tinder, Blacksmith Hammer), and last the one Auctionator or Advanced Market Tool saw in a vendor's window
+-- (with Use Auction Prices on; the tool's GetMerchantPrice, from its 2.9 on: its GetVendorPrice is what a vendor
+-- pays). Theirs has the discount of whichever character saw it in it, so no share comes with it, and it only stands
+-- in where the addon has no price of its own. It needs no auction prices.
 function P:VendorUnit(itemID)
     local W = FP.Waypoint
-    local price = W:VendorPrice(itemID)
-    if price then return price end
+    local price, share = W:VendorPrice(itemID)
+    if price then return price, share end
+    local seen = FP.VendorSeen[itemID]
+    if seen and W:VendorServes(seen[2]) then
+        share = W:VendorShare(seen[2])
+        return seen[1] * share, share
+    end
+    local full = (FP.RecipeItems[itemID] or W:SoldWithoutLimit(itemID)) and FP.VendorPrices[itemID] or FP.ToolPrice[itemID]
+    if full then
+        share = W:ItemShare(itemID)
+        return full * share, share
+    end
     local api = FP.db.useAuctionator and AuctionatorAPI()
     if api and api.GetVendorPriceByItemID then
-        local ok, seen = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
-        if ok and type(seen) == "number" and seen > 0 then return seen end
+        local ok, paid = pcall(api.GetVendorPriceByItemID, CALLER, itemID)
+        if ok and type(paid) == "number" and paid > 0 then return paid end
     end
-    local seen = FP.VendorSeen[itemID]
-    if seen and W:VendorServes(seen[2]) then return seen[1] end
-    if FP.RecipeItems[itemID] or W:SoldWithoutLimit(itemID) then return FP.VendorPrices[itemID] end
+    local tool = FP.db.useAuctionator and MarketTool()
+    if tool and type(tool.GetMerchantPrice) == "function" then
+        local ok, paid = pcall(tool.GetMerchantPrice, itemID)
+        if ok and type(paid) == "number" and paid > 0 then return paid end
+    end
+end
+
+-- "Vendor Price", or "Vendor Price (10% Off)" for a price with this character's discount in it (`share` of the full
+-- price, from P:VendorUnit).
+function P:VendorLabel(share)
+    if not share or share >= 1 then return L["Vendor Price"] end
+    return L["Vendor Price (%s%% Off)"]:format((("%.1f"):format((1 - share) * 100):gsub("%.0$", "")))
 end
 
 -- The vendor's price as a cost: costs are only worked out with auction prices to go with it.
 local function CostVendor(itemID)
-    return Source() and P:VendorUnit(itemID) or nil
+    return Source() and (P:VendorUnit(itemID)) or nil
 end
 
 -- What one of the item costs to buy: the cheaper of the vendor and auction prices, and which ("vendor" | "auction");
@@ -210,12 +216,38 @@ function P:BuyUnit(itemID)
     if auction then return auction, "auction" end
 end
 
--- "Vendor Price" with one item's price at the right, on the shopping list's row tooltips, when a vendor's price is known (Options, Tooltips,
--- Prices and Hints: Show Vendor Price). Item tooltips have it in their shopping list block (Tooltips/QueueNeeds.lua).
-function P:AddVendorLine(tip, itemID)
-    if not FP.db.tipVendorPrice then return end
-    local unit = self:VendorUnit(itemID)
-    if unit then tip:AddDoubleLine(L["Vendor Price"], self:Format(unit), 1, 0.82, 0, 1, 1, 1) end
+-- What buying `qty` of the item costs in all, where it is cheaper by the piece (P:BuyUnit); nil without a price.
+-- Advanced Market Tool knows the listings it last saw, so with it the auction house's cost is what they would take,
+-- cheapest first (its GetCostToBuy, from 2.9 on): 40 of an item listed 10 at 1s and the rest at 3s is not 40s.
+-- Never more than a vendor would ask for them all.
+function P:BuyCost(itemID, qty)
+    local unit, where = self:BuyUnit(itemID)
+    if not unit then return end
+    local cost = unit * qty
+    if where ~= "auction" or qty < 2 then return cost end
+    local total = self:ListedCost(itemID, qty)
+    if not total then return cost end
+    local vendor = CostVendor(itemID)
+    return vendor and math.min(total, vendor * qty) or total
+end
+
+-- What Advanced Market Tool says buying `qty` at the auction house costs in all; nil when prices don't come from
+-- it, its version has no such call, or it has no listings saved for the item.
+function P:ListedCost(itemID, qty)
+    if Source() ~= "amt" then return end
+    local tool = MarketTool()
+    if type(tool.GetCostToBuy) ~= "function" then return end
+    local ok, total = pcall(tool.GetCostToBuy, itemID, qty)
+    if ok and type(total) == "number" and total > 0 then return total end
+end
+
+-- Whether the item is one to buy from a vendor: a vendor's price is known, the auction price is no lower, and it can
+-- always be had there (a recipe item, or a reagent a known vendor sells without a limit: not a fishing supplier's raw
+-- fish). It needs no auction prices: without them a vendor's item is still a vendor's.
+function P:BuysAtVendor(itemID)
+    if not (FP.RecipeItems[itemID] or FP.Waypoint:SoldWithoutLimit(itemID)) then return false end
+    local vendor, auction = self:VendorUnit(itemID), self:Unit(itemID)
+    return vendor ~= nil and not (auction and auction < vendor)
 end
 
 -- Crafted reagents inside crafted reagents are followed at most this deep (Bolt of Silk Cloth in a robe is depth 1).
@@ -365,6 +397,12 @@ end
 
 function P:Format(copper)
     return C_CurrencyInfo.GetCoinTextureString(math.floor(copper + 0.5))
+end
+
+-- Money short enough for a list's column: to the silver from 1 gold, to the gold from 100.
+function P:FormatShort(copper)
+    local unit = copper >= 1000000 and 10000 or copper >= 10000 and 100 or 1
+    return self:Format(math.floor(copper / unit + 0.5) * unit)
 end
 
 -- Auction house cut: the standard rate, and the neutral auction house's.

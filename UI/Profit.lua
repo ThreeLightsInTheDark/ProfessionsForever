@@ -26,8 +26,11 @@ local function AddCraftedParts(tip, cost, need, depth)
 end
 
 local function FillCostTip(tip, info)
-    tip:AddLine(info.priced > 0 and L["Cost to Craft x%d: %s"]:format(info.count, FP.Prices:Format(info.total))
-        or L["Cost unavailable: no known prices."], 1, 1, 1)
+    if info.priced > 0 then
+        tip:AddDoubleLine(L["Cost to Craft x%d"]:format(info.count), FP.Prices:Format(info.total), 1, 1, 1, 1, 1, 1)
+    else
+        tip:AddLine(L["Cost unavailable: no known prices."], 1, 1, 1)
+    end
     for _, reagent in ipairs(info.reagents) do
         local cost = FP.Prices:ReagentCost(reagent.itemID)
         -- With Materials You Hold Cost Nothing, only what is missing is priced.
@@ -128,4 +131,4 @@ local function FillProfitTip(tip, info)
     if scan then tip:AddLine(scan) end
 end
 
-UI.UpdateProfit, UI.FillCostTip, UI.FillProfitTip = UpdateProfit, FillCostTip, FillProfitTip
+UI.UpdateProfit, UI.FillCostTip, UI.FillProfitTip, UI.ProfitMoney = UpdateProfit, FillCostTip, FillProfitTip, ProfitMoney

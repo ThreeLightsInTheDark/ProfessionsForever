@@ -1,0 +1,13 @@
+# Recipes an NPC teaches for free in WoW: Forever from a choice in its dialog. Reviewed by hand: no trainer window
+# opens, so the addon records nothing, and the sources have the 1.12 trainer's price. tools/gen_npcs.py keeps the NPC
+# as the recipe's trainer in Data/RecipeSources.lua, as seen by a player ("Tp"), and sets the recipe's cost to nothing
+# in FP.RecipeTrainerLearn; the skill it asks stays what the sources say. The cost is the recipe's, whoever teaches it.
+# Where no source has the recipe's skill, the line gives it, with the specialization the NPC asks for when it asks one
+# (its spell ID: 20219 Gnomish Engineer, 20222 Goblin Engineer). An NPC no source lists as a trainer is placed from
+# QuestieDB, trains from that skill, and is named for its recipe only: it is no trainer of the profession.
+# recipe spell ID <tab> NPC ID <tab> skill (empty: the sources') <tab> specialization (empty: none) <tab> note (recipe, NPC, how it is known)
+10841	12939			Heavy Mageweave Bandage, Doctor Gustaf VanHowzen in Theramore: the owner, 2026-12-18
+18629	12939			Runecloth Bandage, Doctor Gustaf VanHowzen in Theramore: the owner, 2026-12-18
+18630	12939			Heavy Runecloth Bandage, Doctor Gustaf VanHowzen in Theramore: the owner, 2026-12-21
+23489	14743	260	20219	Ultrasafe Transporter - Gadgetzan, Jhordy Lapforge in Gadgetzan (Tanaris), to a Gnomish Engineer at 260: the owner, 2026-12-22
+23486	14742	260	20222	Dimensional Ripper - Everlook, Zap Farflinger in Everlook (Winterspring), to a Goblin Engineer at 260: the owner, 2026-12-22

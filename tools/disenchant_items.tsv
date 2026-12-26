@@ -1,0 +1,7 @@
+# Items that are neither weapons nor armor but can be disenchanted, and what they give. Kept by hand and read by
+# tools/gen_disenchant.py: no source has their loot.
+# item ID	name	results, each "item,percent,min,max", separated by ";"
+# Both give Luminous Residue (247884) for the first Enchanting quest. That the pendant does is from the RestedXP
+# Durotar guide; the amount, and the effigy's result, are taken to be the same until a recorded disenchant says more.
+247883	Crude Wax Effigy	247884,100,1,1
+275724	Hexed Pendant	247884,100,1,1

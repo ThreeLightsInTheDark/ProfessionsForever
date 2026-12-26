@@ -137,9 +137,15 @@ function FP:GetProfessions()
         end
     end
 
-    -- Add any learned profession (rank > 0) the API above left out.
+    -- Add any learned profession (rank > 0) the API above left out. Not while another player's profession is open
+    -- from a chat link: the game then answers with their skill (a reload with one open made a character an
+    -- enchanter, 2026-12-26), and it stays open through a reload. Core.lua reads the list again when it closes.
     local T = C_TradeSkillUI
     local ids = {}
+    if T.IsTradeSkillLinked() then
+        professions = out
+        return out
+    end
     for _, id in ipairs(PRIMARY_SKILLS) do ids[#ids + 1] = id end
     for _, id in ipairs(SECONDARY_SKILLS) do ids[#ids + 1] = id end
     table.sort(ids)
@@ -219,6 +225,7 @@ function FP:OpenProfession(skillLine)
 end
 
 function FP:Open()
+    if FP.db.minimized then return FP.UI:Restore() end
     if C_TradeSkillUI.IsTradeSkillReady() then
         FP:SuppressBlizzard()
         FP.UI:Show("recipes")
@@ -227,15 +234,20 @@ function FP:Open()
     end
 end
 
+-- Closes the window for good, as its X does. What else puts it away goes by the options (UI:PutAway, UI/Minimize.lua).
 function FP:Close()
-    local f = FP.UI.frame
+    local UI = FP.UI
+    local f = UI.frame
     if not (f and f:IsShown()) then return end
-    if FP.UI.CombatBlocked(f) then return FP:Print(L["Cannot do that in combat."]) end
+    if UI.CombatBlocked(f) then return FP:Print(L["Cannot do that in combat."]) end
+    UI.closingForGood = true
     f:Hide()
+    UI.closingForGood = false
 end
 
+-- Puts the open window away, and opens or restores it otherwise.
 function FP:Toggle()
-    if FP.UI.frame and FP.UI.frame:IsShown() then FP:Close() else FP:Open() end
+    if FP.UI.frame and FP.UI.frame:IsShown() then FP.UI:PutAway() else FP:Open() end
 end
 
 ---------------------------------------------------------------------------

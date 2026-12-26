@@ -144,7 +144,7 @@ end
 function Transfer.RowTooltip(row)
     local e = row.entry
     if not e then return false end
-    local tip, Alts = GameTooltip, FP.Alts
+    local tip, Alts, Tips = GameTooltip, FP.Alts, FP.Tooltips
     if e.kind == "char" then
         local c = e.c
         tip:AddLine(Alts:Label(c), Alts:ClassColor(c.class))
@@ -157,14 +157,20 @@ function Transfer.RowTooltip(row)
     elseif e.kind == "send" then
         local item = e.item
         tip:SetItemByID(item.itemID)
-        tip:AddLine(" ")
+        Tips:Window(tip)
         tip:AddDoubleLine(L["Send %d"]:format(item.qty), Alts:Label(e.p), 1, 1, 1, Alts:ClassColor(e.p.class))
         if item.asked > 0 then
             if item.qty > item.asked then
-                tip:AddDoubleLine(L["For Their Queue"], item.qty - item.asked, 0.8, 0.8, 0.8, 1, 1, 1)
+                Tips:Field(tip, L["For Their Queue"], item.qty - item.asked)
             end
-            tip:AddDoubleLine(L["Manual Transfer"], item.asked, 0.8, 0.8, 0.8, 1, 0.82, 0)
-            tip:AddLine(L["Click to change the amount. Click X or right-click to remove the manual transfer."], 0.8, 0.8, 0.8, true)
+            Tips:Field(tip, L["Manual Transfer"], item.asked)
+        end
+        -- Where this character has it: what is in the bank or the mailbox has to be fetched before it can be mailed.
+        local bags, bank, _, mail = FP.Planner:Holding(nil, item.itemID)
+        Tips:AddHeld(tip, bags, bank, mail)
+        if item.asked > 0 then
+            Tips:Hint(L["Click: Amount, Right: Remove"], L["Click to change the amount. Click X or right-click to remove the manual transfer."])
+            Tips:Finish(tip)
         end
     elseif e.kind == "mhead" then
         tip:AddLine(Alts:Label(e.c), Alts:ClassColor(e.c.class))
@@ -174,62 +180,59 @@ function Transfer.RowTooltip(row)
         tip:AddLine(L["Manual transfers, apart from any queue. They show in this character's Transfer Planner as things to send."], 0.8, 0.8, 0.8, true)
     elseif e.kind == "mitem" then
         tip:SetItemByID(e.itemID)
-        tip:AddLine(" ")
-        tip:AddDoubleLine(L["Manual Transfer"], e.qty, 0.8, 0.8, 0.8, 1, 0.82, 0)
-        tip:AddDoubleLine(L["Character Owns"], FP.Planner:HeldInAll(e.sender, e.itemID), 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddLine(L["Click to change the amount. Click X or right-click to remove the manual transfer."], 0.8, 0.8, 0.8, true)
+        Tips:Window(tip)
+        Tips:Field(tip, L["Manual Transfer"], e.qty)
+        -- Where the sender has it: what is in a bank or a mailbox has to be fetched before it can be mailed.
+        local bags, bank, _, mail = FP.Planner:Holding(e.sender, e.itemID)
+        Tips:AddHeld(tip, bags, bank, mail, e.sender ~= Alts:GetCharacterKey())
+        Tips:Hint(L["Click: Amount, Right: Remove"], L["Click to change the amount. Click X or right-click to remove the manual transfer."])
+        Tips:Finish(tip)
     elseif e.kind == "mgear" then
         tip:SetHyperlink(e.gear.link)
-        tip:AddLine(" ")
+        Tips:Window(tip)
         if e.sender == Alts:GetCharacterKey() then
             local to = FP.db.characters[e.recipient]
             tip:AddDoubleLine(L["Send %d"]:format(1), Alts:Label(to), 1, 1, 1, Alts:ClassColor(to.class))
         end
-        tip:AddLine(L["Asked for from Disenchanting Mode."], 0.8, 0.8, 0.8, true)
-        tip:AddLine(L["Click X or right-click to remove the manual transfer."], 0.8, 0.8, 0.8, true)
+        Tips:Note(tip, L["Asked for from Disenchanting Mode."])
+        Tips:Hint(L["Right: Remove"], L["Click X or right-click to remove the manual transfer."])
+        Tips:Finish(tip)
     elseif e.kind == "mgold" then
         tip:AddLine(L["Money"], 1, 1, 1)
-        tip:AddDoubleLine(L["Manual Transfer"], FP.Prices:Format(e.gold), 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddLine(L["Mail puts it on the mail as Send Money, never cash on delivery."], 0.8, 0.8, 0.8, true)
-        tip:AddLine(L["Click to change the amount. Click X or right-click to remove the manual transfer."], 0.8, 0.8, 0.8, true)
+        Tips:Field(tip, L["Manual Transfer"], FP.Prices:Format(e.gold))
+        Tips:Note(tip, L["Mail puts it on the mail as Send Money, never cash on delivery."])
+        Tips:Hint(L["Click: Amount, Right: Remove"], L["Click to change the amount. Click X or right-click to remove the manual transfer."])
+        Tips:Finish(tip)
     elseif e.kind == "item" then
         local o = e.o.opt
         tip:SetItemByID(e.o.it.itemID)
-        tip:AddLine(" ")
-        tip:AddDoubleLine(L["Transfer Needed"], o.transfer, 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddDoubleLine(L["Character Owns"], o.owns, 0.8, 0.8, 0.8, 1, 1, 1)
-        if o.fromBank > 0 then
-            tip:AddDoubleLine(L["In the Bank"], o.fromBank, 0.2, 0.8, 0.9, 0.2, 0.8, 0.9)
-        end
-        if o.fromMail > 0 then
-            local c = UI.MAIL_COLOR
-            tip:AddDoubleLine(L["In the Mailbox"], o.fromMail, c[1], c[2], c[3], c[1], c[2], c[3])
-        end
-        if o.off then
-            tip:AddLine(L["Turned off: this material is not taken from this character."], 1, 0.6, 0.2, true)
-        end
+        Tips:Window(tip)
+        Tips:Field(tip, L["Transfer Needed"], o.transfer)
+        Tips:Field(tip, L["Character Owns"], o.owns)
+        Tips:AddHeld(tip, nil, o.fromBank, o.fromMail, true)
+        if o.off then Tips:Note(tip, L["Turned off: this material is not taken from this character."]) end
         if o.manual then
-            tip:AddLine(L["Right-click to let the planner decide again."], 0.8, 0.8, 0.8, true)
+            Tips:Hint(L["Right: Planner Decides"], L["Right-click to let the planner decide again."])
+            Tips:Finish(tip)
         end
     elseif e.kind == "bank" then
         tip:SetItemByID(e.it.itemID)
-        tip:AddLine(" ")
-        tip:AddDoubleLine(L["Take"], e.it.qty, 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddDoubleLine(L["In the Bank"], e.it.bank, 0.2, 0.8, 0.9, 0.2, 0.8, 0.9)
+        Tips:Window(tip)
+        Tips:Field(tip, L["Take"], e.it.qty)
+        Tips:AddHeld(tip, nil, e.it.bank)
     elseif e.kind == "mail" then
-        local c = UI.MAIL_COLOR
         tip:SetItemByID(e.it.itemID)
-        tip:AddLine(" ")
-        tip:AddDoubleLine(L["Take"], e.it.qty, 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddDoubleLine(L["In the Mailbox"], e.it.mail, c[1], c[2], c[3], c[1], c[2], c[3])
+        Tips:Window(tip)
+        Tips:Field(tip, L["Take"], e.it.qty)
+        Tips:AddHeld(tip, nil, nil, e.it.mail)
         if e.it.either then
-            tip:AddLine(L["Or withdraw it from the bank: taking it from either place lowers what the other asks for."], 0.8, 0.8, 0.8, true)
+            Tips:Note(tip, L["Or withdraw it from the bank: taking it from either place lowers what the other asks for."])
         end
     elseif e.kind == "missing" then
         tip:SetItemByID(e.it.itemID)
-        tip:AddLine(" ")
-        tip:AddDoubleLine(L["Need"], e.it.need, 0.8, 0.8, 0.8, 1, 1, 1)
-        tip:AddDoubleLine(L["Still Missing"], e.it.stillMissing, 0.8, 0.8, 0.8, 0.9, 0.2, 0.2)
+        Tips:Window(tip)
+        Tips:Field(tip, L["Need"], e.it.need)
+        Tips:Field(tip, L["Still Missing"], e.it.stillMissing, Tips.COLOR.bad)
         UI:AddAltLines(tip, e.it, true)
     else
         return false

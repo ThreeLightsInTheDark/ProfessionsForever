@@ -275,6 +275,24 @@ function Planner:Available(itemID, crafter)
     return total
 end
 
+-- What other characters supply of an item to the current character, when alts count toward planning: everything the
+-- enabled ones hold, or, once an amount is chosen by hand for one of them in the Transfer Planner, those amounts
+-- alone, as in a plan (Allocate).
+function Planner:AltSupply(itemID)
+    if not self:Applies() then return 0 end
+    local all, chosen, byHand = 0, 0, false
+    for _, key in ipairs(FP.Alts:Eligible()) do
+        local held = self:HeldInAll(key, itemID)
+        local want = FP.Alts:Taken(key, itemID)
+        if want then
+            byHand, chosen = true, chosen + min(want, held)
+        else
+            all = all + held
+        end
+    end
+    return byHand and chosen or all
+end
+
 -- Crafts possible when everything enabled alts hold is added to what the crafter (nil = current character) has.
 -- reagents: { itemID, qty }. Never lower than the crafter alone can do.
 function Planner:MaxCrafts(reagents, crafter)

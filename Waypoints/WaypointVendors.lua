@@ -36,8 +36,11 @@ end
 -- Merchants you open are recorded with their stock; shipped data adds the rest.
 ---------------------------------------------------------------------------
 local itemVendors, recipeVendors = {}, nil -- caches, cleared when a merchant is recorded
-local unlimited = {} -- [item ID] = W:SoldWithoutLimit's answer, cleared with them
-local seenPrices = {} -- [item ID] = W:VendorPrice's answer (false for none), cleared with them
+-- W:SoldWithoutLimit's, W:VendorPrice's and W:ItemShare's answers for every item, read from all vendors in one go
+-- (StockIndex) and cleared with them, and when this character's discounts change:
+-- { unlimited = { [item ID] = true }, prices = { [item ID] = { copper, share } }, shares = { [item ID] = share },
+-- rank = the points in Bartering it was built with }.
+local stockIndex
 -- [recipe ID] = W.KnownRecipeVendors' list, and [recipe ID][npc id] = W.LimitedSupply's answer: the Skill Up Route and
 -- Recipe Scout ask for every recipe of a profession. Cleared with the two above.
 local knownVendors, limitedSupply = {}, {}
@@ -161,9 +164,9 @@ end
 W.RecipeItemsOf = RecipeItemsOf
 
 -- Whether the vendor's supply of the recipe is limited: as seen at the vendor (your recording or a shipped one), else
--- as 1.12's data has it.
+-- as 1.12's data has it. A vendor only Questie names has no recording.
 local function IsLimited(recipeID, npcId)
-    local entry = W.KnownEntry("vendors", npcId)
+    local entry = W.KnownEntry("vendors", npcId) or {}
     local seenLimited, seenNoLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
     local seen
     for _, item in ipairs(RecipeItemsOf(recipeID)) do
@@ -252,22 +255,128 @@ local function AbsentList(byItem)
     return parts[1] and ("," .. table.concat(parts, ",") .. ",") or nil
 end
 
+---------------------------------------------------------------------------
+-- Discounts: what this character pays of a vendor's full price. Seen in Forever on 2026-12-23: a vendor takes 10% off
+-- from Honored with its reputation up, and no more at Revered or Exalted; Bartering, a node of the Legacy professions
+-- talent tree (two points), takes 5% off a point at every vendor. The price in a vendor's window has them in it, and
+-- the game rounds a stack's discounted price up to the next copper. With both, the two multiply (19% off with two
+-- points, not 20%): seen the same day at one Stormwind vendor, where all 27 prices fit. A price seen with both that
+-- this doesn't explain is kept in vendorOdd.
+---------------------------------------------------------------------------
+local BARTERING_NODE, BARTERING_OFF = 110286, 5
+W.BARTERING_SPELL, W.BARTERING_OFF = 1225459, BARTERING_OFF -- the talent's spell, for its name
+local HONORED, HONORED_OFF = 6, 10
+local bartering -- nil until the talent config can be read
+
+-- This character's points in Bartering, 0 to 2. Kept on the character's record too (bartering, nil with none), for
+-- the hint that another character of yours pays less at vendors (Shop:BarterHint).
+function W:Bartering()
+    if bartering then return bartering end
+    local configID = C_Traits.GetConfigIDByTreeID(Constants.LegacyConsts.LEGACY_TREE_PROFESSIONS_ID)
+    if not configID then return 0 end -- not loaded yet; ask again next time
+    local info = C_Traits.GetNodeInfo(configID, BARTERING_NODE)
+    bartering = info and tonumber(info.activeRank or info.currentRank) or 0
+    local rec = FP.Alts:Current()
+    if rec then rec.bartering = bartering > 0 and bartering or nil end
+    return bartering
+end
+
+-- Whether this character has the vendor's reputation discount. A vendor with a known reputation (FP.VendorFactions,
+-- Data/VendorFactions.lua) goes by the standing now; any other by the standing it had when this character last
+-- opened its window (chardb.vendorHonored).
+local function Honored(npcId)
+    local faction = FP.VendorFactions[npcId]
+    if not faction then return FP.chardb.vendorHonored[npcId] == true end
+    local data = C_Reputation.GetFactionDataByID(faction) -- nil until this character has met the faction
+    return data ~= nil and data.reaction >= HONORED
+end
+
+-- What is paid of a full price with `rank` points in Bartering and with or without the reputation discount, as a
+-- whole number over 10000: 8550 is 85.5%.
+local function ShareOf(rank, honored)
+    return (100 - BARTERING_OFF * rank) * (honored and 100 - HONORED_OFF or 100)
+end
+
+-- The share of its full prices this character pays at a vendor, 0.81 to 1; without `npcId`, at a vendor it has no
+-- reputation discount with.
+function W:VendorShare(npcId)
+    return ShareOf(self:Bartering(), npcId ~= nil and Honored(npcId)) / 10000
+end
+
+-- A stack's full price in copper, from the `charged` one in the window of a vendor this character pays `share`
+-- (over 10000) of the full price at. With the full price the addon ships for the item (`known`, for the stack),
+-- when that explains the charged one; else the highest full price that does: discounted prices are rounded up, so
+-- one copper less can give the same. Nil for a price seen with both discounts on that the shipped price doesn't
+-- explain: the two were seen together at one vendor only, so nothing is worked out from such a price.
+local function FullPrice(charged, share, known, both)
+    if share == 10000 then return charged end
+    if known and math.ceil(known * share / 10000) == charged then return known end
+    if both then return end
+    return math.floor(charged * 10000 / share)
+end
+
+local function DiscountsChanged()
+    bartering, stockIndex = nil, nil
+    W:Bartering() -- the character's record follows its talents
+end
+FP:RegisterEvent("TRAIT_CONFIG_UPDATED", DiscountsChanged)
+FP:RegisterEvent("TRAIT_NODE_CHANGED", DiscountsChanged)
+FP:RegisterEvent("UPDATE_FACTION", DiscountsChanged)
+
+-- Visits: what a vendor whose reputation isn't known (it has none, or it is missing from Data/VendorFactions.lua)
+-- showed this character, kept without a word in db.vendorVisits to learn the vendor's reputation and what the
+-- discounts do to its prices: the character's standing with it, its points in Bartering, every reputation it has at
+-- that same standing (one of them is the vendor's, unless the vendor has none) and what each item sold for money
+-- alone cost, as "item ID:copper for the stack:stack size". One entry per vendor, character, standing and points: a
+-- visit after a talent point or a new standing is kept beside the earlier one. The factions found go into
+-- tools/vendor_factions.tsv by hand.
+local LAST_FACTION = 4000 -- faction IDs are asked one by one up to here (the client's highest is 2827)
+
+function W.LogVendorVisit(npcId)
+    local reaction, rank = UnitReaction("npc", "player") or 0, W:Bartering()
+    local factions = {}
+    for factionID = 1, LAST_FACTION do
+        local data = C_Reputation.GetFactionDataByID(factionID)
+        if data and data.reaction == reaction and not data.isHeader then
+            factions[#factions + 1] = factionID .. " " .. data.name
+        end
+    end
+    local prices = {}
+    for i = 1, GetMerchantNumItems() do
+        local itemID, info = GetMerchantItemID(i), C_MerchantFrame.GetItemInfo(i)
+        if itemID and info.price > 0 and not info.hasExtendedCost and not info.currencyID then
+            prices[#prices + 1] = ("%d:%d:%d"):format(itemID, info.price, info.stackCount or 1)
+        end
+    end
+    local character = FP.Alts:GetCharacterKey()
+    FP.db.vendorVisits[("%d %s %d %d"):format(npcId, tostring(character), reaction, rank)] = {
+        npc = npcId, name = UnitName("npc"), character = character, seen = date("%Y-%m-%d %H:%M"), reaction = reaction,
+        bartering = rank, factions = table.concat(factions, ", "), prices = table.concat(prices, ","),
+    }
+end
+
 -- Stock is stored as ",itemID,itemID," to keep the saved file small and searchable. The recipes a vendor sells are
 -- read from it: a recipe item is in the stock like any other.
 local function RememberVendor()
     if FP.NotVendors[W.NpcID()] then return end -- one a player put down
     local entry, npcId = W.Remember("vendors")
     if not entry then return end
+    if not FP.VendorFactions[npcId] then W.LogVendorVisit(npcId) end
     -- The window can be filtered by class, which hides items: only an unfiltered one shows the whole stock.
     local whole = GetMerchantFilter() == LE_LOOT_FILTER_ALL
     if whole then entry.full, entry.partial = true, nil elseif not entry.full then entry.partial = true end
     -- The recipe items and reagents seen with a limited supply and with none: Forever's vendors don't always follow
     -- 1.12's (its fishing suppliers sell raw fish, in a limited supply).
     local limited, noLimit = SupplySet(entry.limited), SupplySet(entry.noLimit)
-    -- What one of each costs this character in copper, as ",item ID:copper,": a reputation discount is in it, and a
-    -- sold-out item keeps the price of an earlier visit. Items paid for with anything but money have none.
+    -- The vendor's full price for one of each in copper, as ",item ID:copper,": this character's discounts are taken
+    -- back out (FullPrice), and a sold-out item keeps the price of an earlier visit. Items paid for with anything
+    -- but money have none.
+    local reaction = UnitReaction("npc", "player") or 0
+    local honored, rank = reaction >= HONORED, W:Bartering()
+    local share, both = ShareOf(rank, honored), honored and rank > 0
+    if not FP.VendorFactions[npcId] then FP.chardb.vendorHonored[npcId] = honored or nil end
     local prices = {}
-    for id, copper in (entry.prices or ""):gmatch("(%d+):([%d.]+)") do prices[tonumber(id)] = copper end
+    for id, copper in (entry.fullPrices or ""):gmatch("(%d+):([%d.]+)") do prices[tonumber(id)] = copper end
     local ids = {}
     for i = 1, GetMerchantNumItems() do
         local id = GetMerchantItemID(i)
@@ -277,7 +386,16 @@ local function RememberVendor()
             local scarce = info.numAvailable >= 0
             limited[id], noLimit[id] = scarce or nil, not scarce or nil
             if info.price > 0 and not info.hasExtendedCost and not info.currencyID then
-                prices[id] = ("%.4f"):format(info.price / math.max(1, info.stackCount or 1)):gsub("%.?0+$", "")
+                local stack = math.max(1, info.stackCount or 1)
+                local seen = FP.VendorSeen[id]
+                local known = seen and seen[2] == npcId and seen[1] or FP.VendorPrices[id]
+                local full = FullPrice(info.price, share, known and math.floor(known * stack + 0.5), both)
+                if full then
+                    prices[id] = ("%.4f"):format(full / stack):gsub("%.?0+$", "")
+                else
+                    prices[id] = nil
+                    FP.db.vendorOdd[npcId .. ":" .. id] = ("%d:%d:%d:%d:%d"):format(info.price, stack, rank, reaction, entry.build)
+                end
             end
         end
     end
@@ -285,7 +403,7 @@ local function RememberVendor()
     local priced = {}
     for id, copper in pairs(prices) do priced[#priced + 1] = id .. ":" .. copper end
     table.sort(priced)
-    entry.prices = priced[1] and ("," .. table.concat(priced, ",") .. ",") or nil
+    entry.fullPrices = priced[1] and ("," .. table.concat(priced, ",") .. ",") or nil
     if whole then
         local absent, today = AbsentDays(entry.absent), tonumber(date("%Y%m%d"))
         for _, id in ipairs(ids) do absent[id] = nil end -- in stock now
@@ -304,8 +422,7 @@ local function RememberVendor()
     end
     entry.items = "," .. table.concat(ids, ",") .. ","
     wipe(itemVendors)
-    wipe(unlimited)
-    wipe(seenPrices)
+    stockIndex = nil
     wipe(knownVendors)
     wipe(limitedSupply)
     recipeVendors = nil
@@ -354,6 +471,7 @@ local function RecipeVendorSpots(recipeID, recipeName, db, zoneDB)
                 local name, doubt = db.QueryNPCSingle(npcId, "name"), W.Doubtful(recipeID, npcId)
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name, spot.holiday, spot.doubtful = npcId, name, HOLIDAY_NPCS[npcId], doubt
+                    spot.questie = true -- only Questie names it
                     spots[#spots + 1] = spot
                 end
             end
@@ -362,11 +480,9 @@ local function RecipeVendorSpots(recipeID, recipeName, db, zoneDB)
     return W.SortNearest(spots)
 end
 
-local MAX_SUMMARY = 3
-
--- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
--- more. Second return is true while Questie's item index is still building.
-function W:Summary(recipeID)
+-- Every spot where a vendor sells the recipe, nearest first (RecipeVendorSpots: the known vendors and Questie's).
+-- Second return is true while Questie's item index is still building; the windows are drawn again once it is.
+function W:VendorSpots(recipeID)
     local e = FP.Recipes.byID[recipeID]
     local recipeName = e and e.name or C_Spell.GetSpellName(recipeID) -- a recipe of a profession that isn't open
     local db, zoneDB = Questie()
@@ -378,8 +494,17 @@ function W:Summary(recipeID)
             if not (st and st.building) then W.Index("item", db, RefreshUI) end
         end
     end
+    return RecipeVendorSpots(recipeID, recipeName, db, zoneDB), loading
+end
+
+local MAX_SUMMARY = 3
+
+-- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
+-- more. Second return is true while Questie's item index is still building.
+function W:Summary(recipeID)
+    local spots, loading = self:VendorSpots(recipeID)
     local sure, doubtful, seen = {}, {}, {}
-    for _, spot in ipairs(RecipeVendorSpots(recipeID, recipeName, db, zoneDB)) do
+    for _, spot in ipairs(spots) do
         local name = spot.name or "?"
         if not seen[name] then
             seen[name] = true
@@ -488,15 +613,25 @@ end
 ---------------------------------------------------------------------------
 -- Vendors for a reagent: known vendors plus whoever Questie lists as selling the item.
 ---------------------------------------------------------------------------
+-- Whether a vendor Questie names for a reagent was recorded in Forever (by you or in the shipped data) with a stock
+-- that lacks it: Questie's 1.12 stock no longer applies. The window's class filter hides no reagent, so a stock seen
+-- through it counts too. A limited supply there in 1.12 may only have been sold out, so that one stays.
+local function SeenWithout(npcId, key)
+    local entry = W.KnownEntry("vendors", npcId)
+    if not (entry and entry.ver and entry.items) or entry.items:find(key, 1, true) then return false end
+    local base = FP.NpcData.vendors[npcId] or entry
+    return not ((entry.limited or "") .. (base.classicLimited or "")):find(key, 1, true)
+end
+
 local function VendorSpots(itemID)
     if itemVendors[itemID] then return itemVendors[itemID] end
-    local spots, have = KnownItemVendors(itemID), {}
+    local spots, have, key = KnownItemVendors(itemID), {}, "," .. itemID .. ","
     for _, s in ipairs(spots) do have[s.id] = true end
     local db, zoneDB = Questie()
     if db then
         -- Recorded and shipped vendors win over Questie's spawn for the same NPC.
         for _, npcId in ipairs(db.QueryItemSingle(itemID, "vendors") or {}) do
-            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] then
+            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] and not SeenWithout(npcId, key) then
                 local name = db.QueryNPCSingle(npcId, "name")
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name = npcId, name
@@ -522,36 +657,70 @@ local function NoLimit(id, v, key)
     return (base.classicStock or ""):find(key, 1, true) ~= nil and not (base.classicLimited or ""):find(key, 1, true)
 end
 
-function W:SoldWithoutLimit(itemID)
-    local known = unlimited[itemID]
-    if known == nil then
-        known = false
-        local key = "," .. itemID .. ","
-        for id, v in W.Known("vendors") do
-            if Serves(id, v) and NoLimit(id, v, key) then known = true break end
-        end
-        unlimited[itemID] = known
-    end
-    return known
-end
-
--- What one of the item cost at a vendor's window, in copper: the lowest price recorded at a vendor that serves you.
--- A reagent's only counts where it is sold without a limit; a recipe item's counts either way. Nil when none was seen.
-function W:VendorPrice(itemID)
-    local price = seenPrices[itemID]
-    if price == nil then
-        price = false
-        local key, find = "," .. itemID .. ",", "," .. itemID .. ":([%d.]+),"
-        for id, v in W.Known("vendors") do
-            local copper = v.prices and tonumber(v.prices:match(find))
-            if copper and not (price and price <= copper) and Serves(id, v)
-                and (FP.RecipeItems[itemID] or NoLimit(id, v, key)) then
-                price = copper
+-- Every vendor's stock is read once for all items: pricing a window of recipes asks about hundreds of them.
+-- Built again when the character's points in Bartering are not the ones it was built with: at login the talents
+-- load after the first prices are asked for, and no event says when.
+local function StockIndex()
+    local rank = W:Bartering()
+    if stockIndex and stockIndex.rank == rank then return stockIndex end
+    local unlimited, prices, shares = {}, {}, {}
+    for id, v in W.Known("vendors") do
+        if Serves(id, v) then
+            local share = W:VendorShare(id)
+            local open = {} -- the items this vendor sells without a limit
+            local base = FP.NpcData.vendors[id] or v
+            for _, list in ipairs({ v.noLimit or "", base.classicStock or "" }) do
+                for item in list:gmatch("%d+") do
+                    local itemID = tonumber(item)
+                    if not open[itemID] and NoLimit(id, v, "," .. item .. ",") then
+                        open[itemID] = true
+                        unlimited[itemID] = true
+                    end
+                end
+            end
+            -- The lowest share among the vendors that always have the item: a reagent sold without a limit, or a
+            -- recipe item or a tool (FP.ToolPrice) in the stock.
+            for item in (v.items or ""):gmatch("%d+") do
+                local itemID = tonumber(item)
+                if (FP.RecipeItems[itemID] or open[itemID] or FP.ToolPrice[itemID])
+                    and not (shares[itemID] and shares[itemID] <= share) then
+                    shares[itemID] = share
+                end
+            end
+            for itemID in pairs(open) do
+                if not (shares[itemID] and shares[itemID] <= share) then shares[itemID] = share end
+            end
+            for item, copper in (v.fullPrices or ""):gmatch("(%d+):([%d.]+)") do
+                local itemID, full = tonumber(item), tonumber(copper)
+                local price = full and { full * share, share }
+                if price and not (prices[itemID] and prices[itemID][1] <= price[1])
+                    and (FP.RecipeItems[itemID] or open[itemID]) then
+                    prices[itemID] = price
+                end
             end
         end
-        seenPrices[itemID] = price
     end
-    return price or nil
+    stockIndex = { unlimited = unlimited, prices = prices, shares = shares, rank = rank }
+    return stockIndex
+end
+
+function W:SoldWithoutLimit(itemID)
+    return StockIndex().unlimited[itemID] == true
+end
+
+-- What one of the item costs this character in copper, from the full prices seen in vendors' windows: the lowest among
+-- the vendors that serve you, each with its discount for this character, and the share of the full price that is
+-- (1 with no discount). A reagent's only counts where it is sold without a limit; a recipe item's counts either way.
+-- Nil when none was seen.
+function W:VendorPrice(itemID)
+    local price = StockIndex().prices[itemID]
+    if price then return price[1], price[2] end
+end
+
+-- The share of the item's full price this character pays at the vendor that asks it the least, among the known
+-- vendors that serve you and always have it; with none known, at a vendor it has no reputation discount with.
+function W:ItemShare(itemID)
+    return StockIndex().shares[itemID] or self:VendorShare()
 end
 
 -- Whether the vendor is known and serves your faction.
@@ -566,15 +735,17 @@ function W:VendorNavAvailable(itemID)
     return self:NavAvailable() and #VendorSpots(itemID) > 0
 end
 
-function W:VendorSummary(itemID)
-    local parts, seen = {}, {}
+-- The vendors that sell the item, nearest first, as rows for a tooltip's source list (UI.AddSourceRows): { name,
+-- notes = { area } }, a vendor that stands in two places once.
+function W:VendorRows(itemID)
+    local rows, seen = {}, {}
     for _, s in ipairs(VendorSpots(itemID)) do
-        if not seen[s.id] and #parts < 3 then
+        if not seen[s.id] then
             seen[s.id] = true
-            parts[#parts + 1] = Label(s.name, s.area)
+            rows[#rows + 1] = { name = s.name, notes = { s.area } }
         end
     end
-    return table.concat(parts, ", ")
+    return rows
 end
 
 function W:NearestVendor(itemID)

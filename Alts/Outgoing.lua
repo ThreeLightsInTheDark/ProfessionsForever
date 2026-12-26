@@ -288,11 +288,12 @@ function Outgoing.AllItems(p)
 end
 
 -- "2x Linen Cloth, 4x Coarse Thread and 3 more": the first few of `items`, each { itemID, [field] = quantity, link }.
+local LISTED = 4
 local function ItemList(items, field)
     local parts = {}
     for i, item in ipairs(items) do
-        if i > 4 then
-            parts[#parts + 1] = L["and %d more"]:format(#items - 4)
+        if i > LISTED then
+            parts[#parts + 1] = L["and %d more"]:format(#items - LISTED)
             break
         end
         parts[#parts + 1] = item[field] .. "x " .. (item.link or FP.ItemName(item.itemID))
@@ -300,12 +301,20 @@ local function ItemList(items, field)
     return table.concat(parts, ", ")
 end
 
--- One chat line per recipient, a few items each, and the money.
+-- One chat line per recipient, a few items each, and the money. At login the game has not loaded what sits in the
+-- bank or the mailbox, so each line waits for the names it lists.
 function Outgoing:Announce()
     for _, p in ipairs(self:Pending()) do
-        local list = ItemList(self.AllItems(p), "qty")
-        if p.gold > 0 then list = list == "" and FP.Prices:Format(p.gold) or (FP.Prices:Format(p.gold) .. ", " .. list) end
-        FP:Print(L["Send to %s: %s"]:format(FP.Alts:Label(p), list))
+        local all = self.AllItems(p)
+        local named = ContinuableContainer:Create()
+        for i = 1, math.min(LISTED, #all) do
+            if not all[i].link then named:AddContinuable(Item:CreateFromItemID(all[i].itemID)) end
+        end
+        named:ContinueOnLoad(function()
+            local list = ItemList(all, "qty")
+            if p.gold > 0 then list = list == "" and FP.Prices:Format(p.gold) or (FP.Prices:Format(p.gold) .. ", " .. list) end
+            FP:Print(L["Send to %s: %s"]:format(FP.Alts:Label(p), list))
+        end)
     end
 end
 

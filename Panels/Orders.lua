@@ -299,15 +299,12 @@ local function Pays(e)
     return "", WHITE
 end
 
-local HINT_LINK = { "Shift-click: Link", "Shift-click: link it in chat" }
-local HINT_AH = { "Click: Auction House", "Click: search the auction house" }
-local HINT_WAY = { "Right-click: Waypoint", "Right-click: set a waypoint to where it is handed in" }
 
 -- On a held crate or writ: the sale it gives up, which its cost counts, and the cost with it.
 local function AddSale(tip, e, per, format, missing)
     if e.sale then
-        tip:AddDoubleLine(L["Sold Instead, After the Cut"], Money(e.sale), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-        if per then tip:AddDoubleLine(L["Kept and Handed In"], L[format]:format(Money(per)), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
+        FP.OrderTips.Field(tip, L["Sold Instead, After the Cut"], Money(e.sale))
+        if per then FP.OrderTips.Field(tip, L["Kept and Handed In"], L[format]:format(Money(per))) end
     elseif FP.Prices:Available() then
         tip:AddLine(L[missing], GRAY[1], GRAY[2], GRAY[3], true)
     end
@@ -316,7 +313,9 @@ end
 -- Why a marked crate is better handed in with a Forged Delivery Receipt, with the numbers behind it.
 local function AddReceipt(tip, r)
     local Orders = FP.Orders
-    local function Line(label, value) tip:AddDoubleLine(FP.Tooltips:Indent(1) .. label, value, 1, 1, 1, 1, 1, 1) end
+    local Tips = FP.Tooltips
+    local white = Tips.COLOR.value
+    local function Line(label, value) Tips:Sub(tip, 1, label, value, white) end
     tip:AddLine(" ")
     tip:AddLine(("|T%s:0|t %s"):format(C_Item.GetItemIconByID(FP.OrderItems.receipt), FP.ItemName(FP.OrderItems.receipt)), BLUE[1], BLUE[2], BLUE[3])
     tip:AddLine(L["Reputation is cheaper from this crate with a receipt than from filling it. The crate is handed in empty."], 1, 1, 1, true)
@@ -331,48 +330,46 @@ local function AddReceipt(tip, r)
         :format(Orders:Camp().scribe[2]), GRAY[1], GRAY[2], GRAY[3], true)
 end
 
+-- Tooltips/Orders.lua leaves a crate's and a writ's lines to RowTooltip, which has them among its own.
+local ROW_CONTEXT = { orderRow = true }
 local function RowTooltip(tip, e)
     local OT, Orders = FP.OrderTips, FP.Orders
+    local Tips = FP.Tooltips
     tip:SetItemByID(e.id)
-    tip:AddLine(" ")
-    local hints = { HINT_AH, HINT_LINK }
+    Tips:Window(tip, ROW_CONTEXT)
+    local waypoint = false
     if e.kind == "crate" then
         OT.AddCrate(tip, e)
-        if e.price then
-            tip:AddDoubleLine(L["Crate at Auction"], Money(e.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-            if e.perFavor then
-                tip:AddDoubleLine(L["Bought and Filled"], L["%s per Favor"]:format(Money(e.perFavor)), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-            end
+        if e.price and e.perFavor then
+            FP.OrderTips.Field(tip, L["Bought and Filled"], L["%s per Favor"]:format(Money(e.perFavor)))
         end
         if e.count then AddSale(tip, e, e.perFavor, "%s per Favor", "This crate has no auction price: only its fill is counted.") end
         if e.receipt then AddReceipt(tip, e.receipt) end
-        hints[#hints + 1] = HINT_WAY
+        waypoint = true
     elseif e.kind == "writ" then
         OT.AddWrit(tip, e)
-        if e.price then tip:AddDoubleLine(L["Writ at Auction"], Money(e.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
         if e.count then AddSale(tip, e, nil, nil, "This writ has no auction price: only its item is counted.") end
         for _, h in ipairs(e.holders or {}) do
             if Orders:DeliveredBy(h.key, e.quest) then
                 tip:AddLine(L["%s has delivered this."]:format(FP.Alts:Label(h)), GREEN[1], GREEN[2], GREEN[3], true)
             end
         end
-        if e.customer then hints[#hints + 1] = HINT_WAY end
+        waypoint = e.customer and true or false
     elseif e.kind == "sealed" then
         local s = e.s
         if s.pay then
-            tip:AddDoubleLine(L["Hand-In Pays"], L["%s Favor"]:format(OT.Num(s.pay)) .. " " .. L["Each"], GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+            FP.OrderTips.Field(tip, L["Hand-In Pays"], L["%s Favor"]:format(OT.Num(s.pay)) .. " " .. L["Each"])
         else
             tip:AddLine(L["Hand one in and ProfessionsForever will remember what it pays."], GRAY[1], GRAY[2], GRAY[3], true)
         end
-        hints[#hints + 1] = HINT_WAY
+        waypoint = true
     elseif e.kind == "container" then
-        hints[#hints + 1] = HINT_WAY
+        waypoint = true
     elseif e.kind == "sealedWrit" then
         tip:AddLine(L["Opens into a random %s writ: %d reputation."]:format(L[Orders.TIERS[e.tier]], e.rep), 1, 1, 1, true)
         if e.average then
-            tip:AddDoubleLine(L["Average Cost of Its Item"], Money(e.average), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+            FP.OrderTips.Field(tip, L["Average Cost of Its Item"], Money(e.average))
         end
-        if e.price then tip:AddDoubleLine(L["Sealed Writ at Auction"], Money(e.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1) end
         OT.AddWritTier(tip, e)
         if e.open < e.orders then
             tip:AddLine(L["You have delivered %d of its %d orders. A writ can be delivered once, so its cost counts the chance of opening one of those."]:format(e.orders - e.open, e.orders),
@@ -381,16 +378,18 @@ local function RowTooltip(tip, e)
         tip:AddLine(L["An average over the %d of its %d orders left whose item has a price. What you get is luck."]:format(e.priced, e.open),
             GRAY[1], GRAY[2], GRAY[3], true)
     elseif e.kind == "receipt" then
-        tip:AddDoubleLine(L["Crate at Auction"], Money(e.crate.price), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+        FP.OrderTips.Field(tip, L["Crate at Auction"], Money(e.crate.price))
         tip:AddLine(L["The cheapest crate at auction, with a Forged Delivery Receipt (%d Favor from the Uncertified Scribe), is handed in empty for %d reputation: less per reputation than any writ with a price."]
             :format(Orders.RECEIPT_FAVOR, Orders.RECEIPT_REP), 1, 1, 1, true)
-        hints[#hints + 1] = HINT_WAY
+        waypoint = true
     end
     for _, h in ipairs(e.holders or {}) do
         tip:AddLine(L["%s has %d"]:format(FP.Alts:Label(h), h.count), UI.ALT_COLOR[1], UI.ALT_COLOR[2], UI.ALT_COLOR[3])
     end
-    for i, h in ipairs(hints) do hints[i] = { L[h[1]], L[h[2]] } end
-    UI:AddHints(tip, hints, false, BLUE)
+    Tips:Hint(Tips.HINT.auction)
+    Tips:Hint(L["Shift: Link"], L["Shift-click: link it in chat"])
+    if waypoint then Tips:Hint(L["Right: Waypoint"], L["Right-click: set a waypoint to where it is handed in"]) end
+    Tips:Finish(tip)
 end
 
 local function RowClick(e, button)
@@ -488,7 +487,6 @@ end
 -- A row's own widgets, over the list's columns: the fill picker over a crate's fill, and the number box for a crate
 -- held several times over.
 local function RowBuild(row)
-    row.orderRow, row.ownHints = true, true -- Tooltips/Orders.lua leaves its lines to RowTooltip
     UI:Tooltip(row.buttons[COL_ACTION], function(tip) tip:AddLine(L[ACTION_TIPS[Shown(row.item)[4]]], 1, 1, 1, true) end)
     -- Over a crate's fill: a click lists the crate's fills to choose from, cheapest first.
     -- A box around it shows it opens a list; brighter under the mouse.

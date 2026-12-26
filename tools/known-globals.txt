@@ -89,11 +89,15 @@ GetMoney
 GetNormalizedRealmName
 GetNumGroupMembers
 GetNumLootItems
+GetNumQuestChoices
+GetNumQuestRewards
 GetNumSubgroupMembers
 GetNumTrainerServices
 GetPlayerFacing
 GetProfessionInfo
 GetProfessions
+GetQuestID
+GetQuestItemInfo
 GetRealmName
 GetRealZoneText
 GetSendMailItem
@@ -139,6 +143,7 @@ ITEM_BIND_QUEST
 ITEM_INVENTORY_BANK_BAG_OFFSET
 ITEM_INVENTORY_LOCATION_BAGS
 ITEM_INVENTORY_LOCATION_BANK
+ITEM_MIN_SKILL
 ITEM_QUALITY_COLORS
 ITEM_SOULBOUND
 ItemLocation
@@ -162,6 +167,7 @@ pairs
 PARTY
 pcall
 PickupInventoryItem
+PixelUtil
 PlayerHasToy
 PlaySound
 Polestar

@@ -68,14 +68,29 @@ local function BuildMainWindow(page)
         db.minimap.hide = v
         FP.Minimap:Update()
     end)
+    local bar = O.Check(page, L["Show a Bar While Minimized"], function() return db.minimizedBar end, function(v)
+        db.minimizedBar = v
+        UI:UpdateMinimizedBar()
+    end)
+    UI:Tooltip(bar, L["A small bar stands in for the minimized window, with buttons to restore and close it. Off: nothing is shown, and the Professions key, /pf or the minimap button brings the window back."])
+    local dismiss = O.Check(page, L["Close Instead of Minimizing"], function() return db.dismissCloses end, function(v)
+        db.dismissCloses = v
+    end)
+    UI:Tooltip(dismiss, L["Escape, the Professions key, /pf and the minimap button close the window, as its X does. Off: they minimize it, so it comes back as you left it."])
+    local reopen = O.Check(page, L["Reopen After Combat"], function() return db.reopenAfterCombat end, function(v)
+        db.reopenAfterCombat = v
+    end)
+    UI:Tooltip(reopen, L["The window is minimized when a fight starts. On: it comes back when the fight ends."])
 end
 
 local function ResetMainWindow()
     local db = FP.db
     local replaced = db.replaceDefault
-    O.ResetKeys("replaceDefault", "showSkillChance", "hideSkillUpsAtMax", "foreverIcon", "footerCamp", "footerOrders", "footerGuide")
+    O.ResetKeys("replaceDefault", "showSkillChance", "hideSkillUpsAtMax", "foreverIcon", "footerCamp", "footerOrders", "footerGuide",
+        "minimizedBar", "dismissCloses", "reopenAfterCombat")
     db.minimap.hide = FP.defaults.minimap.hide
     FP.Minimap:Update()
+    UI:UpdateMinimizedBar()
     UI:LayoutFooter()
     UI:UpdateList()
     UI:UpdateDetail()
@@ -122,7 +137,7 @@ local function BuildShopping(page)
         end
         return items
     end)
-    UI:Tooltip(ah, L["Whether the list opens beside the auction house, and closes with it. Always: whenever anything is on the list, even items you already have. When Something Needs Buying: only when the Buy column has something in it. Opened by hand or pinned, it stays open."])
+    UI:Tooltip(ah, L["Whether the list opens beside the auction house, and closes with it. Always: whenever anything is on the list, even items you already have. When Something Needs Buying: only when the Buy column has something that isn't cheaper at a vendor. Opened by hand or pinned, it stays open."])
 end
 
 local function ResetShopping()
@@ -134,6 +149,16 @@ end
 local function BuildQueue(page)
     local db = FP.db
     O.Section(page, L["Crafting Queue"])
+    local buy = O.Check(page, L["Buy Reagents When Cheaper"], function() return db.queueBuyCheaper end, function(v)
+        db.queueBuyCheaper = v
+        FP:Changed("queue") -- the queue's prerequisite crafts follow (Queue:Balance)
+    end)
+    UI:Tooltip(buy, L["When a queued recipe is short of a reagent you know how to make, the Crafting Queue queues its craft first. With this on, it compares buying what is missing with buying the materials to craft it, and leaves the reagent to the Shopping List when buying is cheaper. The queue checks again whenever it, the Transfer Planner, your stock or the prices change, but not while it is crafting. Without prices, the reagent is always crafted."])
+    local held = O.Check(page, L["Count Held Materials as Free"], function() return db.queueHeldFree end, function(v)
+        db.queueHeldFree = v
+        FP:Changed("queue")
+    end)
+    UI:Tooltip(held, L["What the materials you already hold cost when Buy Reagents When Cheaper compares buying a reagent with crafting it. On: they are free, so a reagent you hold the materials for is crafted from them. Off: they count at their price, since you could sell them instead, so the reagent is bought when that costs less than its materials are worth. What is in your bags, bank and mailbox is held, and what your other characters supply when alts count toward planning. Without a price for a held material, the reagent is crafted."])
     local depth = O.Slider(page, L["Leather Conversion Depth"], 0, 5, 1, function() return db.leatherChainDepth end, function(v)
         db.leatherChainDepth = v
         UI:UpdateDetail()
@@ -142,7 +167,8 @@ local function BuildQueue(page)
 end
 
 local function ResetQueue()
-    O.ResetKeys("leatherChainDepth")
+    O.ResetKeys("leatherChainDepth", "queueBuyCheaper", "queueHeldFree")
+    FP:Changed("queue")
     UI:UpdateDetail()
 end
 
@@ -252,6 +278,10 @@ local function BuildDisenchanting(page)
         db.deRecord = v
     end)
     UI:Tooltip(record, L["Each time any of your characters disenchants an item, what it gave is saved, to check the chances against what Forever really drops."])
+    local showBanner = O.Check(page, L["Show Disenchant Banner"], function() return db.deBanner end, function(v)
+        db.deBanner = v
+    end)
+    UI:Tooltip(showBanner, L["After each disenchant, a banner shows for a few seconds what the item gave and what that is worth at auction prices. Drag the banner to move it."])
     local observed = O.Check(page, L["Show Seen Rates"], function() return db.deShowObserved end, function(v)
         db.deShowObserved = v
         UI:UpdateDisenchantMode()
@@ -281,7 +311,7 @@ local function BuildDisenchanting(page)
 end
 
 local function ResetDisenchanting()
-    O.ResetKeys("deRecord", "deShowObserved", "mainEnchanter", "deDeposit")
+    O.ResetKeys("deRecord", "deBanner", "deShowObserved", "mainEnchanter", "deDeposit")
     UI:UpdateDisenchantMode(true)
     FP.Launcher:Update() -- the main enchanter is back to Automatic
 end
@@ -396,45 +426,42 @@ end
 
 Page({ key = "general", label = "General", cat = true, banner = Banner })
 Page({ key = "main", parent = "general", label = "Main Window", build = BuildMainWindow, reset = ResetMainWindow,
-    desc = "Replace Blizzard's professions window, the skill up chance in the recipe list and the minimap button." })
+    desc = "Options for the main professions window." })
 Page({ key = "shopping", parent = "general", label = "Shopping List", build = BuildShopping, reset = ResetShopping,
-    desc = "One shopping list for all your characters of a faction, or one each, and whether Buy List asks first." })
+    desc = "How the shopping list is shared between your characters." })
 Page({ key = "queue", parent = "general", label = "Crafting Queue", build = BuildQueue, reset = ResetQueue,
-    desc = "How many leather conversions the queue adds on its own when a recipe is short of leather." })
+    desc = "How the queue handles reagents it could buy or convert." })
 Page({ key = "costs", parent = "general", label = "Costs", build = BuildCosts, reset = ResetCosts,
-    desc = "Whether the materials you already hold count toward what a craft costs." })
+    desc = "How materials you already hold figure into crafting costs." })
 Page({ key = "alts", parent = "general", label = "Alt Inventory", build = BuildAlts, reset = ResetAlts,
-    desc = "Whether your other characters' bags and banks count toward what you need, and which characters." })
+    desc = "Counting what your other characters hold." })
 Page({ key = "notifications", parent = "general", label = "Notifications", build = BuildNotifications,
     reset = ResetNotifications,
-    desc = "Ready cooldowns at login, and opening the Transfer Planner at your bank or a mailbox." })
+    desc = "Login cooldown alerts and Transfer Planner pop-ups." })
 Page({ key = "zone", parent = "general", label = "Recipe Scout", build = BuildZone, reset = ResetZone,
-    desc = "The window that lists the recipes you can learn in the zone you enter, and which kinds it lists." })
+    desc = "A window of recipes you can learn in the current zone." })
 O:AddAppearancePages({ build = BuildSkillBars, reset = ResetSkillBars,
-    desc = L["Skin, font, accent color and animated skill bars."] })
+    desc = L["How the addon's windows look."] })
 Page({ key = "quickbuttons", label = "Quick Buttons", cat = true })
 Page({ key = "quick", parent = "quickbuttons", label = "Buttons", build = O.BuildQuick, reset = O.ResetQuick,
-    desc = "The movable bar of buttons for the queue, shopping list, transfer planner, cooldowns and professions." })
+    desc = "A movable bar of shortcut buttons." })
 Page({ key = "quickkeys", parent = "quickbuttons", label = "Key Bindings", build = O.BuildQuickKeys,
-    desc = "Key bindings for each quick button and profession, set here or with Mouseover Keybinding." })
+    desc = "Key bindings for the quick buttons and professions." })
 Page({ key = "de", label = "Disenchanting", build = BuildDisenchanting, reset = ResetDisenchanting })
 Page({ key = "tooltips", label = "Tooltips", cat = true })
+Page({ key = "tt_layout", parent = "tooltips", label = "Layout", build = O.BuildTipLayout, reset = O.ResetTipLayout,
+    desc = "A drag-and-drop builder for the addon's tooltips." })
 Page({ key = "tt_general", parent = "tooltips", label = "General", build = O.BuildTipGeneral, reset = O.ResetTipGeneral,
-    desc = "The detail key, spacing, indent and the order of the blocks." })
-Page({ key = "tt_queue", parent = "tooltips", label = "Queues & Shopping", build = O.BuildQueueTooltips,
-    reset = O.ResetQueueTooltips,
-    desc = "How many of an item your queues need, how many are still to buy, and which recipes use it." })
-Page({ key = "tt_alts", parent = "tooltips", label = "Alts and Transfers", build = O.BuildTipAlts, reset = O.ResetTipAlts,
-    desc = "Who else holds an item, what they should send, and what is still to buy." })
+    desc = "The detail key and how the addon's lines look." })
 Page({ key = "tt_hints", parent = "tooltips", label = "Prices and Hints", build = O.BuildTipHints, reset = O.ResetTipHints,
-    desc = "The auction price line, click hints and where a vendor sells it." })
+    desc = "Price lines and click hints." })
+Page({ key = "tt_lines", parent = "tooltips", label = "Lines", build = O.BuildTipLines, reset = O.ResetTipLines,
+    desc = "Options for the queued recipe and alt lines." })
 Page({ key = "tt_recipes", parent = "tooltips", label = "Recipes", build = O.BuildTipRecipes, reset = O.ResetTipRecipes,
-    desc = "Where a recipe is learned from, even once you know it." })
+    desc = "Recipe sources and where the recipe list's tooltip opens." })
 Page({ key = "tt_disenchant", parent = "tooltips", label = "Disenchant Results", build = O.BuildDisenchantTooltips,
     reset = O.ResetDisenchantTooltips,
-    desc = "What disenchanting gear gives: when it shows, how much, and for which characters." })
-Page({ key = "tt_orders", parent = "tooltips", label = "Crates and Writs", build = O.BuildTipOrders, reset = O.ResetTipOrders,
-    desc = "What a Waylaid Crate pays and the cheapest way to fill it; what a Craftsman's Writ's item costs you." })
+    desc = "Who sees disenchant results, and the best choice line." })
 Page({ key = "fishing", label = "One-Click Fishing", build = O.BuildFishing, reset = O.ResetFishing })
 Page({ key = "integrations", label = "Integrations", cat = true })
 Page({ key = "int_prices", parent = "integrations", label = "Auction Prices", build = O.BuildIntPrices,

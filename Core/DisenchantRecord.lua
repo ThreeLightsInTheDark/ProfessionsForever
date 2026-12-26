@@ -258,10 +258,13 @@ function DE:Log(key, link, level, loot)
     log[#log + 1] = { t = time(), c = FP.Alts:GetCharacterKey(), k = key, link = link, level = level, loot = loot }
 end
 
--- The loot window: the slots that came from one remembered item are its disenchant.
+-- The loot window: the slots that came from one remembered item are its disenchant. It is recorded (the deRecord
+-- option) and shown on the banner (deBanner, UI/DisenchantBanner.lua), each unless turned off.
 local function OnLoot()
-    if not (FP.db.deRecord and CanDisenchant()) then return end
+    local db = FP.db
+    if not ((db.deRecord or db.deBanner) and CanDisenchant()) then return end
     local bySource = {} -- [item GUID] = { [itemID] = amount }
+    local links = {} -- [itemID] = a result's link, for the banner
     for slot = 1, GetNumLootItems() do
         local source, link = GetLootSourceInfo(slot), GetLootSlotLink(slot)
         if source and gear[source] and not recorded[source] and link then
@@ -270,15 +273,19 @@ local function OnLoot()
             local itemID = C_Item.GetItemInfoInstant(link)
             loot[itemID] = (loot[itemID] or 0) + quantity
             bySource[source] = loot
+            links[itemID] = link
         end
     end
     for guid, loot in pairs(bySource) do
         local _, link, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(gear[guid])
         if link then
             recorded[guid] = true
-            local key = DE:RecordKey(C_Item.GetItemInfoInstant(link), classID, quality, level)
-            DE:Record(key, loot)
-            DE:Log(key, link, level, loot)
+            if db.deRecord then
+                local key = DE:RecordKey(C_Item.GetItemInfoInstant(link), classID, quality, level)
+                DE:Record(key, loot)
+                DE:Log(key, link, level, loot)
+            end
+            if db.deBanner then FP.UI:ShowDisenchantBanner(link, loot, links) end
         end
     end
 end

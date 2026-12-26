@@ -2,6 +2,8 @@
 -- into Data/Npcs.lua. NPCs in the player files replace what Data/Npcs.lua has for them; the rest is kept.
 -- Run tools/gen_npcs.py afterwards: it corrects Data/RecipeSources.lua from what was recorded (a trainer seen not to
 -- teach a recipe is taken off that recipe, the skill and price a trainer asked replace 1.12's).
+-- The quests seen giving a recipe when handed in (questRecipes) are merged too, and gen_npcs.py names each as a source
+-- of its recipe seen in Forever.
 -- Trainers' recipes are kept by recipe spell ID; a file last saved by a version that kept them by name has to be
 -- opened in game once with this version first, which moves them over. Class and weapon trainers that older versions
 -- recorded are left out: 1.12 NPCs with no profession that Data/ClassicNpcs.lua doesn't list as profession trainers.
@@ -178,7 +180,7 @@ local professionTrainers = builtIn.ClassicNpcs.trainers
 local skippedNames = 0
 
 local function newSet()
-    local set = { trainerRecipes = {}, trainerNot = {}, trainerLearn = {}, trainerRanks = {} }
+    local set = { trainerRecipes = {}, trainerNot = {}, trainerLearn = {}, trainerRanks = {}, questRecipes = {} }
     for _, kind in ipairs(KINDS) do set[kind] = {} end
     return set
 end
@@ -213,6 +215,11 @@ local function add(set, source)
     for recipe, list in pairs(type(source.trainerNot) == "table" and source.trainerNot or {}) do
         if number(recipe, 1, 1e9) and type(list) == "string" and list:match("^[%d,]+$") then
             set.trainerNot[recipe] = union(set.trainerNot[recipe] or {}, ids(list))
+        end
+    end
+    for recipe, list in pairs(type(source.questRecipes) == "table" and source.questRecipes or {}) do
+        if number(recipe, 1, 1e9) and type(list) == "string" and list:match("^[%d,]+$") then
+            set.questRecipes[recipe] = union(set.questRecipes[recipe] or {}, ids(list))
         end
     end
 end
@@ -333,6 +340,9 @@ end
 for recipe, list in pairs(incoming.trainerNot) do
     data.trainerNot[recipe] = union(data.trainerNot[recipe] or {}, list)
 end
+for recipe, list in pairs(incoming.questRecipes) do
+    data.questRecipes[recipe] = union(data.questRecipes[recipe] or {}, list)
+end
 local contradicted = teachingWins(data)
 
 -- A recipe only one faction's races can learn (FP.RecipeFaction in Data/Recipes.lua) is not taught by a trainer that
@@ -422,6 +432,13 @@ for _, recipe in ipairs(sortedKeys(data.trainerNot)) do
     out[#out + 1] = ("        [%d] = %q,"):format(recipe, table.concat(sorted(data.trainerNot[recipe]), ","))
 end
 out[#out + 1] = "    },"
+out[#out + 1] = "    -- [recipe spell ID] = \"questId,questId\": quests seen giving the recipe when handed in. tools/gen_npcs.py names"
+out[#out + 1] = "    -- each as a source of it seen in Forever."
+out[#out + 1] = "    questRecipes = {"
+for _, recipe in ipairs(sortedKeys(data.questRecipes)) do
+    out[#out + 1] = ("        [%d] = %q,"):format(recipe, table.concat(sorted(data.questRecipes[recipe]), ","))
+end
+out[#out + 1] = "    },"
 out[#out + 1] = "    -- [recipe spell ID] = { skill, cost in copper } a trainer's window asked for it, seen in Forever"
 out[#out + 1] = "    trainerLearn = {"
 for _, recipe in ipairs(sortedKeys(data.trainerLearn)) do
@@ -457,6 +474,7 @@ end
 if wrongSide > 0 then
     print(("%d trainer credits were dropped: the recipe is the other faction's"):format(wrongSide))
 end
+print(("questRecipes: %d"):format(count(data.questRecipes)))
 print(("trainerLearn: %d"):format(count(data.trainerLearn)))
 print(("trainerRanks: %d professions"):format(count(data.trainerRanks)))
 print("Now run tools/gen_npcs.py to correct Data/RecipeSources.lua from these.")

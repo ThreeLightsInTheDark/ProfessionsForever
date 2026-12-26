@@ -27,10 +27,21 @@ local SHOWN_IN = {
     discovery = { "main", "queue", "shop", "route" }, -- the route leaves out recipes for items nobody has found
 }
 
+-- What the queue's prerequisite crafts are worked out from (Queue:Balance): a change to one of these brings them in
+-- line before the windows redraw. `balance` waits through a crafting run, which Balance leaves alone.
+local BALANCED_BY = { queue = true, plan = true, inventory = true, prices = true }
+local balance, balancing = false, false
+
 -- Two sets taking turns, so a change made while redrawing is kept for the next frame.
 local dirty, spare, scheduled = {}, {}, false
 
 local function Flush()
+    if balance and not FP.Queue.run then
+        -- What Balance changes is redrawn below, and is no reason to balance again.
+        balance, balancing = false, true
+        xpcall(FP.Queue.Balance, geterrorhandler(), FP.Queue)
+        balancing = false
+    end
     local d = dirty
     dirty, spare, scheduled = spare, d, false
     if d.main then
@@ -57,6 +68,7 @@ end
 
 function FP:Changed(what)
     self:Touch()
+    if BALANCED_BY[what] and not balancing then balance = true end
     for _, part in ipairs(SHOWN_IN[what]) do dirty[part] = true end
     if not scheduled then
         scheduled = true

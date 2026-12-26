@@ -4,3 +4,4 @@
 # and Questie's vendors from naming them. tools/merge_npcs.lua leaves them out of Data/Npcs.lua.
 # NPC ID <tab> note (name, how it is known)
 254695	Repair Bot, the camp item's: the owner, 2026-12
+242498	Reagent Bot, put down by a player: the owner, 2026-12-22

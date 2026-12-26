@@ -1,6 +1,7 @@
 local _, FP = ...
 local L = FP.L
 local UI = FP.UI
+local Tips = FP.Tooltips
 local Panel = {}
 FP.GuidePanel = Panel
 
@@ -36,10 +37,11 @@ local function Whole(crafts) return math.ceil(crafts - 1e-6) end
 -- What a step reads as: its line, and the short text at the right of its row.
 local function StepText(s)
     if s.kind == "rank" then return L["Train %s"]:format(L[RANK_NAMES[s.rank]]), L["At Skill %d"]:format(s.skill) end
-    local range = s.extra and (s.tool or s.kind == "buy") and L["Tool"] or s.extra and L["For Next Step"] or ("%d - %d"):format(s.from, s.to)
+    local range = s.extra and (s.tool or s.kind == "buy") and L["Tool"] or s.extra and L["For Next Step"]
+        or s.added and s.from == s.to and L["No Skill Up"] or ("%d - %d"):format(s.from, s.to)
     if s.kind == "gap" then return L["No Recipe Gives a Skill Up"], range end
     if s.kind == "buy" then return L["Buy %s"]:format(FP.ItemName(s.itemID)), range end
-    return ("%d x %s"):format(s.count or Whole(s.crafts), C_Spell.GetSpellName(s.recipeID) or ""), range
+    return ("%dx %s"):format(s.count or Whole(s.crafts), C_Spell.GetSpellName(s.recipeID) or ""), range
 end
 
 -- This character's level. The level-up event comes before UnitLevel changes, so its level is kept.
@@ -130,13 +132,13 @@ end
 ---------------------------------------------------------------------------
 -- The footer cell and the tooltips of the cell and the quick button
 ---------------------------------------------------------------------------
--- This character's own routes: { { name, steps = { { text, detail } } } }.
+-- This character's own routes: { { name, icon (the profession's), steps = { { text, detail } } } }.
 function Panel:NextSteps()
     local out = {}
     for _, who in ipairs(Subjects()) do
         if IsOwn(who) then
             local route = RouteOf(who)
-            if route.steps[1] then out[#out + 1] = { name = who.name, steps = route.steps } end
+            if route.steps[1] then out[#out + 1] = { name = who.name, icon = who.icon, steps = route.steps } end
         end
     end
     return out
@@ -250,7 +252,10 @@ local function StepTooltip(tip, route, s)
                 tip:AddLine(L["Its price isn't known, so the totals leave it out. Open a trainer that teaches it to note it."], 1, 0.5, 0.3, true)
             end
         end
-        if not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is trained"]) end
+        if not route.who.key then
+            Tips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to where it is trained"])
+            Tips:Finish(tip)
+        end
         return
     end
     if s.kind == "gap" then
@@ -260,15 +265,21 @@ local function StepTooltip(tip, route, s)
     if s.kind == "buy" then
         tip:AddLine(L["A tool the steps after it need. A vendor sells it."], 0.8, 0.8, 0.8, true)
         if route.priced then tip:AddDoubleLine(L["Cost"], Money(s.price), 1, 0.82, 0, 1, 1, 1) end
-        if not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to a vendor that sells it"]) end
+        if not route.who.key then
+            Tips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to a vendor that sells it"])
+            Tips:Finish(tip)
+        end
         return
     end
     if s.tool and s.extra then
         tip:AddLine(L["A tool the steps after it need, made once. No skill up is counted on."], 0.8, 0.8, 0.8, true)
     elseif s.extra then
         tip:AddLine(L["Made for the next step: its materials cost less than buying it. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
+    elseif s.added and s.from == s.to then
+        tip:AddLine(L["Added by you. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
     else
         tip:AddLine(L["Skill %d to %d, about %d crafts."]:format(s.from, s.to, s.count), 0.8, 0.8, 0.8, true)
+        if s.added then tip:AddLine(L["Added by you: the route is worked out around these crafts."], 0.8, 0.8, 0.8, true) end
     end
     if s.tool and not s.extra then
         tip:AddLine(L["A tool the steps after it need, made here because the craft also gives a skill up."], 0.8, 0.8, 0.8, true)
@@ -277,6 +288,8 @@ local function StepTooltip(tip, route, s)
         local line
         if s.how == "vendor" then
             line = s.guess and L["Unlearned: Available from Vendor, usable from about skill %d (estimated)"] or L["Unlearned: Available from Vendor, usable from skill %d"]
+        elseif s.how == "other" then
+            line = s.guess and L["Unlearned: not taught by a trainer or always sold by a vendor, usable from about skill %d (estimated)"] or L["Unlearned: not taught by a trainer or always sold by a vendor, usable from skill %d"]
         else
             line = s.guess and L["Unlearned: Available from Trainer at about skill %d (estimated)"] or L["Unlearned: Available from Trainer at skill %d"]
         end
@@ -314,10 +327,15 @@ local function StepTooltip(tip, route, s)
         end
     end
     tip:AddLine(" ")
-    if IsOwn(route.who) then UI.AddHint(tip, L["Click: open this recipe"]) end
-    UI.AddHint(tip, L["Shift-click: queue this step"])
-    UI.AddHint(tip, L["Alt-click: skip this recipe"])
-    if s.learn and not route.who.key then UI.AddHint(tip, L["Right-click: waypoint to where it is learned"]) end
+    if IsOwn(route.who) then Tips:Hint(Tips.HINT.open) end
+    Tips:Hint(L["Shift: Queue"], L["Shift-click: queue this step"])
+    if s.added then
+        Tips:Hint(L["Alt: Remove"], L["Alt-click: remove this added craft"])
+    else
+        Tips:Hint(L["Alt: Skip"], L["Alt-click: skip this recipe"])
+    end
+    if s.learn and not route.who.key then Tips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to where it is learned"]) end
+    Tips:Finish(tip)
 end
 
 -- On total i at the bottom ("To 300:"): what makes it up from your skill now to that rank's cap (materials with the
@@ -378,8 +396,9 @@ local function RowTooltip(row)
         tip:AddLine(e.name, 1, 1, 1)
         tip:AddLine(L["Skipped: the route leaves this recipe out."], 0.8, 0.8, 0.8, true)
         tip:AddLine(" ")
-        if IsOwn(route.who) then UI.AddHint(tip, L["Click: open this recipe"]) end
-        UI.AddHint(tip, L["Alt-click: stop skipping this recipe"])
+        if IsOwn(route.who) then Tips:Hint(Tips.HINT.open) end
+        Tips:Hint(L["Alt: Stop Skipping"], L["Alt-click: stop skipping this recipe"])
+        Tips:Finish(tip)
     else
         local r = e.r
         tip:AddLine(FP.ItemName(r.itemID), 1, 1, 1)
@@ -387,8 +406,7 @@ local function RowTooltip(row)
         tip:AddDoubleLine(L["You Have"], tostring(FP.Guide:Held(route.who, r.itemID)), 0.8, 0.8, 0.8, 1, 1, 1)
         if route.priced then
             tip:AddDoubleLine(route.context.ownedFree and L["Cost of What Is Missing"] or L["Cost"], Money(r.cost), 0.8, 0.8, 0.8, 1, 1, 1)
-            FP.Prices:AddUnitLine(tip, r.itemID)
-            FP.Prices:AddVendorLine(tip, r.itemID)
+            Tips:AddPrices(tip, r.itemID)
         end
     end
 end
@@ -448,8 +466,97 @@ local function SetSkipped(who, recipeID, skipped)
     Panel:Invalidate()
 end
 
+---------------------------------------------------------------------------
+-- Added crafts: a number of crafts of a recipe the player picks, which the route is worked out around
+-- (Guide:SetAdded). Added from the window's Add Craft button, or with Alt-click on a recipe in the main window.
+---------------------------------------------------------------------------
+local function SetAdded(who, recipeID, crafts)
+    FP.Guide:SetAdded(who, recipeID, crafts)
+    local name = C_Spell.GetSpellName(recipeID) or ""
+    if crafts and crafts > 0 then
+        FP:Print(L["Added to the Skill Up Route: %dx %s."]:format(crafts, name))
+    else
+        FP:Print(L["Removed %s from the Skill Up Route."]:format(name))
+    end
+    Panel:Invalidate()
+end
+
+-- Asks how many crafts of the recipe the route of `who` should hold: what it holds now, else 1. 0 takes it off.
+local function AskCrafts(who, recipeID)
+    local added = FP.Guide:Added(who)
+    local now = added and added[recipeID]
+    UI:Prompt(L["Add Craft"], L["How many crafts of %s should the route include? 0 removes it."]:format(C_Spell.GetSpellName(recipeID) or ""),
+        tostring(now or 1), function(value)
+            local crafts = tonumber(value) or 0
+            if crafts > 0 or now then SetAdded(who, recipeID, crafts) end
+        end, { numeric = true })
+end
+
+-- The Add Craft button: asks for a recipe of the shown profession by name, with suggestions, then for the crafts.
+local SUGGESTED = 8
+local function AskRecipe(who)
+    local names = {}
+    for _, id in ipairs(FP.Guide:Addable(who)) do
+        local name = C_Spell.GetSpellName(id)
+        if name then names[#names + 1] = { id = id, name = name, lower = name:lower() } end
+    end
+    table.sort(names, function(a, b) return a.name < b.name end)
+    -- The recipes whose name has the text, those that start with it first.
+    local function Matches(text)
+        local out, rest = {}, {}
+        text = strtrim(text):lower()
+        if text == "" then return out end
+        for _, e in ipairs(names) do
+            local at = e.lower:find(text, 1, true)
+            if at == 1 then out[#out + 1] = e elseif at then rest[#rest + 1] = e end
+        end
+        for _, e in ipairs(rest) do out[#out + 1] = e end
+        return out
+    end
+    UI:Prompt(L["Add Craft"], L["Type the name of a recipe to add to the route."], "", function(value)
+        local e = Matches(value)[1]
+        if not e then return FP:Print(L["No recipe named %s can be added to this route."]:format(value)) end
+        AskCrafts(who, e.id)
+    end, { suggest = function(text)
+        local out = {}
+        for i, e in ipairs(Matches(text)) do
+            if i > SUGGESTED then break end
+            out[i] = { label = e.name, value = e.name }
+        end
+        return out
+    end })
+end
+
+-- Alt-click on a recipe of this character's own profession in the main window: asks for the crafts to add to that
+-- profession's route, or says the recipe can't be added (gray, or the profession is at 300).
+function Panel:AddRecipe(recipeID)
+    local who, can = self:AddState(recipeID)
+    if can then return AskCrafts(who, recipeID) end
+    FP:Print(L["%s can't be added to the Skill Up Route."]:format(C_Spell.GetSpellName(recipeID) or ""))
+end
+
+-- For the recipe panel's Add to Route button: this character's own profession the recipe belongs to, while it has
+-- a route (below 300), then whether the recipe can be added to it, and the crafts of it the route holds now. Nil for
+-- a recipe of no such profession.
+function Panel:AddState(recipeID)
+    local line = FP.Guide:LineOf(recipeID)
+    for _, who in ipairs(line and Subjects() or {}) do
+        if IsOwn(who) and who.skillLine == line then
+            local added = FP.Guide:Added(who)
+            return who, FP.Guide:CanAdd(who, recipeID), added and added[recipeID]
+        end
+    end
+end
+
+-- The button itself: the route of the recipe's profession holds `crafts` of it from now on.
+function Panel:AddCrafts(recipeID, crafts)
+    local who, can = self:AddState(recipeID)
+    if can then SetAdded(who, recipeID, crafts) end
+end
+
 -- Right-click sets the waypoint, as everywhere else: to a rank's trainer, or to where a step's recipe is learned. A
--- plain click on a rank still does it too. Alt-click skips a step's recipe, or puts a skipped one back.
+-- plain click on a rank still does it too. Alt-click skips a step's recipe, or puts a skipped one back; on a step of
+-- added crafts it takes them off the route.
 local function RowClick(row, button)
     local e, route = row.entry, Panel.route
     if not (e and route) then return end
@@ -461,7 +568,10 @@ local function RowClick(row, button)
     end
     if e.kind ~= "step" then return end
     local s = e.s
-    if s.recipeID and button ~= "RightButton" and IsAltKeyDown() then return SetSkipped(who, s.recipeID, true) end
+    if s.recipeID and button ~= "RightButton" and IsAltKeyDown() then
+        if s.added then return SetAdded(who, s.recipeID, nil) end
+        return SetSkipped(who, s.recipeID, true)
+    end
     if s.kind == "rank" then
         if not who.key then FP.Waypoint:NearestTrainer(who.skillLine, s.cap) end
     elseif s.kind == "buy" then
@@ -485,12 +595,16 @@ local function RecipeIcon(recipeID)
     return made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(recipeID)
 end
 
+-- A step's icon: what it buys or what its recipe makes; nil for a rank to train and a gap.
+function Panel.StepIcon(s)
+    if s.kind == "buy" then return C_Item.GetItemIconByID(s.itemID) end
+    if s.recipeID then return RecipeIcon(s.recipeID) end
+end
+
 local function RowIcon(e)
     if e.kind == "reagent" then return C_Item.GetItemIconByID(e.r.itemID) end
     if e.kind == "skipped" then return RecipeIcon(e.id) end
-    local s = e.s
-    if s.kind == "buy" then return C_Item.GetItemIconByID(s.itemID) end
-    if s.recipeID then return RecipeIcon(s.recipeID) end
+    return Panel.StepIcon(e.s)
 end
 
 local function PaintRow(row, e)
@@ -516,7 +630,8 @@ local function PaintRow(row, e)
     elseif kind == "step" then
         local s = e.s
         local c = StepColor(s)
-        row.name:SetText(s.text .. (s.learn and ("  |cffffd100" .. L["(Learn First)"] .. "|r") or ""))
+        row.name:SetText(s.text .. (s.added and ("  |cffffd100" .. L["(Added)"] .. "|r") or "")
+            .. (s.learn and ("  |cffffd100" .. L["(Learn First)"] .. "|r") or ""))
         row.name:SetTextColor(c[1], c[2], c[3])
         row.side:SetText(s.detail)
         if s.kind == "rank" and not wide and s.blocked then row.side:SetText(L["Level %d"]:format(s.level)) end
@@ -556,19 +671,21 @@ local function Paint()
     end
 end
 
--- The steps the two queue buttons take. Queue Next Step: the first one to craft, with the steps ahead of it that
--- make its reagents, and the steps right after it of the same recipe (with theirs): a rank to train splits a recipe
--- in two steps, and the first may be a craft or two.
+-- The steps the two queue buttons take, neither past the cap of the rank being leveled: what comes after it is
+-- queued once the rank is trained. Queue Next Step: the first one to craft, with the steps ahead of it that make its
+-- reagents, and the steps right after it of the same recipe (with theirs) in that rank.
 local function NextSteps(route)
-    local out, first, held = {}, nil, {}
+    local out, first, bracket, held = {}, nil, nil, {}
     for _, s in ipairs(route.steps) do
         if s.recipeID then
-            if s.extra then
+            if first and s.bracket ~= bracket then
+                return out
+            elseif s.extra then
                 held[#held + 1] = s
             elseif first and s.recipeID ~= first then
                 return out
             else
-                first = s.recipeID
+                first, bracket = s.recipeID, s.bracket
                 for _, h in ipairs(held) do out[#out + 1] = h end
                 out[#out + 1] = s
                 held = {}
@@ -579,19 +696,15 @@ local function NextSteps(route)
     return out
 end
 
--- The other button: every step of the rank being leveled, and of the next rank too when this one is within
--- NEAR_CAP skill of its cap, where it has little left to queue. Then the cap it reaches.
-local NEAR_CAP = 5
+-- The other button: every step of the rank being leveled. Then that rank's cap.
 local function RankSteps(route)
-    local b, after = route.brackets[1], route.brackets[2]
+    local b = route.brackets[1]
     local cap = b and b.cap
-    local last = cap
-    if after and cap - (route.who.rank or 0) <= NEAR_CAP then last = after.cap end
     local out = {}
     for _, s in ipairs(route.steps) do
-        if s.recipeID and (s.bracket == cap or s.bracket == last) then out[#out + 1] = s end
+        if s.recipeID and s.bracket == cap then out[#out + 1] = s end
     end
-    return out, last
+    return out, cap
 end
 
 -- Redraws the window; what is held and what it costs are counted again.
@@ -642,11 +755,12 @@ function Panel:Update()
     f.recalc:SetShown(kept)
     f.kept:SetText(not kept and "" or route.saving and ("|cff40ff40" .. L["A new route would save about %s."]:format(Money(route.saving)) .. "|r")
         or ("|cff999999" .. L["Steps are kept while you work through the route."] .. "|r"))
-    local _, cap = RankSteps(route or { steps = {}, brackets = {}, who = {} })
+    local _, cap = RankSteps(route or { steps = {}, brackets = {} })
     f.queueRank:SetLabel(cap and L["Queue to Skill %d"]:format(cap) or L["Queue This Rank"])
     local can = route ~= nil and #NextSteps(route) > 0
     f.queueNext:SetActive(can)
     f.queueRank:SetActive(can)
+    f.addCraft:SetActive(route ~= nil)
     Paint()
 end
 
@@ -699,11 +813,17 @@ function Panel:Create()
         return items
     end)
     f.goal:SetPoint("TOPRIGHT", -UI.BAR_GUTTER, -36)
+    -- A choice's name, up to its colon (a full-width one in Chinese), in gold ahead of its gray description.
+    local function Choice(tip, text)
+        local wide, plain = text:find("\239\188\154", 1, true), text:find(":", 1, true)
+        local last = wide and (not plain or wide < plain) and wide + 2 or plain
+        tip:AddLine("|cffffd100" .. text:sub(1, last) .. "|r" .. text:sub(last + 1), 0.8, 0.8, 0.8, true)
+    end
     UI:Tooltip(f.goal, function(tip)
         tip:AddLine(L["Goal"], 1, 1, 1)
-        tip:AddLine(L["Cheapest: the route whose materials and recipes cost the least at your prices."], 0.8, 0.8, 0.8, true)
-        tip:AddLine(L["Most Profit: the route that leaves the most after selling what you make, each craft the best way (vendor, auction less the cut, or disenchanting when one of your characters can). Amounts in green with a plus are a gain. A craft's gain is counted for no more than two crafts per skill point, and not at all once a recipe takes more than four."], 0.8, 0.8, 0.8, true)
-        tip:AddLine(L["Fewest Crafts: the route with the fewest crafts, whatever they cost."], 0.8, 0.8, 0.8, true)
+        Choice(tip, L["Cheapest: the route whose materials and recipes cost the least at your prices."])
+        Choice(tip, L["Most Profit: the route that leaves the most after selling what you make, each craft the best way (vendor, auction less the cut, or disenchanting when one of your characters can). Amounts in green with a plus are a gain. A craft's gain is counted for no more than two crafts per skill point, and not at all once a recipe takes more than four."])
+        Choice(tip, L["Fewest Crafts: the route with the fewest crafts, whatever they cost."])
         if not FP.Prices:Available() then
             tip:AddLine(L["Cheapest and Most Profit need auction prices; without them the route is the one with the fewest crafts."], 1, 0.5, 0.3, true)
         end
@@ -765,23 +885,30 @@ function Panel:Create()
         f.scroll.barScrollTo(0)
         Panel:Invalidate()
     end)
-    f.recalc:SetPoint("BOTTOMRIGHT", -10, 80)
+    -- At their right, always there: a craft of the player's own choosing added to the route.
+    f.addCraft = UI:Button(f, L["Add Craft"], 90, 20, function()
+        if Panel.route then AskRecipe(Panel.route.who) end
+    end)
+    f.addCraft:SetPoint("BOTTOMRIGHT", -10, 80)
+    UI:Tooltip(f.addCraft, L["Manually add a craft to the route: something you were going to make anyway, like a bag or a piece of gear. The route is worked out again around it. Alt-click its step to remove it."], "ANCHOR_TOP")
+    f.recalc:SetPoint("RIGHT", f.addCraft, "LEFT", -6, 0)
     UI:Tooltip(f.recalc, L["Works the route out again from your skill now, at the prices now. Its steps may change, so materials you bought for later steps may no longer be needed."], "ANCHOR_TOP")
     f.kept = UI:Text(f, -1)
     f.kept:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 90)
     f.kept:SetPoint("RIGHT", f.recalc, "LEFT", -8, 0)
     f.kept:SetWordWrap(false)
 
-    f.queueNext = UI:Button(f, L["Queue Next Step"], 150, 24, function()
-        if Panel.route then QueueSteps(NextSteps(Panel.route)) end
-    end)
-    f.queueNext:SetPoint("BOTTOMLEFT", 10, 10)
-    UI:Tooltip(f.queueNext, L["Puts the next step's crafts on the Crafting Queue, with the steps right after it of the same recipe. The queue stops at the skill they end at, and at a rank's cap until you train."], "ANCHOR_TOP")
+    -- Left to right: the whole rank first, as the usual thing to queue, then the one step.
     f.queueRank = UI:Button(f, L["Queue This Rank"], 170, 24, function()
         if Panel.route then QueueSteps((RankSteps(Panel.route))) end
     end)
-    f.queueRank:SetPoint("LEFT", f.queueNext, "RIGHT", 8, 0)
-    UI:Tooltip(f.queueRank, L["Puts every step up to the rank's cap on the Crafting Queue, so the Shopping List and the Transfer Planner cover the whole rank in one trip. Within 5 skill of the cap, the next rank's steps too. Recipes still to learn are skipped by the queue until you learn them."], "ANCHOR_TOP")
+    f.queueRank:SetPoint("BOTTOMLEFT", 10, 10)
+    UI:Tooltip(f.queueRank, L["Puts every step up to the rank's cap on the Crafting Queue, so the Shopping List and the Transfer Planner cover the whole rank in one trip. Recipes still to learn are skipped by the queue until you learn them."], "ANCHOR_TOP")
+    f.queueNext = UI:Button(f, L["Queue Next Step"], 150, 24, function()
+        if Panel.route then QueueSteps(NextSteps(Panel.route)) end
+    end)
+    f.queueNext:SetPoint("LEFT", f.queueRank, "RIGHT", 8, 0)
+    UI:Tooltip(f.queueNext, L["Puts the next step's crafts on the Crafting Queue, with the steps right after it of the same recipe. The queue stops at the skill they end at. Steps past the rank's cap are left for after you train."], "ANCHOR_TOP")
 
     -- The skipped recipes, listed at the end of the route so they can be put back (as Recipe Scout's Show Ignored).
     f.showSkipped = UI:CheckBox(f)
@@ -829,6 +956,10 @@ end
 FP:RegisterEvent("TRADE_SKILL_CLOSE", function() followed = nil end)
 local function Changed() Panel:Invalidate() end
 FP:RegisterEvent("NEW_RECIPE_LEARNED", Changed)
+-- A craft of an added recipe is one less to hold a place for: the route is worked out again around what is left.
+FP:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, _, _, spellID)
+    if FP.Guide:Crafted(spellID) then Panel:Invalidate() end
+end, "player")
 FP:RegisterEvent("TRAIT_CONFIG_UPDATED", Changed)
 FP:RegisterEvent("TRAIT_NODE_CHANGED", Changed)
 FP:RegisterEvent("PLAYER_LEVEL_UP", function(_, level)

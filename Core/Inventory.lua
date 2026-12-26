@@ -134,12 +134,11 @@ function Inv:Withdraw(needs)
     return moved
 end
 
--- A weapon or armor piece of uncommon quality or better: what Disenchanting Mode may list. Which of them really can be
--- disenchanted is decided where they are listed (Core/Disenchant.lua). `info` is GetContainerItemInfo's.
+-- A weapon or armor piece of uncommon quality or better, or another item that can be disenchanted (DE:Kind): what
+-- Disenchanting Mode may list. Which of them really can be disenchanted is decided where they are listed
+-- (Core/Disenchant.lua). `info` is GetContainerItemInfo's.
 local function IsGear(info)
-    if not (info.quality and info.quality >= 2) then return false end
-    local classID = select(6, C_Item.GetItemInfoInstant(info.itemID))
-    return classID == 2 or classID == 4
+    return info.quality ~= nil and info.quality >= 2 and FP.Disenchant:Kind(info.itemID)
 end
 
 local function GUIDAt(bag, slot) return C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot)) end

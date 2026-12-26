@@ -95,7 +95,7 @@ local function MadeBy(missing, cover)
             local parts, qty = {}, 0
             for i, key in ipairs(keys) do
                 local recipes = {}
-                for j, u in ipairs(by[key].recipes) do recipes[j] = u.name .. " x" .. u.crafts end
+                for j, u in ipairs(by[key].recipes) do recipes[j] = u.crafts .. "x " .. u.name end
                 parts[i] = CharacterName(key) .. " (" .. table.concat(recipes, ", ") .. ")"
                 qty = qty + by[key].qty
             end
@@ -171,6 +171,31 @@ function Queue:Update()
     end
     f.skill:SetText(table.concat(reach, ", "))
     f.skillTotals = totals
+    -- What the queue's materials cost, over the expected skill; either takes the middle of the line alone.
+    local cost
+    if #data > 0 and FP.Prices:Available() then
+        cost = {}
+        cost.total, cost.missing, cost.unpriced = self:Cost(view)
+        if cost.total == 0 then cost = nil end
+    end
+    f.costInfo = cost
+    local costText = ""
+    if cost then
+        cost.shown = FP.db.ownedFree and cost.missing or cost.total
+        cost.sales, cost.unsold = self:Sales(view)
+        -- A profit only when something sells and every material has a price, as on the rows.
+        if cost.sales > 0 and cost.unpriced == 0 then cost.profit = cost.sales - cost.shown end
+        costText = L["Materials"] .. ": " .. FP.Prices:Format(cost.shown)
+        if cost.profit then
+            costText = costText .. "   " .. L[cost.profit >= 0 and "Profit" or "Loss"] .. ": "
+                .. RGBToColorCode(unpack(cost.profit >= 0 and UI.STATUS_COLORS.full or MISSING)) .. FP.Prices:Format(math.abs(cost.profit)) .. "|r"
+        end
+    end
+    f.cost:SetText(costText)
+    local both = cost and #reach > 0
+    f.cost:SetPoint("RIGHT", f, "BOTTOMRIGHT", -14, both and 93 or 86)
+    f.skill:SetPoint("RIGHT", f, "BOTTOMRIGHT", -14, both and 79 or 86)
+    f.status:SetPoint("RIGHT", f, "BOTTOMRIGHT", -22 - math.max(f.cost:GetStringWidth(), f.skill:GetStringWidth()), 86)
     local shown, offset = UI.PanelWindow(f, #data, ROW_H)
     f.empty:SetShown(#data == 0)
     for i, row in ipairs(f.rows) do
@@ -210,6 +235,8 @@ function Queue:Update()
             row.name:SetText(marks ~= "" and (marks .. " " .. name) or name)
             if row.unlearned then row.name:SetTextColor(0.5, 0.5, 0.5) else row.name:SetTextColor(unpack(diffColor or WHITE_RGB)) end
             row.icon:SetDesaturated(row.unlearned)
+            local shade = row.unlearned and 0.5 or 1
+            row.icon:SetVertexColor(shade, shade, shade)
             if not row.qty:HasFocus() then row.qty:SetText(q.qty) end
             row:Show()
         else
@@ -272,21 +299,42 @@ local function RowTooltip(row)
     -- The item it makes, as the recipe list shows it, under the recipe's name when it makes none (an enchant).
     if q.output then
         GameTooltip:SetItemByID(q.output.itemID)
-        GameTooltip:AddLine(" ")
+        FP.Tooltips:Window(GameTooltip)
     else
         GameTooltip:AddLine(q.name, 1, 1, 1)
     end
     UI:ShowTooltipIcon(q.icon)
-    RowDetail(row)
-    if not view and q.skillLine then UI.AddHint(GameTooltip, L["Click: open this recipe"]) end
+    RowDetail(row, q, view)
+    local Tips = FP.Tooltips
+    if not view and q.skillLine then Tips:Hint(Tips.HINT.open) end
     -- Only with somewhere known to go: with Questie, a waypoint can be asked for any recipe.
-    if CanWaypoint(row, q, view) and select(2, UI.SourceSummary(q.id)) then
-        UI.AddHint(GameTooltip, L["Right-click: set a waypoint"])
-    end
+    if CanWaypoint(row, q, view) and select(2, UI.SourceSummary(q.id)) then Tips:Hint(Tips.HINT.waypoint) end
+    Tips:Finish(GameTooltip)
 end
 
--- Its skill up plan, why it is marked, and what it still lacks from where.
-function RowDetail(row)
+-- What the row's crafts cost in materials and what selling them brings, the recipe panel's lines for the row's count
+-- (Queue:EntryCost, Queue:EntryProfit). Nothing without auction prices.
+local function RowCost(q, view)
+    if not FP.Prices:Available() then return end
+    local cost, unpriced = Queue:EntryCost(q, view)
+    GameTooltip:AddDoubleLine(L["Cost to Craft x%d"]:format(q.qty), FP.Prices:Format(cost), 1, 0.82, 0, 1, 1, 1)
+    if unpriced > 0 then
+        GameTooltip:AddLine(L["Some reagents have no price, so the real cost is higher."], 1, 0.5, 0.3, true)
+    elseif FP.db.ownedFree and not view then
+        GameTooltip:AddLine(L["Materials you hold are counted as free (Options, General, Costs)."], 0.6, 0.6, 0.6, true)
+    end
+    local r = Queue:EntryProfit(q, cost)
+    if r and r.status == "ok" and unpriced == 0 then
+        local c = r.profit >= 0 and UI.STATUS_COLORS.full or MISSING
+        GameTooltip:AddDoubleLine(L["Profit on x%d"]:format(q.qty), UI.ProfitMoney(r.profit), 1, 0.82, 0, c[1], c[2], c[3])
+    end
+    if q.auto then GameTooltip:AddLine(L["Made for another queued recipe."], 0.6, 0.6, 0.6, true) end
+end
+
+-- Its skill up plan, its cost and profit, why it is marked, and what it still lacks from where.
+-- Each list in the tooltip has its heading in the list's own color, and its lines a little in from it.
+local INDENT = "  "
+function RowDetail(row, q, view)
     local plan = row.plan
     if plan then
         local c = DIFF_COLORS[plan.difficulty] or WHITE_RGB
@@ -303,6 +351,7 @@ function RowDetail(row)
     if row.untilSkill then
         UI.AddHint(GameTooltip, L["From the Skill Up Route: crafted until skill %d, however many crafts that takes."]:format(row.untilSkill), true)
     end
+    RowCost(q, view)
     if row.enchant then
         GameTooltip:AddLine(L["Enchant"], 1, 1, 1)
         GameTooltip:AddLine(L["The queue plans and shops for this enchant's materials. Apply it with the Enchant button: each one applied comes off the queue."], 0.8, 0.8, 0.8, true)
@@ -312,41 +361,41 @@ function RowDetail(row)
         GameTooltip:AddLine(L["The queue skips this recipe until it is learned. Its materials are still planned and put on the shopping list."], 0.8, 0.8, 0.8, true)
     end
     if row.noTools then
-        GameTooltip:AddLine(L["Missing requirements:"], 1, 1, 1)
+        GameTooltip:AddLine(L["Missing requirements:"], MISSING[1], MISSING[2], MISSING[3])
         for _, name in ipairs(row.noTools) do
-            GameTooltip:AddLine(name, MISSING[1], MISSING[2], MISSING[3])
+            GameTooltip:AddLine(INDENT .. name, 1, 1, 1)
         end
     end
     if row.missing then
-        GameTooltip:AddLine(L["Missing materials:"], 1, 1, 1)
+        GameTooltip:AddLine(L["Missing materials:"], MISSING[1], MISSING[2], MISSING[3])
         for _, m in ipairs(row.missing) do
             local by = row.madeBy[m.itemID]
             local c = by and by.qty >= m.qty and COVERED or MISSING
-            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, c[1], c[2], c[3])
+            GameTooltip:AddDoubleLine(INDENT .. FP.ItemName(m.itemID), m.qty, 1, 1, 1, c[1], c[2], c[3])
         end
         for _, m in ipairs(row.missing) do
             local by = row.madeBy[m.itemID]
             if by then
-                GameTooltip:AddLine(L["%s: being made by %s"]:format(FP.ItemName(m.itemID), by.text), COVERED[1], COVERED[2], COVERED[3], true)
+                GameTooltip:AddLine(INDENT .. L["%s: being made by %s"]:format(FP.ItemName(m.itemID), by.text), COVERED[1], COVERED[2], COVERED[3], true)
             end
         end
     end
     if row.fromBank then
-        GameTooltip:AddLine(L["Needs from the bank:"], 1, 1, 1)
+        GameTooltip:AddLine(L["Needs from the bank:"], BANK[1], BANK[2], BANK[3])
         for _, m in ipairs(row.fromBank) do
-            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, BANK[1], BANK[2], BANK[3])
+            GameTooltip:AddDoubleLine(INDENT .. FP.ItemName(m.itemID), m.qty, 1, 1, 1, BANK[1], BANK[2], BANK[3])
         end
     end
     if row.fromMail then
-        GameTooltip:AddLine(L["Waiting in your mailbox:"], 1, 1, 1)
+        GameTooltip:AddLine(L["Waiting in your mailbox:"], MAIL[1], MAIL[2], MAIL[3])
         for _, m in ipairs(row.fromMail) do
-            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, MAIL[1], MAIL[2], MAIL[3])
+            GameTooltip:AddDoubleLine(INDENT .. FP.ItemName(m.itemID), m.qty, 1, 1, 1, MAIL[1], MAIL[2], MAIL[3])
         end
     end
     if row.fromAlts then
-        GameTooltip:AddLine(L["From your other characters (see the Transfer Planner):"], 1, 1, 1)
+        GameTooltip:AddLine(L["From your other characters (see the Transfer Planner):"], ALTS[1], ALTS[2], ALTS[3])
         for _, m in ipairs(row.fromAlts) do
-            GameTooltip:AddDoubleLine(FP.ItemName(m.itemID), m.qty, 1, 1, 1, ALTS[1], ALTS[2], ALTS[3])
+            GameTooltip:AddDoubleLine(INDENT .. FP.ItemName(m.itemID), m.qty, 1, 1, 1, ALTS[1], ALTS[2], ALTS[3])
         end
     end
 end
@@ -434,7 +483,6 @@ end
 local function BuildStatus(f)
     -- The skill the whole queue should reach, per profession, at the right of the status line.
     f.skill = UI:Text(f, -1)
-    f.skill:SetPoint("RIGHT", f, "BOTTOMRIGHT", -14, 86)
     f.skill:SetJustifyH("RIGHT")
     -- A text takes no mouse, so a frame over it shows what it means.
     local skillHover = CreateFrame("Frame", nil, f)
@@ -459,11 +507,45 @@ local function BuildStatus(f)
             tip:AddLine(L["%d queued recipe(s) not learned yet are not counted."]:format(unlearned), 1, 0.82, 0, true)
         end
     end, "ANCHOR_TOP")
+    -- What the whole queue's materials cost, at the right too (Queue:Update places the two).
+    f.cost = UI:Text(f, -1)
+    f.cost:SetJustifyH("RIGHT")
+    local costHover = CreateFrame("Frame", nil, f)
+    costHover:SetAllPoints(f.cost)
+    costHover:EnableMouse(true)
+    UI:Tooltip(costHover, function(tip)
+        local c, P = f.costInfo, FP.Prices
+        if not c then return false end
+        tip:AddLine(L["Materials"], 1, 1, 1)
+        tip:AddLine(L["What the materials for the whole queue cost. What one queued recipe makes for another is not counted twice."], 0.8, 0.8, 0.8, true)
+        tip:AddLine(" ")
+        tip:AddDoubleLine(L["All Materials"], P:Format(c.total), 1, 0.82, 0, 1, 1, 1)
+        tip:AddDoubleLine(L["Already Held"], P:Format(c.total - c.missing), 1, 0.82, 0, 1, 1, 1)
+        tip:AddDoubleLine(L["Still to Buy"], P:Format(c.missing), 1, 0.82, 0, 1, 1, 1)
+        if c.sales > 0 or c.unsold > 0 then
+            tip:AddLine(" ")
+            if c.sales > 0 then tip:AddDoubleLine(L["Auction Sales After the 5% Cut"], P:Format(c.sales), 1, 0.82, 0, 1, 1, 1) end
+            if c.profit then
+                local color = c.profit >= 0 and UI.STATUS_COLORS.full or MISSING
+                tip:AddDoubleLine(L[c.profit >= 0 and "Profit" or "Loss"], P:Format(math.abs(c.profit)), 1, 0.82, 0, color[1], color[2], color[3])
+            end
+            if c.unsold > 0 then
+                tip:AddLine(L["%d item(s) the queue makes are soulbound or have no auction price, and count for nothing."]:format(c.unsold), 0.8, 0.8, 0.8, true)
+            end
+        end
+        tip:AddLine(" ")
+        if c.unpriced > 0 then tip:AddLine(L["Some reagents have no price, so the real cost is higher."], 1, 0.5, 0.3, true) end
+        if FP.db.ownedFree then
+            tip:AddLine(L["Materials you hold are counted as free (Options, General, Costs)."], 0.6, 0.6, 0.6, true)
+        end
+        tip:AddLine(L["The cheapest of the vendor price, the auction price and the cost of crafting it."], 0.6, 0.6, 0.6, true)
+        local scan = P:ScanText()
+        if scan then tip:AddLine(scan) end
+    end, "ANCHOR_TOP")
     -- A long status takes a second line. Both texts hang on their middle, so two lines spread into the gaps above
     -- and below the one line: between the buttons under it and the list over it.
     f.status = UI:Text(f, -1)
     f.status:SetPoint("LEFT", f, "BOTTOMLEFT", 14, 86)
-    f.status:SetPoint("RIGHT", f.skill, "LEFT", -8, 0)
     f.status:SetWordWrap(true)
     f.status:SetMaxLines(2)
 end

@@ -5,21 +5,26 @@ local Tips = FP.Tooltips
 
 -- The options' tooltip previewer: a real tooltip docked to the right of the Options window while a Tooltips page is
 -- open, drawn by the same code as in game, so every setting shows as it changes. It shows a reagent (Linen Cloth),
--- gear (disenchant results: the first piece in your bags that can be disenchanted, or Shadowfang), a shopping list row
--- or a learned recipe's row in the recipe list (Bolt of Linen Cloth). The queue and alts are made up (you and your first
--- other character of this faction), so every block shows even with nothing queued. The Disenchant Results and Recipes
--- pages switch to the sample their settings change.
+-- gear (Red Linen Robe, for the disenchant results), a shopping list row, a learned recipe's row in the recipe list
+-- (Bolt of Linen Cloth), an item that teaches a recipe (Pattern: Red Linen Robe), a Waylaid Crate and a Craftsman's
+-- Writ (their numbers are real). Every sample is a fixed item, shown by its id and never from the bags, so it looks
+-- the same on every character: a piece in the bags may be soulbound, which changes what its tooltip says.
+-- The queue and alts are made up (you and your first other character of this faction), so every part shows even
+-- with nothing queued. The Disenchant Results and Recipes pages switch to the sample their settings change.
 
 local Preview = {}
 Tips.Preview = Preview
 
-local SAMPLES = { "reagent", "gear", "shop", "recipe" }
+local SAMPLES = { "reagent", "gear", "shop", "recipe", "pattern", "crate", "writ" }
 local SAMPLE_LABELS = { reagent = "Reagent (Linen Cloth)", gear = "Disenchantable Gear", shop = "Shopping List Row",
-    recipe = "Learned Recipe (Bolt of Linen Cloth)" }
+    recipe = "Learned Recipe (Bolt of Linen Cloth)", pattern = "Recipe Item (Pattern: Red Linen Robe)" }
 -- The sample a page opens on: the one its settings change.
-local PAGE_SAMPLES = { tt_disenchant = "gear", tt_recipes = "recipe" }
+local PAGE_SAMPLES = { tt_disenchant = "gear", tt_recipes = "recipe", tt_lines = "shop" }
 local REAGENT = 2589 -- Linen Cloth
-local GEAR = 1482 -- Shadowfang, when nothing in your bags can be disenchanted
+local GEAR = 2572 -- Red Linen Robe: what the pattern sample teaches, uncommon and not bound until it is worn
+local PATTERN = 2598 -- Pattern: Red Linen Robe
+local CRATE = 248684 -- Waylaid Crate: Apprentice Textiles
+local WRIT = 264013 -- Craftsman's Writ: Lesser Mana Potion
 -- Made-up queued recipes that use it: Bolt of Linen Cloth and Heavy Linen Bandage (2 each), Linen Bandage (1 each).
 local BOLT, HEAVY_BANDAGE, BANDAGE = 2996, 2581, 1251
 local BOLT_RECIPE = 2963 -- the Bolt of Linen Cloth recipe, for the recipe sample
@@ -63,33 +68,36 @@ local function Data()
     local cover = alt and { need = 177, made = 40, by = { [altKey] = { qty = 40, recipes = {
         { name = FP.ItemName(REAGENT), crafts = 40 },
     } } } } or nil
-    local craftsInto = { { name = FP.ItemName(BOLT), need = 20, amount = 40, recipes = {
+    local craftsInto = { { name = FP.ItemName(BOLT), icon = C_Item.GetItemIconByID(BOLT), need = 20, amount = 40, recipes = {
         { name = C_Spell.GetSpellName(BOLT_RECIPE) or FP.ItemName(BOLT), who = FP.Alts:Label(me) },
     } } }
     local queued = alt and 137 or 102
-    return { key = holdKey, itemID = REAGENT, unit = 65, alts = alts, plan = plan,
-        queue = { row = { needed = queued, queue = queued, toBuy = 27 }, groups = groups, cover = cover, craftsInto = craftsInto } }
+    -- Who knows the pattern sample's recipe: you do, and the alt lacks the skill.
+    local recipeWho = { known = { { label = FP.Alts:Label(me), class = me.class } }, could = {}, later = {} }
+    if alt then recipeWho.later[1] = { label = FP.Alts:Label(alt), class = alt.class, rank = 15, need = 25 } end
+    return { key = holdKey, itemID = REAGENT, unit = 65, alts = alts, plan = plan, recipeWho = recipeWho,
+        queue = { row = { needed = queued, queue = queued, mine = 0, toBuy = 27, cost = 1755 }, groups = groups, cover = cover, craftsInto = craftsInto } }
 end
 
--- The first item in your bags that can be disenchanted.
-local function BagGear()
-    for _, bag in ipairs(FP.Inv:CarriedBags()) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info then
-                local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(info.itemID)
-                if quality and FP.Disenchant:TableFor(info.itemID, classID, quality, level) then return bag, slot end
-            end
-        end
-    end
+-- The item a sample shows on a tooltip of the game's.
+local SAMPLE_ITEMS = { reagent = REAGENT, gear = GEAR, pattern = PATTERN, crate = CRATE, writ = WRIT }
+
+-- A sample's name in the drop list: the crate's and the writ's are their items' names.
+local function SampleLabel(s)
+    if s == "crate" or s == "writ" then return FP.ItemName(SAMPLE_ITEMS[s]) end
+    return L[SAMPLE_LABELS[s]]
 end
 
 function Preview:Update()
     if not (panel and panel:IsShown()) then return end
+    Tips:Watch(panel, true) -- the sample follows the detail key
     local data = Data()
+    local order = sample == "crate" or sample == "writ"
+    data.orders = order
     local shop = sample == "shop"
-    -- A shopping list row writes its own queue lines and hint line, as in game.
-    panel.ownQueueLines, panel.ownHints = shop, shop
+    -- These samples stand for the game's tooltips, whose group ends with the addon's blocks; a row of the addon's
+    -- own goes on adding lines to it.
+    data.game = sample == "reagent" or sample == "gear" or sample == "pattern" or order
     tip:SetOwner(panel, "ANCHOR_NONE")
     -- A tooltip draws in the TOOLTIP strata, over the options' dropdown menus: keep it with the Options window.
     tip:SetFrameStrata(panel:GetFrameStrata())
@@ -98,25 +106,20 @@ function Preview:Update()
     tip:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, -4)
     Tips.preview = data
     if shop then
-        FP.Shop:FillRowTooltip({ itemID = REAGENT, queue = data.queue.row.queue, mine = 0, plan = data.plan, cover = data.queue.cover,
-            preview = { unit = data.unit, alts = data.alts, vendor = L["Nearest Trade Goods Vendor"] } }, tip)
+        data.vendor = L["Nearest Trade Goods Vendor"]
+        FP.Shop:FillRowTooltip({ itemID = REAGENT, plan = data.plan }, tip)
     elseif sample == "recipe" then
         -- Made up as well: what needs the profession open. 66 Linen Cloth on the alt makes 33 bolts.
         local e = { id = BOLT_RECIPE, name = FP.ItemName(BOLT), learned = true, difficulty = 1 }
-        UI.FillRecipeTooltip(e, tip, { itemID = BOLT, chance = 0.6, reagents = 1, satisfied = 1, bags = 4, bank = 7,
-            alts = 33, source = { trainers = { { npc = "Mira Silkweaver" } } } })
-    elseif sample == "gear" then
-        local bag, slot = BagGear()
-        if bag then
-            tip:SetBagItem(bag, slot)
-        else
-            -- Its item info may not be loaded yet: the disenchant lines need it, so draw again once it is.
-            local item = Item:CreateFromItemID(GEAR)
-            if not item:IsItemDataCached() then item:ContinueOnItemLoad(function() Preview:Update() end) end
-            tip:SetItemByID(GEAR)
-        end
+        data.recipe = { itemID = BOLT, chance = 0.6, reagents = 1, satisfied = 1, bags = 4, bank = 7, alts = 33 }
+        data.source = { trainers = { { npc = "Mira Silkweaver" } } }
+        UI.FillRecipeTooltip(e, tip)
     else
-        tip:SetItemByID(REAGENT)
+        -- Its item info may not be loaded yet: the parts need it, so draw again once it is.
+        local id = SAMPLE_ITEMS[sample]
+        local item = Item:CreateFromItemID(id)
+        if not item:IsItemDataCached() then item:ContinueOnItemLoad(function() Preview:Update() end) end
+        tip:SetItemByID(id)
     end
     Tips.preview = nil
     tip:Show()
@@ -132,10 +135,10 @@ local function Build(options)
     title:SetText(L["Preview"])
     title:SetTextColor(1, 0.82, 0)
 
-    local dd = UI:Dropdown(panel, PANEL_W - 20, 24, function() return L[SAMPLE_LABELS[sample]] end, function()
+    local dd = UI:Dropdown(panel, PANEL_W - 20, 24, function() return SampleLabel(sample) end, function()
         local items = {}
         for _, s in ipairs(SAMPLES) do
-            items[#items + 1] = { text = L[SAMPLE_LABELS[s]], checked = sample == s, onSelect = function()
+            items[#items + 1] = { text = SampleLabel(s), checked = sample == s, onSelect = function()
                 sample = s
                 panel.dropdown:Sync()
                 Preview:Update()
@@ -154,15 +157,28 @@ local function Build(options)
     end)
     hold.label = UI:Text(panel, 0)
     hold.label:SetPoint("LEFT", hold, "RIGHT", 4, 0)
+    UI:Tooltip(hold, function(t)
+        t:AddLine(L["Keeps the sample in its %s view without holding the key."]:format(Tips:KeyName()), 1, 1, 1, true)
+    end)
     panel.hold = hold
 
     tip = CreateFrame("GameTooltip", "ProfessionsForeverTooltipPreview", panel, "GameTooltipTemplate")
-    panel:SetScript("OnHide", function() tip:Hide() end)
+    panel:SetScript("OnHide", function()
+        tip:Hide()
+        Tips:Watch(panel, false)
+    end)
     -- Item names and the detail key arrive or change: draw it again.
     Tips.onRefresh[#Tips.onRefresh + 1] = function() Preview:Update() end
 end
 
--- From the Options window when a page is picked or it opens: shown while a Tooltips page is.
+-- The sample to show, from the layouts' builder when one of its tabs opens.
+function Preview:SetSample(s)
+    sample = s
+    self:Refresh()
+end
+
+-- From the Options window when a page is picked or it opens: shown while a Tooltips page is. The Layout page shows
+-- its open tab's sample.
 function Preview:Sync(page)
     local show = page and (page.key == "tooltips" or page.parent == "tooltips")
     if not show then
@@ -170,12 +186,13 @@ function Preview:Sync(page)
         return
     end
     if not panel then Build(FP.Options.frame) end
-    sample = PAGE_SAMPLES[page.key] or sample
+    sample = page.key == "tt_layout" and Tips.Builder:Sample() or PAGE_SAMPLES[page.key] or sample
     panel:Show()
     self:Refresh()
 end
 
 -- After any option changes (an options refresher): the Hold box names the detail key, and the sample is drawn again.
+-- The sample follows the key itself too; the box keeps its view up while you look at it.
 function Preview:Refresh()
     if not (panel and panel:IsShown()) then return end
     panel.dropdown:Sync()

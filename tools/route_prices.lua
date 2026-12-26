@@ -10,7 +10,9 @@
 -- Each variant's route is set against today's.
 --
 -- Usage: luajit tools/route_prices.lua <path to Auctionator.lua in the account's SavedVariables> [skill line ID] [from]
---        [item IDs to leave without an auction price, with commas between]
+--        [item IDs to leave without an auction price, with commas between, or 0 for none] [recipe ID:crafts ...]
+--   Each "recipe ID:crafts" adds that many crafts of the recipe to the route, as Add Craft does in the game; the
+--   route's steps are then listed and the variants of the parts rule are left out.
 local root = (arg[0]:match("^(.*)/tools/[^/]*$") or ".")
 local saved = arg[1] or error("give the path to Auctionator.lua (WTF/Account/<account>/SavedVariables)", 0)
 
@@ -147,7 +149,7 @@ local FP, NAMES, Name = dofile(root .. "/tools/route_env.lua")(root, function(FP
     FP.CODE = { bad = "", dim = "" }
     FP.MAX_SKILL = 300
     FP.db = { useAuctionator = true, priceCrafted = true, priceAge = false, ownedFree = false, guidePlans = {},
-        guideSkipped = {}, guideCurrent = {} }
+        guideSkipped = {}, guideAdded = {}, guideCurrent = {} }
     function FP:RegisterEvent() end
     function FP:Changed() end
     Load("Data/Items.lua")
@@ -161,6 +163,48 @@ local FP, NAMES, Name = dofile(root .. "/tools/route_env.lua")(root, function(FP
     FP.Waypoint.RecipeItemsOf = function() return {} end
     FP.Waypoint.RankBook = function() end
     FP.Waypoint.RankPrice = function() end
+    -- Waypoints/WaypointVendors.lua needs the game; these are its vendor answers from the shipped vendors alone (no
+    -- recordings of the character's own), for the Alliance character the routes are worked out for.
+    Load("Data/VendorPrices.lua")
+    local function NoLimit(v, key)
+        if v.noLimit and v.noLimit:find(key, 1, true) then return true end
+        if v.limited and v.limited:find(key, 1, true) then return false end
+        if v.full and not (v.items or ""):find(key, 1, true) then return false end
+        return (v.classicStock or ""):find(key, 1, true) ~= nil and not (v.classicLimited or ""):find(key, 1, true)
+    end
+    local unlimited, seenPrices = {}, {}
+    function FP.Waypoint:SoldWithoutLimit(itemID)
+        if unlimited[itemID] == nil then
+            unlimited[itemID] = false
+            local key = "," .. itemID .. ","
+            for _, v in pairs(FP.NpcData.vendors) do
+                if v.alliance and NoLimit(v, key) then unlimited[itemID] = true break end
+            end
+        end
+        return unlimited[itemID]
+    end
+    function FP.Waypoint:VendorPrice(itemID)
+        local price = seenPrices[itemID]
+        if price == nil then
+            price = false
+            local key, find = "," .. itemID .. ",", "," .. itemID .. ":([%d.]+),"
+            for _, v in pairs(FP.NpcData.vendors) do
+                local copper = v.prices and tonumber(v.prices:match(find))
+                if copper and not (price and price <= copper) and v.alliance and (FP.RecipeItems[itemID] or NoLimit(v, key)) then
+                    price = copper
+                end
+            end
+            seenPrices[itemID] = price
+        end
+        return price or nil
+    end
+    function FP.Waypoint:VendorServes(npcId)
+        local v = FP.NpcData.vendors[npcId]
+        return v ~= nil and v.alliance == true
+    end
+    -- A character with no discount anywhere: full prices.
+    function FP.Waypoint:VendorShare() return 1 end
+    function FP.Waypoint:ItemShare() return 1 end
 end, Patch)
 
 local itemNames = {}
@@ -186,7 +230,7 @@ local function Run(skillLine, from, cap, needPrice, raw)
     Flush()
     local route = FP.Guide:For({ skillLine = skillLine, rank = from, maxRank = 0, bonus = 0,
         known = function(id) return knows[id] or false end, hasSpec = function() return false end }, "cheapest", true)
-    local r = { cost = route.cost, unpriced = route.unpriced, parts = {}, bring = {}, missing = {}, crafts = 0 }
+    local r = { cost = route.cost, unpriced = route.unpriced, parts = {}, bring = {}, missing = {}, crafts = 0, steps = route.steps }
     for _, s in ipairs(route.steps) do
         if s.recipeID then r.crafts = r.crafts + s.count end
         if s.kind == "part" and s.extra and not s.tool then r.parts[s.recipeID] = (r.parts[s.recipeID] or 0) + s.count end
@@ -215,6 +259,17 @@ local VARIANTS = {
     { label = "no price, made from raw materials only, priced or not", raw = "any" },
 }
 
+-- The crafts the command line adds to the route ([recipe ID] = crafts), nil without any.
+local ADDED
+for i = 5, #arg do
+    local id, crafts = arg[i]:match("^(%d+):(%d+)$")
+    if id then
+        ADDED = ADDED or {}
+        ADDED[tonumber(id)] = tonumber(crafts)
+    end
+end
+FP.db.guideAdded.sim = ADDED
+
 local function Report(skillLine, from)
     local base = Run(skillLine, from)
     print(("== %s from %d: %s%s, %d crafts"):format(NAMES[skillLine] or skillLine, from, Money(base.cost),
@@ -236,7 +291,15 @@ local function Report(skillLine, from)
         local item = FP.RecipeOutputs[id]
         print(("   part: %5d x %s%s"):format(base.parts[id], Name(id), FP.Prices:BuyUnit(item) and "" or "  [no price to buy at]"))
     end
-    for _, v in ipairs(VARIANTS) do
+    if ADDED then
+        for _, s in ipairs(base.steps) do
+            if s.recipeID then
+                print(("   %3d - %3d %4d x %s%s  %s"):format(s.from, s.to, s.count, Name(s.recipeID),
+                    s.added and "  (added)" or s.kind == "part" and "  (parts)" or "", s.cost and Money(s.cost) or "no price"))
+            end
+        end
+    end
+    for _, v in ipairs(ADDED and {} or VARIANTS) do
         local r = Run(skillLine, from, v.cap, v.needPrice, v.raw)
         local lines = {}
         for _, id in ipairs(Sorted(base.parts, Name)) do

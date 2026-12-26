@@ -8,6 +8,12 @@ FP.Cooldowns = Cooldowns
 -- cooldown length and shared category). readyAt is a server timestamp, 0 once seen ready, so nothing is read from
 -- the game again for it until the profession is next opened or the recipe is cast. `ignored` entries are the ones the
 -- user turned off.
+--
+-- An item whose use has a cooldown (the Salt Shaker) is tracked the same way under its use spell's ID, which the data
+-- lists with the item's ID (Data[id][4]) and the skill using it asks for (Data[id][5]). Its cooldown is the item's,
+-- which the game tells at any time, so it is tracked while the character has that skill in its profession, whether
+-- it holds the item or not (Probe, at login, and when the item is used). Below that skill it is listed as not seen
+-- yet, as an unlearned recipe is.
 
 local Data = FP.CooldownData
 local floor, max = math.floor, math.max
@@ -40,6 +46,13 @@ end
 -- or a reading that can't be right. False leaves what is stored alone; the next scan or cast reads it again. The recipe
 -- call needs the profession open; the spell cooldown is the fallback for a recipe cast from a macro with the window closed.
 local function ReadRemaining(recipeID)
+    local d = Data[recipeID]
+    if d and d[4] then
+        local start, duration = C_Container.GetItemCooldown(d[4])
+        if issecretvalue(start) or issecretvalue(duration) then return false end
+        if not start or start == 0 or duration <= MIN_SPELL_COOLDOWN then return nil end
+        return Plausible(recipeID, start + duration - GetTime())
+    end
     local ok, cooldown, _, charges = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
     if ok and (issecretvalue(cooldown) or issecretvalue(charges)) then return false end
     if ok and cooldown then
@@ -109,6 +122,25 @@ function Cooldowns.Format(seconds)
     if h > 0 then return m > 0 and L["%dh %dm"]:format(h, m) or L["%dh"]:format(h) end
     if m > 0 then return L["%dm"]:format(m) end
     return L["<1m"]
+end
+
+-- The item whose use this entry is, and the skill using it asks for; nil for a recipe.
+function Cooldowns.ItemID(id)
+    local d = Data[id]
+    if d then return d[4], d[5] end
+end
+
+-- The skill it takes before the cooldown can be used: what an item's use asks, or what learning the recipe asks
+-- (its recipe item's or its trainer's; nil where nothing says).
+function Cooldowns.RequiredSkill(id)
+    local d = Data[id]
+    if d and d[5] then return d[5] end
+    return FP.Guide:RequiredSkill(id)
+end
+
+-- Name and icon for an item's entry: its use spell's name (the item's own may not be loaded yet) and the item's icon.
+local function ItemSource(id)
+    return { name = C_Spell.GetSpellName(id), icon = C_Item.GetItemIconByID(Data[id][4]) }
 end
 
 -- The recipe's cooldown in seconds, nil when the data doesn't know it.
@@ -191,7 +223,7 @@ end
 -- cooldown of every recipe sharing its category. The cooldown may not be set the moment the cast succeeds, so it is
 -- read again shortly after.
 function Cooldowns:OnCast(spellID)
-    if not (FP.Recipes.byID[spellID] or Entry(spellID)) then return end
+    if not (FP.Recipes.byID[spellID] or Entry(spellID) or Cooldowns.ItemID(spellID)) then return end
     local ids, category = { spellID }, Data[spellID] and Data[spellID][3]
     if category then
         wipe(ids)
@@ -205,7 +237,7 @@ function Cooldowns:OnCast(spellID)
         local changed
         for _, id in ipairs(ids) do
             local e = FP.Recipes.byID[id]
-            local src = e and e.learned and e or mine[id]
+            local src = e and e.learned and e or mine[id] or Cooldowns.ItemID(id) and ItemSource(id)
             local remaining = src and ReadRemaining(id)
             if remaining and Observe(mine, id, src, remaining, e and (OpenProfession()) or nil) then changed = true end
         end
@@ -225,7 +257,19 @@ function Cooldowns:Probe()
     local changed = self:RepairSaved()
     for id, d in pairs(Data) do
         local info = IsPlayerSpell(id) and C_Spell.GetSpellInfo(id)
-        if info and info.name then
+        if d[4] then
+            -- An item: tracked while the character has the skill to use it, with the item or without, so they
+            -- know of it. Its cooldown can be read at any time, so "no cooldown" marks it ready.
+            local prof = FP:Profession(d[2])
+            if prof and prof.rank >= d[5] then
+                if Observe(mine, id, ItemSource(id), ReadRemaining(id), C_TradeSkillUI.GetTradeSkillDisplayName(d[2])) then
+                    changed = true
+                end
+            elseif mine[id] then
+                mine[id] = nil -- the profession is gone
+                changed = true
+            end
+        elseif info and info.name then
             local src = { name = info.name, icon = info.iconID }
             local remaining = ReadRemaining(id)
             if (remaining or not mine[id]) and Observe(mine, id, src, remaining, C_TradeSkillUI.GetTradeSkillDisplayName(d[2])) then
@@ -271,7 +315,7 @@ end
 -- Characters with tracked cooldowns, the current one first: { key, rec, ready, readyNames, entries }. Entries are
 -- { id, name, icon, prof, readyAt, remaining }, ready ones first, then soonest. `ready` counts recipes sharing a
 -- cooldown category once, and `readyNames` names those groups ("Transmute (9)"). The current character also lists every other recipe of its own professions in the data, last,
--- flagged `unknown` (not seen yet), so no cooldown of theirs is ever missing from the tracker.
+-- flagged `unknown` (not seen yet), with the skill each takes, so no cooldown of theirs is ever missing from the tracker.
 -- Kept for as long as the data, the second and Show Ignored stand: the footer, the quick buttons and the window ask
 -- for it in the same redraw. Treat it as read-only.
 local listed, listedAt, listedNow, listedIgnored
@@ -302,10 +346,16 @@ function Cooldowns:List()
             end
             if key == me then
                 for id, d in pairs(Data) do
-                    if FP:Profession(d[2]) and not (rec.cooldowns and rec.cooldowns[id]) then
+                    -- An item's use is among them until the character has the skill it asks for (Probe tracks it then).
+                    -- `need` is the skill it takes and `short` whether the character is still below it.
+                    local prof = FP:Profession(d[2])
+                    if prof and not (rec.cooldowns and rec.cooldowns[id]) then
                         local info = C_Spell.GetSpellInfo(id)
                         if info and info.name then
-                            entries[#entries + 1] = { id = id, name = info.name, icon = info.iconID, unknown = true,
+                            local need = Cooldowns.RequiredSkill(id)
+                            entries[#entries + 1] = { id = id, name = info.name, unknown = true,
+                                need = need, short = need ~= nil and prof.rank < need,
+                                icon = d[4] and C_Item.GetItemIconByID(d[4]) or info.iconID,
                                 prof = C_TradeSkillUI.GetTradeSkillDisplayName(d[2]), remaining = 0 }
                         end
                     end

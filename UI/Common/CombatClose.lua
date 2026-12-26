@@ -7,16 +7,23 @@ function UI.CombatBlocked(w)
 end
 
 -- A secure handler hides the registered windows as combat starts; the restricted environment may hide protected
--- frames, and the windows can't be shown again until combat ends.
+-- frames, and the windows can't be shown again until combat ends. It says so first (BeforeClose), while they are all
+-- still up, so the main window is minimized rather than closed (UI/Minimize.lua).
 local closer = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
 closer:SetAttribute("numFrames", 0)
 closer:SetAttribute("_onstate-combat", [[
     if newstate ~= "in" then return end
+    self:CallMethod("BeforeClose")
     for i = 1, self:GetAttribute("numFrames") do
         local frame = self:GetFrameRef("frame" .. i)
         if frame then frame:Hide() end
     end
 ]])
+-- Registering the driver runs the handler at once, so a reload in combat calls this before UI/Minimize.lua has loaded;
+-- no window exists yet, so there is nothing to minimize.
+function closer.BeforeClose()
+    if UI.CombatMinimize then UI:CombatMinimize() end
+end
 RegisterStateDriver(closer, "combat", "[combat] in; out")
 
 local pending = {}

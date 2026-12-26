@@ -48,17 +48,18 @@ local function CreateIcon(d, c)
     -- How many items one craft makes ("2", or "2-4" for a range), in the icon's corner as in Blizzard's window.
     d.iconCount = UI:Text(d.iconHit, 1, "RIGHT")
     d.iconCount:SetPoint("BOTTOMRIGHT", d.icon, "BOTTOMRIGHT", -2, 2)
-    d.iconHit:SetScript("OnEnter", function(s)
+    UI:Tooltip(d.iconHit, function(tip)
         local recipe = SelectedRecipe()
-        if not recipe then return end
-        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        if not recipe then return false end
+        local Tips = FP.Tooltips
         local output = FP.Recipes:OutputInfo(recipe.id)
-        if output and output.hyperlink then GameTooltip:SetHyperlink(output.hyperlink)
-        elseif output and output.itemID then GameTooltip:SetItemByID(output.itemID)
-        else GameTooltip:AddLine(recipe.name, 1, 1, 1) end
-        GameTooltip:AddLine(recipe.name, 1, 0.82, 0)
-        if PreviewLink(recipe.id) then UI.AddHint(GameTooltip, L["Ctrl-click: preview"]) end
-        GameTooltip:Show()
+        if output and output.hyperlink then tip:SetHyperlink(output.hyperlink)
+        elseif output and output.itemID then tip:SetItemByID(output.itemID)
+        else tip:AddLine(recipe.name, 1, 1, 1) end
+        Tips:Window(tip)
+        Tips:Header(tip, recipe.name)
+        if PreviewLink(recipe.id) then Tips:Hint(Tips.HINT.preview) end
+        Tips:Finish(tip)
         UI:ShowTooltipIcon(recipe.icon)
     end)
     d.iconHit:SetScript("OnMouseUp", function(_, button)
@@ -67,7 +68,6 @@ local function CreateIcon(d, c)
         if UI.LinkOrTrack(output and output.hyperlink or C_TradeSkillUI.GetRecipeLink(FP.selected), SelectedRecipe()) then return end
         if IsControlKeyDown() then UI.PreviewRecipe(FP.selected) end
     end)
-    d.iconHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- The three craftable-count tiles at the top right.
@@ -91,7 +91,8 @@ local function CreateTiles(d, c)
                 tip:AddLine(L["Bank contents last scanned %s"]:format(date("%Y-%m-%d %H:%M", FP.chardb.bankTime)), 0.6, 0.6, 0.6)
             end
             if s.isBank and FP.Waypoint:NavAvailable() then
-                UI.AddHint(tip, L["Right-click: waypoint to the nearest banker"])
+                FP.Tooltips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to the nearest banker"])
+                FP.Tooltips:Finish(tip)
             end
         end, "ANCHOR_BOTTOM")
         return t
@@ -159,9 +160,18 @@ local function CreateHeaderText(d, c)
     d.skillStrip:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -3)
     d.skillStrip:SetPoint("RIGHT", d.statBags, "LEFT", -9, 0)
 
+    -- Tools the recipe needs, colored by where they are: with the skill it needs, above where it comes from.
+    -- UpdateDetailHeader puts it under the skill strip when that shows.
+    d.tools = UI:Text(c, -1)
+    d.tools:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
+    d.tools:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
+    d.tools:SetJustifyH("LEFT")
+    d.tools:SetWordWrap(true)
+    d.tools:SetMaxLines(2)
+
     -- Where the recipe is learned from (a learned one too with the Tooltips option on); hover for the details.
     d.source = UI:Text(c, -1)
-    d.source:SetPoint("TOPLEFT", d.sub, "BOTTOMLEFT", 0, -2)
+    d.source:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -2)
     d.source:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.source:SetJustifyH("LEFT")
     d.source:SetWordWrap(false)
@@ -169,30 +179,40 @@ local function CreateHeaderText(d, c)
     d.sourceHit:SetAllPoints(d.source)
     d.sourceHit:SetFrameLevel(c:GetFrameLevel() + 2)
     d.sourceHit:EnableMouse(true)
-    UI:Tooltip(d.sourceHit, function()
+    UI:Tooltip(d.sourceHit, function(tip)
         local recipe = SelectedRecipe()
         if not (recipe and UI.ShowsSource(recipe)) then return false end
-        UI.AddSourceLines(recipe.id, recipe.learned)
+        local Tips = FP.Tooltips
+        if d.sources:IsShown() then Tips:Hint(Tips.HINT.sources) end
+        if UI.AddSourceLines(recipe.id, recipe.learned, tip) then Tips:Hint(Tips.HINT.waypoint) end
+        Tips:Finish(tip)
     end)
-    -- Right-click: a waypoint to where a recipe not learned yet is learned, as on its row in the list.
+    -- Click: the Sources flyout, as the button beside the line. Right-click: a waypoint to where a recipe not
+    -- learned yet is learned, as on its row in the list.
     d.sourceHit:SetScript("OnMouseUp", function(_, button)
         local recipe = SelectedRecipe()
-        if button == "RightButton" and recipe and not recipe.learned and FP.Waypoint:Available(recipe.id) then
+        if not recipe then return end
+        if button == "LeftButton" then
+            if d.sources:IsShown() then UI:ToggleSources(recipe.id, d.sources) end
+        elseif button == "RightButton" and not recipe.learned and FP.Waypoint:Available(recipe.id) then
             FP.Waypoint:ForRecipe(recipe.id)
         end
     end)
-
-    -- Tools the recipe needs, colored by where they are.
-    d.tools = UI:Text(c, -1)
-    d.tools:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -2)
-    d.tools:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
-    d.tools:SetJustifyH("LEFT")
-    d.tools:SetWordWrap(true)
-    d.tools:SetMaxLines(2)
+    -- The Sources flyout (Panels/Sources.lua), which drops down from this button: every source of the recipe, each
+    -- with its own waypoint. Under the tools line at the panel's left edge, in line with the icon: the text column
+    -- starts the icon's width and its gap further right. UpdateDetailHeader starts the source line after it for a
+    -- recipe that has any; lit while the flyout shows this recipe.
+    UI.SOURCES_LEFT, UI.SOURCES_GAP = -(d.icon:GetWidth() + 8), 4
+    d.sources = UI:Button(c, "", 92, 18, function(s) UI:ToggleSources(SelectedRecipe().id, s) end)
+    d.sources:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", UI.SOURCES_LEFT, -UI.SOURCES_GAP)
+    UI:Tooltip(d.sources, function(tip)
+        tip:AddLine(L["All Sources"], 1, 1, 1)
+        tip:AddLine(L["Lists every trainer, vendor, quest and drop this recipe comes from, with where each one is and whether it was seen in Forever. Click one to set a waypoint to it."], 0.8, 0.8, 0.8, true)
+    end, "ANCHOR_TOP")
 
     -- Recipe cooldown, above the description.
     d.cooldown = UI:Text(c, 0)
-    d.cooldown:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -4)
+    d.cooldown:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -4)
     d.cooldown:SetPoint("RIGHT", d.sub, "RIGHT", 0, 0)
     d.cooldown:SetJustifyH("LEFT")
     d.cooldown:SetWordWrap(false)
@@ -422,9 +442,32 @@ local function CreateSearch(d, c)
     d.search:SetPoint("BOTTOMRIGHT", -12, 18)
     UI:Tooltip(d.search, function(tip)
         tip:AddLine(L["Search the Auction House"], 1, 1, 1)
-        tip:AddLine(L["Searches Auctionator's Shopping tab for what this recipe makes and each of its reagents, with how many the crafts in Qty use."], 0.8, 0.8, 0.8, true)
+        tip:AddLine(L["Searches Auctionator's Shopping tab for what this recipe makes and each of its reagents, with how many the crafts in Qty use. Reagents cheaper at a vendor are left out."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_TOP")
     d.search:Hide()
+end
+
+-- Add to Route, last in the row of queue buttons (LayoutActions places it): the crafts in Qty of the selected
+-- recipe, added to the Skill Up Route of its profession (Panels/Guide.lua). Shown for this character's own
+-- professions below 300 (UpdateDetailActions).
+local function CreateAddRoute(d, c)
+    d.addRoute = UI:Button(c, L["Add to Route"], 100, 24, function()
+        if not FP.selected then return end
+        FP.GuidePanel:AddCrafts(FP.selected, UI:GetCount())
+        d.qty:SetText("1")
+    end)
+    UI:Tooltip(d.addRoute, function(tip)
+        if not FP.selected then return false end
+        local _, can, now = FP.GuidePanel:AddState(FP.selected)
+        tip:AddLine(L["Add to Skill Up Route"], 1, 1, 1)
+        if not can then
+            tip:AddLine(L["This recipe can't be added: it gives no skill ups now."], 1, 0.3, 0.3, true)
+            return
+        end
+        tip:AddLine(L["Manually add the crafts in Qty to the Skill Up Route: something you were going to make anyway. The route is worked out again around them."], 0.8, 0.8, 0.8, true)
+        if now then tip:AddLine(L["The route holds %d crafts of this recipe now. This replaces that number."]:format(now), 1, 0.82, 0, true) end
+    end, "ANCHOR_TOP")
+    d.addRoute:Hide()
 end
 
 -- Banner, requirements, cost, quantity, craft buttons and the enchant target.
@@ -435,6 +478,7 @@ function UI:CreateDetailActions(d, c)
     CreateTrack(d, c)
     self:CreateEnchantTarget(d, c)
     CreateSearch(d, c)
+    CreateAddRoute(d, c)
 end
 
 local function AuctionHouseOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
@@ -456,7 +500,7 @@ FP:RegisterEvent("AUCTION_HOUSE_CLOSED", function() UI:UpdateSearchButton() end)
 -- Searches Auctionator's Shopping tab the way Auctionator's own button on Blizzard's window does: what the recipe
 -- makes, exact and any quantity (an enchant's scroll from Auctionator's own table; a recipe with neither, its name),
 -- then each reagent exact with how many `count` crafts use (shown on the search as "x10"). Bound items are left out,
--- since they can't be bought. Runs once the game has loaded the items.
+-- since they can't be bought, and so are reagents a vendor sells for no more than the auction price. Runs once the game has loaded the items.
 local UNBOUND = { [0] = true, [2] = true, [3] = true } -- no binding, binds when equipped, binds when used
 function UI.SearchReagents(recipeID, count)
     if not (recipeID and AuctionHouseOpen()) then return end
@@ -470,7 +514,9 @@ function UI.SearchReagents(recipeID, count)
         if e then terms[1] = { searchString = e.name } end
     end
     for _, r in ipairs(FP.Recipes:GetReagents(recipeID)) do
-        ids[#ids + 1], quantities[#quantities + 1] = r.itemID, r.qty * count
+        if not FP.Prices:BuysAtVendor(r.itemID) then
+            ids[#ids + 1], quantities[#quantities + 1] = r.itemID, r.qty * count
+        end
     end
     local items = ContinuableContainer:Create()
     for _, id in ipairs(ids) do items:AddContinuable(Item:CreateFromItemID(id)) end
