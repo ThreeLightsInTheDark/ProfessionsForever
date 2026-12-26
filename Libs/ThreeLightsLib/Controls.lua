@@ -181,8 +181,11 @@ function UI:AddPlaceholder(eb, text)
     local ph = UI:Text(eb, -1)
     if text then ph:SetText(text) end
     ph:SetTextColor(0.5, 0.5, 0.5)
+    ph:SetWordWrap(false)
     eb.libPlaceholder = function()
         ph:SetPoint("LEFT", (eb:GetTextInsets()) + PLACEHOLDER_GAP, 0)
+        local _, right = eb:GetTextInsets()
+        ph:SetPoint("RIGHT", -right - PLACEHOLDER_GAP, 0)
     end
     eb.libPlaceholder()
     return ph
