@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.14.0
+## Version: 0.14.1
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB

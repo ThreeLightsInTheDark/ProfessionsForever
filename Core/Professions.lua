@@ -139,7 +139,8 @@ function FP:GetProfessions()
 
     -- Add any learned profession (rank > 0) the API above left out. Not while another player's profession is open
     -- from a chat link: the game then answers with their skill (a reload with one open made a character an
-    -- enchanter, 2026-12-26), and it stays open through a reload. Core.lua reads the list again when it closes.
+    -- enchanter, 2026-12-26), and it stays open through a reload. The call above lists every profession on Forever,
+    -- so nothing is missing from the list meanwhile.
     local T = C_TradeSkillUI
     local ids = {}
     if T.IsTradeSkillLinked() then

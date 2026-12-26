@@ -420,25 +420,18 @@ local function ProfessionSet(self)
     for i, p in ipairs(self:GetProfessions()) do lines[i] = p.skillLine end
     return table.concat(lines, ",")
 end
--- Reads the character's professions again and saves them; true when it has other professions than before.
+-- Reads the character's professions again and saves them. Only on SKILL_LINES_CHANGED: 0.14.0 also did it when a
+-- profession window opened or closed and when the trade skill data source changed, and every logout then saved an
+-- empty list (seen 2026-12-26).
 local function RereadProfessions(self)
     local before = ProfessionSet(self)
     self:ForgetProfessions()
-    local changed = ProfessionSet(self) ~= before
     -- An unlearned profession takes its recipes with it; a skill up changes none (NEW_RECIPE_LEARNED covers learning).
-    if changed then self.Known:Snapshot() end
+    if ProfessionSet(self) ~= before then self.Known:Snapshot() end
     self.AltProfs:RecordRanks()
-    return changed
-end
--- Another player's profession opening or closing changes what FP:GetProfessions can trust (Core/Professions.lua).
-local function LinkedChanged(self)
-    if not RereadProfessions(self) then return end
-    self.Queue:Update()
-    Reload(self)
 end
 
 FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
-    LinkedChanged(self)
     -- Disenchanting Mode lives in this window, so opening Enchanting into it shows this window even when it doesn't replace Blizzard's.
     if not (self.db.replaceDefault or self.UI:DisenchantPending()) or InCombatLockdown() then return end
     self:SuppressBlizzard()
@@ -447,14 +440,10 @@ FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
     self.UI:Show("recipes")
 end)
 
-FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self)
-    self.UI:OnTradeSkillClosed()
-    LinkedChanged(self)
-end)
+FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self) self.UI:OnTradeSkillClosed() end)
 FP:RegisterEvent("TRADE_SKILL_LIST_UPDATE", Reload)
 FP:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED", function(self)
     self.UI:ResetCraftQty()
-    RereadProfessions(self)
     Reload(self)
 end)
 FP:RegisterEvent("NEW_RECIPE_LEARNED", function(self)
