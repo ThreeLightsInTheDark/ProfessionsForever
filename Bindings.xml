@@ -17,4 +17,5 @@
 	<Binding name="CLICK ProfessionsForeverKey_profession3:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_profession4:LeftButton" category="ADDONS"/>
 	<Binding name="CLICK ProfessionsForeverKey_profession5:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK ProfessionsForeverKey_sources:LeftButton" category="ADDONS"/>
 </Bindings>

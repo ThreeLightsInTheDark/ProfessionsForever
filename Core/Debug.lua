@@ -432,6 +432,168 @@ commands["debug ah"] = function()
 end
 
 ---------------------------------------------------------------------------
+-- /pf debug cost: for each Shopping List row still to buy, the price of one times the quantity beside what Advanced
+-- Market Tool says that quantity costs (P:ListedCost), and the Cost the list shows; to see the quantity cost at
+-- work without hunting the auction house for an item whose cheap listings run out.
+---------------------------------------------------------------------------
+commands["debug cost"] = function()
+    local P = FP.Prices
+    FP:Print("Shopping List costs. Price source: " .. tostring(P:Source()))
+    if P:Source() ~= "amt" then
+        return FP:Print("  Set Options, Integrations, Auction Prices to Advanced Market Tool first.")
+    end
+    local rows, differ, unlisted = 0, 0, 0
+    for _, e in ipairs(FP.Shop:Aggregate()) do
+        if e.toBuy > 0 then
+            rows = rows + 1
+            local unit, where = P:BuyUnit(e.itemID)
+            local listed = where ~= "vendor" and P:ListedCost(e.itemID, e.toBuy) or nil
+            local flat = unit and unit * e.toBuy
+            local note
+            if where == "vendor" then note = "vendor item, not asked"
+            elseif not listed then note, unlisted = "no listings saved: one x qty is used", unlisted + 1
+            elseif listed ~= flat then note, differ = "DIFFERS: the listings' cost is used", differ + 1
+            else note = "same" end
+            FP:Print(("  %dx %s | one x qty %s | listings %s | Cost shown %s | %s"):format(e.toBuy, e.name,
+                flat and P:Format(flat) or "-", listed and P:Format(listed) or "-", e.cost and P:Format(e.cost) or "-", note))
+        end
+    end
+    FP:Print(("  %d rows to buy, %d priced from listings differently, %d with no listings saved."):format(rows, differ, unlisted))
+end
+
+---------------------------------------------------------------------------
+-- /pf debug vendors: a walk past the vendors of tools/vendor_factions.tsv (WALK_VENDORS, the same list) that have no
+-- reputation in Data/VendorFactions.lua yet and that this character hasn't opened: a waypoint to the nearest, and to the next one each time a vendor window opens. It lasts through
+-- a /reload (vendorWalk in the saved variables). /pf debug vendors skip passes the one it leads to until the next
+-- /reload, /pf debug vendors off ends the walk. A vendor counts as opened by its entry in the visit log
+-- (db.vendorVisits, Waypoints/WaypointVendors.lua), which here is written for every vendor: the addon alone keeps it
+-- only for the vendors whose reputation it doesn't know.
+---------------------------------------------------------------------------
+local WALK_VENDORS = { 28989, 29049, 29491, 29547, 32287, 32403, 32424, 32631, 203475, 214954, 217412, 222261, 227853,
+    230319, 243855, 248809, 252019, 252083, 253139, 253140, 255704, 255894, 255895, 255897, 256389, 256629, 256728,
+    256729, 256730, 256731, 256732, 256733, 256734, 256735, 256736, 256740, 256741, 258306, 258548, 258572, 259766,
+    259860, 259861, 259962, 260487, 260559, 260565, 260566, 260570, 261313, 263384, 263440, 264797, 265575, 265576,
+    265577, 266901, 267000, 267001, 268238, 270780, 272646,
+    32413, 258380, 265866, 266861 } -- the last four came with the merge of 2026-12-23
+local walkSkipped, walkTarget = {}, nil
+
+-- Sets the waypoint to the nearest listed vendor that serves this character and that it hasn't opened; the ones on
+-- another continent come after, a zone at a time.
+local function WalkNext()
+    local W = FP.Waypoint
+    local character, opened = FP.Alts:GetCharacterKey(), {}
+    -- vendorDebug: where this file kept the visit log before the addon did, with the vendors walked until then.
+    for _, log in ipairs({ FP.db.vendorVisits, FP.db.vendorDebug or {} }) do
+        for _, visit in pairs(log) do
+            if visit.character == character then opened[visit.npc] = true end
+        end
+    end
+    local left = {}
+    for _, id in ipairs(WALK_VENDORS) do
+        local v = W.KnownEntry("vendors", id)
+        if v and not FP.VendorFactions[id] and not opened[id] and not walkSkipped[id] and W:VendorServes(id) then
+            left[#left + 1] = { id = id, name = v.npc, zone = v.zone, uiMap = v.uiMap, x = v.x, y = v.y }
+        end
+    end
+    walkTarget = nil
+    if not left[1] then
+        FP.db.vendorWalk = nil
+        W:Clear()
+        return FP:Print("Vendor walk: none left for this character. The walk is over.")
+    end
+    table.sort(left, function(a, b)
+        if a.uiMap ~= b.uiMap then return a.uiMap < b.uiMap end
+        return a.id < b.id
+    end)
+    local pick = W.SortNearest(left)[1]
+    local where = W.Where(pick.name, pick.zone)
+    if not W.Place(pick.uiMap, pick.x, pick.y, where, pick.id) then return end
+    walkTarget = pick.id
+    local dist = W.DistanceTo(pick)
+    FP:Print(("Vendor walk: %s (%s), %d left"):format(where, dist and ("about %d yards"):format(dist) or "on another continent", #left))
+end
+
+commands["debug vendors"] = function()
+    if not FP.Waypoint:CheckNav() then return end
+    FP.db.vendorWalk = true
+    WalkNext()
+end
+commands["debug vendors skip"] = function()
+    if not (FP.db.vendorWalk and walkTarget) then return FP:Print("Vendor walk: no vendor to skip. Start it with /pf debug vendors.") end
+    walkSkipped[walkTarget] = true
+    WalkNext()
+end
+commands["debug vendors off"] = function()
+    FP.db.vendorWalk, walkTarget = nil, nil
+    FP.Waypoint:Clear()
+    FP:Print("Vendor walk off.")
+end
+
+FP:RegisterEvent("MERCHANT_SHOW", function()
+    local id = FP.Waypoint.NpcID()
+    if not id then return end
+    FP.Waypoint.LogVendorVisit(id)
+    if FP.db.vendorWalk then WalkNext() end
+end)
+
+---------------------------------------------------------------------------
+-- /pf debug dock: what the side panels' docking sees right now: the screen, the window the panels dock to, the
+-- windows it could have been, and where each open panel sits and why. Run it with the panels where they should not
+-- be. The lines are also kept in the saved variables (dockDebug), to read from disk after a /reload.
+---------------------------------------------------------------------------
+commands["debug dock"] = function()
+    local UI = FP.UI
+    local lines = {}
+    local function Out(text)
+        lines[#lines + 1] = text
+        FP:Print(text)
+    end
+    local function Num(v) return v and ("%.1f"):format(v) or "nil" end
+    -- A window's state, its rectangle in screen pixels (left, bottom, right, top).
+    local function Describe(label, f)
+        if not f then return Out(label .. ": none") end
+        local l, b, w, h = f:GetRect()
+        local s = f:GetEffectiveScale()
+        Out(("%s: %s shown=%s visible=%s alpha=%s scale=%s eff=%s rect=%s,%s,%s,%s strata=%s"):format(label,
+            tostring(f:GetName()), tostring(f:IsShown()), tostring(f:IsVisible()), Num(f:GetAlpha()),
+            ("%.3f"):format(f:GetScale()), ("%.3f"):format(s), Num(l and l * s), Num(b and b * s),
+            Num(l and (l + w) * s), Num(b and (b + h) * s), f:GetFrameStrata()))
+    end
+    local us = UIParent:GetEffectiveScale()
+    Out(("screen: right=%s top=%s | UIParent eff=%.3f | window scale=%s | combat=%s"):format(Num(UIParent:GetRight() * us),
+        Num(UIParent:GetTop() * us), us, tostring(UI.Opt("scale")), tostring(InCombatLockdown())))
+    local host = UI.DockHost()
+    Describe("host", host)
+    for _, name in ipairs({ "AuctionHouseFrame", "AdvancedMarketToolAuctionHouse", "AdvancedMarketToolFrame",
+        "PolestarAuctionBuys", "MailFrame", "EUI_BankFrame", "BankFrame" }) do
+        local f = _G[name]
+        if f and f ~= host and f:IsShown() then Describe("  also shown", f) end
+    end
+    if UI.frame ~= host then Describe("  main", UI.frame) end
+    local keys = {}
+    for key in pairs(UI.sidePanels) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local p = UI.sidePanels[key]
+        if p:IsShown() then
+            local pin = FP.db.sidePanels[key]
+            Describe("panel " .. key, p)
+            Out(("    %s | openedBy=%s | dockHost=%s x=%s row=%s h=%s seq=%s"):format(
+                pin and ("pinned %s,%s"):format(Num(pin[3]), Num(pin[4]))
+                    or p.floating and (p.followHost and "dragged, follows " .. tostring(p.followHost:GetName()) or "dragged") or "docked",
+                tostring(p.fpOpenedBy), tostring(p.dockHost and p.dockHost:GetName()), Num(p.dockX), tostring(p.dockRow),
+                Num(p.dockH), tostring(p.dockSeq)))
+            local point, rel, relPoint, x, y = p:GetPoint(1)
+            Out(("    anchor: %s to %s %s %s,%s"):format(tostring(point), tostring(rel and rel:GetName()), tostring(relPoint),
+                Num(x), Num(y)))
+        else
+            Out(("panel %s: closed%s"):format(key, FP.db.sidePanels[key] and " (pinned)" or ""))
+        end
+    end
+    FP.db.dockDebug = lines
+end
+
+---------------------------------------------------------------------------
 -- /pf debug camp: every camp item in Data/Camp.lua, by profession, with how many you hold (bags and bank), who knows
 -- its recipe and the shared cooldown left. The other faction's banner is marked.
 ---------------------------------------------------------------------------

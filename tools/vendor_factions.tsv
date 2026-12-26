@@ -1,0 +1,75 @@
+# The reputation each vendor belongs to, where the sources tools/gen_npcs.py reads have none: the vendor is in neither
+# dump, or its faction template isn't in the client's FactionTemplate table. Reviewed by hand, and read by
+# tools/gen_vendor_factions.py, which lists the vendors still missing here when it runs.
+# faction: the reputation's ID in the client's Faction table (72 Stormwind, 47 Ironforge), or none for a vendor that
+# belongs to no reputation. Empty until reviewed: an empty faction never means none.
+# note: the vendor, its zone and side, then how the faction is known (seen in game, not taken from where it stands).
+# NPC ID <tab> faction <tab> note
+28989	2740	Aemara, City of Dalaran, Alliance (template 2007, not in the client's table): faction template 2007, the same as Applebough and Alfred Copperworth, both seen to be Kirin Tor; itself seen at Friendly only (2026-12-23)
+29049	2740	Arille Azuregaze, City of Dalaran, Alliance (template 2007, not in the client's table): faction template 2007, the same as Applebough and Alfred Copperworth, both seen to be Kirin Tor; itself seen at Friendly only (2026-12-23)
+29491	2740	Karandonna, City of Dalaran, Alliance (template 2007, not in the client's table): faction template 2007, the same as Applebough and Alfred Copperworth, both seen to be Kirin Tor; itself seen at Friendly only (2026-12-23)
+29547	2740	Applebough, City of Dalaran, Alliance (template 2007, not in the client's table): seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+32287	2740	Archmage Alvareaux, City of Dalaran, Alliance (template 2007, not in the client's table): faction template 2007, the same as Applebough and Alfred Copperworth, both seen to be Kirin Tor; itself seen at Friendly only (2026-12-23)
+32403	2740	Sandra Bartan, City of Dalaran, Alliance (template 2007, not in the client's table): faction template 2007, the same as Applebough and Alfred Copperworth, both seen to be Kirin Tor; itself seen at Friendly only (2026-12-23)
+32413		Isirami Fairwind, City of Dalaran, Alliance:
+32424	2740	Laire Brewgold, City of Dalaran, Alliance (template 2027, not in the client's table): seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+32426	2740	Coira Longrifle, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+32631	2740	Alfred Copperworth, City of Dalaran, Alliance (template 2007, not in the client's table): seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+203475		Liv Bradford, Stormwind City, Alliance:
+214954		Rix Xizzix, Stranglethorn Vale, Alliance:
+217412		Amaryllis Webb, Swamp of Sorrows, Alliance:
+222261		Maximillian "The Greaser", Thousand Needles, Alliance and Horde:
+227853		Pix Xizzix, Stranglethorn Vale, Alliance:
+230319		Deliana, Ironforge, Alliance:
+243855		Toron Rockhoof, Mount Hyjal, Alliance:
+248809		Jenna, Stranglethorn Vale, Alliance:
+252019	2740	Abra Cadabra, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+252080	2740	Stefan Cotter, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+252083	2740	Derek Odds, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+253139		Gorhak, Desolace, Alliance:
+253140		Molkar, Desolace, Alliance and Horde:
+255704		Arondel, Shen'dralas, Alliance:
+255894		Innkeeper Zizplink, Riverglades, Alliance:
+255895		Grizzek, Riverglades, Alliance and Horde:
+255897		Friz Frazzlespark, Riverglades, Alliance:
+256389		Tamelyn Aldridge, Redridge Mountains, Alliance:
+256629		Dala Fairmaw, Mount Hyjal, Alliance and Horde:
+256728		Na'zok, Riverglades, Horde:
+256729		Nina Surefire, Redridge Mountains, Alliance:
+256730		Stondry Darkhammer, Redridge Mountains, Alliance:
+256731		Kalsey Sanden, Redridge Mountains, Alliance:
+256732		Alynsia, Redridge Mountains, Alliance:
+256733		Fritz Fizzle, Redridge Mountains, Alliance:
+256734		Daniel Stitchsong, Redridge Mountains, Alliance:
+256735		Mivin Shadowweave, Redridge Mountains, Alliance:
+256736		Huey Sunnydale, Redridge Mountains, Alliance:
+256740		Crate of Enchanting Supplies, Redridge Mountains, Alliance:
+256741		Basket of Textile Supplies, Redridge Mountains, Alliance:
+258306		Granny Finespindle, Ironforge, Alliance:
+258380		Caitir Flinthew, Mount Hyjal, Alliance:
+258548		Ellie Stonebrow, Ironforge, Alliance:
+258572		Dani'ill, Darnassus, Alliance:
+259766		Mika Darby, Riverglades, Alliance:
+259860		Martha Wellsworth, Riverglades, Alliance:
+259861		Paige Armstrong, Farholde Blacksmith, Alliance:
+259962		Fimbo Greasemitz, Riverglades, Alliance and Horde:
+260487		Gritta Chumwater, Riverglades, Alliance:
+260559		Gilliwigs, Riverglades, Alliance:
+260565		Kor'gar, Riverglades, Alliance:
+260566		Fizzix Boomshot, Riverglades, Alliance:
+260570		Stitch Pinwizzle, Riverglades, Alliance:
+261313		Naluk, Riverglades, Horde:
+263384		Mister Graphed, Riverglades, Alliance:
+263440		Hamur, Riverglades, Horde:
+264797		Aisarra Nightmeadow, Mount Hyjal, Alliance:
+265575		Gezzy Gunkgear, Stranglethorn Vale, Alliance:
+265576		Rettrick, Tanaris, Alliance:
+265577		Zippie Fizzbolt, Winterspring, Alliance:
+265866		Trigg Ironhand, Mount Hyjal, Alliance:
+266861		Nelanna Keeneye, Winterspring, Alliance:
+266901		Pexmit, Mount Hyjal, Alliance and Horde:
+267000	2740	Paige, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+267001	2740	Cody, City of Dalaran, Alliance: seen at Friendly and again at Honored on 2026-12-23, when the character's Kirin Tor went from Friendly to Honored: Kirin Tor is its only reputation at both standings, and the prices dropped 10%
+268238		Nordun Steadysight, Elwynn Forest, Alliance:
+270780		Qujo, The Hinterlands, Horde:
+272646		Miranda Turner, Riverglades, Alliance:

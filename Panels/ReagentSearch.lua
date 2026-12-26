@@ -69,28 +69,12 @@ function Panel:SearchName(text)
     self:Update()
 end
 
--- Your characters that know the recipe, the current one first, then by name: { key, label, class }.
-local function KnownBy(recipeID)
-    local Alts, chars, me = FP.Alts, FP.db.characters, FP.Alts:GetCharacterKey()
-    local out = {}
-    for _, key in ipairs(FP.Known:Who(recipeID)) do
-        local rec = chars[key]
-        out[#out + 1] = { key = key, label = Alts:Label({ name = rec.name, key = key, realm = rec.realm }), class = rec.class }
-    end
-    table.sort(out, function(a, b)
-        if (a.key == me) ~= (b.key == me) then return a.key == me end
-        return a.label < b.label
-    end)
-    return out
-end
-
 -- For a recipe of a profession you don't have: another of your characters that knows it and has that profession
--- saved, to browse it there (Alts/AltProfessions.lua). An entry of KnownBy, or nil.
+-- saved, to browse it there (Alts/AltProfessions.lua). An entry of Known:Characters, or nil.
 local function AltWhoKnows(r)
-    local me = FP.Alts:GetCharacterKey()
-    for _, k in ipairs(KnownBy(r.id)) do
+    for _, k in ipairs(FP.Known:Characters(r.id)) do
         local profs = FP.db.characters[k.key].professions
-        if k.key ~= me and profs and profs[r.skillLine] then return k end
+        if not k.me and profs and profs[r.skillLine] then return k end
     end
 end
 
@@ -102,7 +86,8 @@ local function RowTooltip(row)
     local tip, UI, colors = GameTooltip, UI, UI.STATUS_COLORS
     local made = FP.RecipeOutputs[r.id]
     if made then tip:SetItemByID(made) else tip:SetSpellByID(r.id) end
-    tip:AddLine(" ")
+    local Tips = FP.Tooltips
+    Tips:Window(tip)
     local skill = FP.Guide:RequiredSkill(r.id)
     tip:AddDoubleLine(r.prof, skill and L["Requires skill %d"]:format(skill) or "", 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     tip:AddLine(L["Reagents:"], 1, 1, 1)
@@ -111,18 +96,22 @@ local function RowTooltip(row)
         local c = bags >= re.qty and colors.full or (bags + bank >= re.qty and colors.bank or colors.missing)
         tip:AddDoubleLine(FP.ItemName(re.itemID), (bags + bank) .. "/" .. re.qty, 0.9, 0.9, 0.9, c[1], c[2], c[3])
     end
-    tip:AddLine(L["Known by:"], 1, 1, 1)
-    local who = KnownBy(r.id)
-    for _, k in ipairs(who) do tip:AddLine(k.label, FP.Alts:ClassColor(k.class)) end
-    if #who == 0 then tip:AddLine(L["None of your characters"], 0.6, 0.6, 0.6) end
+    local who = FP.Known:Characters(r.id)
+    Tips:AddCharacters(tip, L["Known By"], who)
+    if #who == 0 then
+        Tips:Header(tip, L["Known By"])
+        Tips:Sub(tip, 1, L["None of your characters"])
+    end
     tip:AddLine(" ")
-    UI.AddSourceLines(r.id, r.learned, tip)
+    local waypoint = UI.AddSourceLines(r.id, r.learned, tip)
     local alt = not r.mine and AltWhoKnows(r)
     if r.mine then
-        UI.AddHint(tip, L["Click: open this recipe"])
+        Tips:Hint(Tips.HINT.open)
     elseif alt then
-        UI.AddHint(tip, L["Click: browse it on %s"]:format(alt.label))
+        Tips:Hint(L["Click: Browse"], L["Click: browse it on %s"]:format(alt.label))
     end
+    if waypoint then Tips:Hint(Tips.HINT.waypoint) end
+    Tips:Finish(tip)
     UI:ShowTooltipIcon(r.icon)
 end
 

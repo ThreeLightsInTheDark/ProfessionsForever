@@ -26,6 +26,15 @@ local filterOpts = {}
 function UI:RefreshFilter()
     local db, o = FP.db, filterOpts
     local R = FP.Recipes
+    -- Another profession: what was typed for the last one finds nothing here, so the search starts empty.
+    local key = LastRecipeKey()
+    if key and key ~= self.searchKey then
+        if self.searchKey and self.search ~= "" then
+            self.search = ""
+            self.frame.search:SetText("")
+        end
+        self.searchKey = key
+    end
     if self.categoryName then
         local found = false
         for _, c in ipairs(R:CategoryNames()) do
@@ -113,28 +122,32 @@ local function Craftable(recipeID)
     return ev, ev.craftBags, ev.craftTotal - ev.craftBags, ev.listWithAlts - ev.craftTotal
 end
 
--- A recipe row's tooltip, on GameTooltip or on `tip` (the options' previewer). `pv` stands in for what needs the
--- profession open: { itemID, chance, reagents, satisfied, bags, bank, alts, source = { trainer } }.
-function UI.FillRecipeTooltip(e, tip, pv)
+-- A recipe row's tooltip, on GameTooltip or on `tip` (the options' previewer, whose Tips.preview.recipe stands in for
+-- what needs the profession open: { itemID, chance, reagents, satisfied, bags, bank, alts }).
+function UI.FillRecipeTooltip(e, tip)
     tip = tip or GameTooltip
+    local Tips = FP.Tooltips
+    local pv = Tips.preview and Tips.preview.recipe
     local output = not pv and FP.Recipes:OutputInfo(e.id)
     if pv then tip:SetItemByID(pv.itemID)
     elseif output and output.hyperlink then tip:SetHyperlink(output.hyperlink)
     elseif output and output.itemID then tip:SetItemByID(output.itemID)
     else tip:AddLine(e.name, 1, 1, 1) end
-    tip:AddLine(e.name, 1, 0.82, 0)
+    Tips:Window(tip)
     tip:AddLine(e.learned and L["Learned"] or L["Unlearned"], 0.6, 0.6, 0.6)
     local required = not e.learned and UI.RequiredSkillText(e.id)
     if required then tip:AddLine(required) end
     local skill = select(2, RankInfo()) or 0
     local hidden = not pv and FP.Recipes:SkillUpsHidden(skill)
     local difficulty = not hidden and DIFF_LABELS[e.difficulty]
-    if difficulty then tip:AddLine(L[difficulty], 1, 0.82, 0) end
     local chance
     if pv then chance = pv.chance
     else chance = e.learned and not hidden and FP.Recipes:SkillUpChance(e.id, skill) end
-    if chance and chance > 0 and chance < 1 then
-        tip:AddLine(L["Skill Up Chance: %d%%"]:format(math.floor(chance * 100 + 0.5)), 0.8, 0.8, 0.8)
+    -- One line: "Skill Up: Medium 60%", the chance left off where there is none to give.
+    if difficulty then
+        local text = L[difficulty]
+        if chance and chance > 0 then text = ("%s %d%%"):format(text, math.floor(chance * 100 + 0.5)) end
+        tip:AddLine(text, 1, 0.82, 0)
     end
     if not pv then
         local cooldown = FP.Cooldowns:DetailText(e.id)
@@ -142,7 +155,7 @@ function UI.FillRecipeTooltip(e, tip, pv)
         local description = UI.RecipeDescription(e.id)
         if description then tip:AddLine(description, 0.9, 0.9, 0.9, true) end
     end
-    if UI.ShowsSource(e) then UI.AddSourceLines(e.id, e.learned, tip, pv and pv.source) end
+    local waypoint = UI.ShowsSource(e) and UI.AddSourceLines(e.id, e.learned, tip)
     local reagents, satisfied, bags, bank, alts
     if pv then
         reagents, satisfied, bags, bank, alts = pv.reagents, pv.satisfied, pv.bags, pv.bank, pv.alts
@@ -161,8 +174,11 @@ function UI.FillRecipeTooltip(e, tip, pv)
         tip:AddDoubleLine(L["Total Craftable"], bags + bank + alts, 1, 1, 1, 1, 1, 1)
         tip:AddDoubleLine(L["Reagents in Stock"], satisfied .. " / " .. reagents, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     end
-    if not pv and PreviewLink(e.id) then UI.AddHint(tip, L["Ctrl-click: preview"]) end
-    if not pv and FP:IsOwnProfession() then UI.AddHint(tip, L["Alt-click: add to the Skill Up Route"]) end
+    local HINT = Tips.HINT
+    if waypoint then Tips:Hint(HINT.waypoint) end
+    if not pv and PreviewLink(e.id) then Tips:Hint(HINT.preview) end
+    if not pv and FP:IsOwnProfession() then Tips:Hint(HINT.route) end
+    Tips:Finish(tip)
 end
 
 -- The skill up chance of a learned recipe, in its difficulty color; nothing once it is gray or when the option is off.
@@ -184,25 +200,21 @@ local function CraftableText(ev, bags, bank, alts)
     return Hex(STATUS_COLORS[ev.status] or STATUS_COLORS.none) .. ev.satisfied .. "/" .. #ev.reagents .. "|r"
 end
 
--- Money short enough for a row: to the silver from 1 gold, to the gold from 100.
-local function ShortMoney(copper)
-    local unit = copper >= 1000000 and 10000 or copper >= 10000 and 100 or 1
-    return FP.Prices:Format(math.floor(copper / unit + 0.5) * unit)
-end
-
 -- What a row shows in place of the craftable counts (the View menu, FP.db.listShows): what one craft costs, or its
 -- profit at the auction house in green ("+") or red ("-"), the same sums as the recipe panel's lines (UI/Profit.lua).
--- A gray "?" when a reagent has no price, a gray "-" when what it makes can't be sold there or has no price.
+-- A gray "?" when a reagent has no price, a gray "Bound" when what it makes binds when picked up, a gray "-" when
+-- it makes no item or the item has no price.
 local function MoneyText(e, ev, shows)
     local cost, priced, unpriced = FP.Prices:CraftCost(ev.reagents)
     if priced == 0 or unpriced > 0 then return Hex(GRAY_RGB) .. "?|r" end
-    if shows == "cost" then return ShortMoney(cost) end
+    if shows == "cost" then return FP.Prices:FormatShort(cost) end
     local enchant = FP.Recipes:IsEnchant(e.id)
     local r = FP.Prices:Profit(not enchant and FP.Recipes:OutputItemID(e.id) or nil, enchant and 1 or FP.Prices:AverageMade(e.id), cost)
     if r.status == "loading" then return "" end
+    if r.status == "soulbound" then return Hex(GRAY_RGB) .. L["Bound"] .. "|r" end
     if r.status ~= "ok" then return Hex(GRAY_RGB) .. "-|r" end
-    if r.profit < 0 then return Hex(STATUS_COLORS.missing) .. "-" .. ShortMoney(-r.profit) .. "|r" end
-    return Hex(STATUS_COLORS.full) .. "+" .. ShortMoney(r.profit) .. "|r"
+    if r.profit < 0 then return Hex(STATUS_COLORS.missing) .. "-" .. FP.Prices:FormatShort(-r.profit) .. "|r" end
+    return Hex(STATUS_COLORS.full) .. "+" .. FP.Prices:FormatShort(r.profit) .. "|r"
 end
 
 -- A recipe row's tooltip docked outside the main window (Options, Tooltips, Recipes), so it doesn't cover the recipe

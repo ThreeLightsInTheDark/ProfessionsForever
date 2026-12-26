@@ -1565,7 +1565,7 @@ function Guide:QueueInfo(recipeID, skillLine)
     local reagents = {}
     for i, r in ipairs(FP.Uses:ReagentsOf(recipeID)) do reagents[i] = { itemID = r.itemID, qty = r.qty } end
     return { id = recipeID, name = C_Spell.GetSpellName(recipeID) or "?", skillLine = skillLine, reagents = reagents,
-        icon = made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(recipeID),
+        icon = FP.RecipeIcon(recipeID),
         output = made and { itemID = made, qty = (FP.Recipes:OutputQuantity(recipeID)) } or nil,
         enchant = not made and skillLine == FP.ENCHANTING or nil }
 end
@@ -1599,6 +1599,9 @@ function Guide:QueueSteps(route, steps)
         local e = byRecipe[recipeID]
         crafts = crafts + FP.Queue:SetGuide(self:QueueInfo(recipeID, route.skillLine), e.crafts, not e.part and e.untilSkill or nil, who.key)
     end
+    -- A recipe is queued where its first step stands, or where it already was on the queue, so what makes the
+    -- reagents of its later steps may have landed after it.
+    FP.Queue:OrderByDependency(who.key)
     local listed = ListRecipes(self, who, steps)
     if who.key then FP.Outgoing:AnnouncePlan(who.key) end
     FP:Changed("queue")

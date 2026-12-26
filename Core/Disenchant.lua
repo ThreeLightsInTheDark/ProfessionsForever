@@ -29,8 +29,15 @@ function DE:Results(tableID)
     return list
 end
 
--- The loot table of a weapon (class 2) or armor (class 4) of uncommon or better quality at its item level; nil when
--- it can't be disenchanted.
+-- Whether an item (ID or link) is of a kind Disenchanting Mode may list: a weapon (class 2), armor (class 4), or one
+-- of the few other items that can be disenchanted, which have a loot table of their own (Crude Wax Effigy).
+function DE:Kind(item)
+    local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(item)
+    return classID == 2 or classID == 4 or FP.DisenchantOverride[itemID] ~= nil
+end
+
+-- The loot table of a weapon (class 2) or armor (class 4) of uncommon or better quality at its item level, or of an
+-- item with a table of its own; nil when it can't be disenchanted.
 function DE:TableFor(itemID, classID, quality, level)
     if FP.DisenchantNever:find("," .. itemID .. ",", 1, true) then return end
     return FP.DisenchantOverride[itemID] or self:BracketTable(classID, quality, level)

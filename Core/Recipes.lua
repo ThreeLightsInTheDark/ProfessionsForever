@@ -490,9 +490,71 @@ local function SearchText(self, e)
     return e.searchText
 end
 
--- A search term matches the recipe name or any of its reagent names (names that haven't loaded yet are skipped).
-local function MatchesSearch(self, e, search)
-    return strfind(SearchText(self, e), search, 1, true) ~= nil
+-- The words of a search, lowercased: what spaces and punctuation set apart, so "enchant bracer minor" finds
+-- Enchant Bracer - Minor Deflect.
+function R.SearchWords(search)
+    local words = {}
+    for word in strlower(search):gmatch("[^%s%p]+") do words[#words + 1] = word end
+    return words
+end
+
+-- How many letters of a typed word may be wrong, missing, extra or swapped with the next: none in a short word,
+-- which would match half the list.
+local function Typos(word)
+    return #word >= 8 and 2 or #word >= 4 and 1 or 0
+end
+
+-- Whether `typed` is the start of `word` but for at most `typos` such slips, so a word half typed matches as one
+-- typed whole does. Compared by byte: a letter of several bytes counts as that many.
+local prev2, prev, row = {}, {}, {}
+local function NearStart(typed, word, typos)
+    local n, m = #typed, math.min(#word, #typed + typos) -- more of the word than that can't be within reach
+    if m < n - typos then return false end
+    for j = 0, m do prev[j] = j end
+    for i = 1, n do
+        local a, best = typed:byte(i), i
+        row[0] = i
+        for j = 1, m do
+            local b = word:byte(j)
+            local d = math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a == b and 0 or 1))
+            if i > 1 and j > 1 and a == word:byte(j - 1) and b == typed:byte(i - 1) then
+                d = math.min(d, prev2[j - 2] + 1) -- two letters swapped
+            end
+            row[j] = d
+            if d < best then best = d end
+        end
+        if best > typos then return false end
+        prev2, prev, row = prev, row, prev2
+    end
+    for j = 0, m do
+        if prev[j] <= typos then return true end
+    end
+    return false
+end
+
+-- Whether lowercased `text` has every one of the words, in any order. `loose`: a word that isn't there also counts
+-- when one of the text's words starts nearly as it is spelled.
+function R.HasWords(text, words, loose)
+    local parts
+    for _, word in ipairs(words) do
+        if not strfind(text, word, 1, true) then
+            local typos = loose and Typos(word) or 0
+            if typos == 0 then return false end
+            parts = parts or R.SearchWords(text)
+            local near = false
+            for _, part in ipairs(parts) do
+                if NearStart(word, part, typos) then near = true break end
+            end
+            if not near then return false end
+        end
+    end
+    return true
+end
+
+-- A search matches when each of its words is in the recipe name or one of its reagent names (names that haven't
+-- loaded yet are skipped).
+local function MatchesSearch(self, e, words, loose)
+    return R.HasWords(SearchText(self, e), words, loose)
 end
 
 -- Sort keys: lower sorts first, compared in order; ties fall back on the name.
@@ -537,20 +599,24 @@ R.PRICE_SORTS = { profit = true, sale = true }
 
 -- o: search, categoryName, known (learned|all|unlearned), mats (any|ready|main|some), skillUp (any|can: no gray
 -- recipes|high: orange and yellow only), favoritesOnly, sortKey (name|difficulty|chance|craftable|profit|sale|ilevel),
--- sortDesc, skill (the open profession's skill, for the chance sort).
+-- sortDesc, skill (the open profession's skill, for the chance sort). A search that finds nothing as typed is run
+-- again allowing for typos.
 function R:GetFiltered(o)
     local out = {}
-    local search = o.search and strlower(o.search) or ""
-    for _, e in ipairs(self.list) do
-        if (o.known == "all" or (o.known == "unlearned") == not e.learned)
-            and (not o.categoryName or self:InCategoryNamed(e, o.categoryName))
-            and (search == "" or MatchesSearch(self, e, search))
-            and (o.skillUp ~= "high" or (e.learned and e.difficulty ~= nil and e.difficulty <= 1))
-            and (o.skillUp ~= "can" or e.difficulty ~= 3)
-            and (not o.favoritesOnly or e.favorite)
-            and PassesMats(self, e, o.mats) then
-            out[#out + 1] = e
+    local words = R.SearchWords(o.search or "")
+    for pass = 1, 2 do
+        for _, e in ipairs(self.list) do
+            if (o.known == "all" or (o.known == "unlearned") == not e.learned)
+                and (not o.categoryName or self:InCategoryNamed(e, o.categoryName))
+                and MatchesSearch(self, e, words, pass == 2)
+                and (o.skillUp ~= "high" or (e.learned and e.difficulty ~= nil and e.difficulty <= 1))
+                and (o.skillUp ~= "can" or e.difficulty ~= 3)
+                and (not o.favoritesOnly or e.favorite)
+                and PassesMats(self, e, o.mats) then
+                out[#out + 1] = e
+            end
         end
+        if #out > 0 or #words == 0 then break end
     end
     local key = o.sortKey or "name"
     if R.PRICE_SORTS[key] and not FP.Prices:Available() then key = "name" end

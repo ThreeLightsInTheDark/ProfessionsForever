@@ -17,17 +17,17 @@ end
 -- The supported addons: key (its page), name, whether it is loaded, and what it adds.
 local ADDONS = {
     { key = "int_prices", name = "Auction Prices", loaded = function() return Loaded("Auctionator", "AdvancedMarketTool") end,
-        adds = "Auction and vendor prices for recipe profit, crafting costs, the shopping list and disenchant values, from Auctionator or Advanced Market Tool." },
+        adds = "Prices from Auctionator or Advanced Market Tool." },
     { key = "int_blackwater", name = "Blackwater Forever", loaded = function() return Loaded("BlackwaterForever") end,
-        adds = "Keeps the neutral auction house's prices out of Auctionator's, so its prices are always your faction's, and shows both on Auctionator's tooltip lines. ProfessionsForever takes the neutral price from it." },
+        adds = "Keeps neutral auction house prices apart from your faction's." },
     { key = "int_waypoints", name = "Waypoints", loaded = function() return Loaded("Polestar", "ShortestPathForever", "WaypointUI", "TomTom") end,
-        adds = "Waypoints and the arrow to vendors, trainers and bankers, through Polestar, Shortest Path Forever, WaypointUI or TomTom." },
+        adds = "Waypoints to vendors and trainers through your waypoint addon." },
     { key = "int_questie", name = "Questie", loaded = function() return Loaded("Questie", "QuestieDB") end,
         adds = "More vendor locations for waypoints." },
     { key = "int_syndicator", name = "Syndicator", loaded = function() return Loaded("Syndicator") end,
-        adds = "Your bank and your other characters' bags, bank and mail, as Syndicator records them." },
+        adds = "What your characters hold, as Syndicator records it." },
     { key = "int_ellesmere", name = "EllesmereUI", loaded = function() return _G.EllesmereUI ~= nil end,
-        adds = "The EllesmereUI skin, and docking beside its bank window." },
+        adds = "An EllesmereUI skin and docking beside its bank window." },
 }
 
 local function ByKey(key)
@@ -145,10 +145,10 @@ function O.BuildIntPrices(page)
     O.Section(page, "Auctionator")
     AddonCheck(page, L["Keep Auctionator's Shopping List in Sync"], auctionator,
         function() return db.syncAuctionator end, function(v) db.syncAuctionator = v FP:Changed("shop") end,
-        L["Auctionator's shopping list named ProfessionsForever always holds what is still to buy, with the amounts, and updates as you queue, craft and buy. Off: the list in Auctionator is left as it is."])
+        L["Auctionator's shopping list named ProfessionsForever always holds what is still to buy, with the amounts, and updates as you queue, craft and buy. What is cheaper at a vendor is left off. Off: the list in Auctionator is left as it is."])
     AddonCheck(page, L["Show the Auctionator Search Button"], auctionator,
         function() return db.ahSearchButton end, function(v) db.ahSearchButton = v UI:UpdateSearchButton() end,
-        L["While the auction house is open, a Search button in the recipe panel searches Auctionator's Shopping tab for what the recipe makes and each of its reagents."])
+        L["While the auction house is open, a Search button in the recipe panel searches Auctionator's Shopping tab for what the recipe makes and each of its reagents. Reagents cheaper at a vendor are left out."])
     AddonCheck(page, L["Skip Disenchant Tooltips When Auctionator Shows Its Own"], auctionator,
         function() return db.deTooltipAuctionator end, function(v) db.deTooltipAuctionator = v end,
         L["While Auctionator's \"Disenchant prices\" tooltip setting is on, ProfessionsForever leaves its disenchant lines off item tooltips, so they aren't shown twice. Off: both are shown."])

@@ -1,5 +1,4 @@
 local _, FP = ...
-local L = FP.L
 local P = FP.Prices
 
 -- Home and neutral auction prices kept apart. Auctionator keeps one price per item for the whole faction, so a search
@@ -78,18 +77,4 @@ function P:NeutralUnit(itemID)
     if self:Source() ~= "auctionator" then return end
     if Blackwater then return Blackwater.GetPrice(itemID) end
     return (Data())[itemID]
-end
-
--- "Neutral Auction Price" with one item's price at the right (Options, Tooltips, Prices and Hints). With `home`,
--- "Home Auction Price" goes above it while a home price is kept: the game's item tooltips, where Auctionator's own
--- line is the neutral price then. The addon's own tooltips have it from Prices:AddUnitLine. With Blackwater Forever,
--- Auctionator's lines on the game's item tooltips are the home and the neutral price already.
-function P:AddNeutralLine(tip, itemID, r, g, b, home)
-    if not (FP.db.tipNeutralPrice and self:Source() == "auctionator") then return end
-    if home and Blackwater and Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_TOOLTIPS) then return end
-    r, g, b = r or 1, g or 0.82, b or 0
-    local kept = home and self:KeptHome(itemID) or 0
-    if kept > 0 then tip:AddDoubleLine(L["Home Auction Price"], self:Format(kept), r, g, b, 1, 1, 1) end
-    local unit = self:NeutralUnit(itemID)
-    if unit then tip:AddDoubleLine(L["Neutral Auction Price"], self:Format(unit), r, g, b, 1, 1, 1) end
 end

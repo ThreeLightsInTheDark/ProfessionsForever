@@ -89,8 +89,8 @@ end
 function UI:OnTradeSkillClosed()
     -- The overview and another character's profession have no trade skill open, so a close event isn't about them.
     if self.page == "overview" or FP.AltProfs.viewing then return end
-    -- The game closed the profession: the window is minimized (UI/Minimize.lua), and comes back on the Overview.
-    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then self:Minimize() end
+    -- The game closed the profession: the window is put away (UI/Minimize.lua). Minimized, it comes back on the Overview.
+    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then self:PutAway() end
 end
 
 function UI:ResetWindow()
@@ -159,8 +159,8 @@ function UI:Create()
     f:EnableMouse(true)
     self:SetWindowBounds()
     self:Skin(f, "window")
-    -- Escape hides it, which minimizes it (OnHide). First in the list, so it is hidden ahead of the side panels
-    -- Escape hides too, and can still note how each stood.
+    -- Escape hides it, which minimizes or closes it (OnHide). First in the list, so it is hidden ahead of the side
+    -- panels Escape hides too, and can still note how each stood.
     tinsert(UISpecialFrames, 1, "ProfessionsForeverFrame")
     UI.CloseInCombat(f)
     f:SetFrameLevel(UI.WINDOW_LEVEL)
@@ -171,12 +171,12 @@ function UI:Create()
         PlaySound(UI.page == "overview" and SOUNDKIT.IG_SPELLBOOK_CLOSE or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
         -- Minimized (UI/Minimize.lua): the side panels are put away already, and what the window shows stays.
         if UI.minimizing then UI.minimizing = false return end
-        if UI.closingForGood then
-            UI:CloseSidePanels()
+        if UI.closingForGood or FP.db.dismissCloses then
+            UI:CloseSidePanels(true)
             UI:EndSession()
             return
         end
-        -- Anything else that hides the window (Escape) minimizes it; only its X closes it.
+        -- Anything else that hides the window (Escape) minimizes it, unless Close Instead of Minimizing is on.
         FP.db.minimized = { panels = UI:StowSidePanels() }
         UI:ShowMinimizedBar()
     end)

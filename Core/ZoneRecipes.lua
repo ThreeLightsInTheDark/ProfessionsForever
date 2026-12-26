@@ -76,7 +76,7 @@ local function Source(recipeID, here, rank)
 end
 
 -- The unlearned recipes of this character's professions that the creature (its NPC ID) drops, as the Drops setting
--- lists them where you are, for its tooltip (Tooltips/Drops.lua): { { name, profession, chance }, ... } by name
+-- lists them where you are, for its tooltip (Tooltips/Drops.lua): { { name, profession, icon, chance }, ... } by name
 -- (chance: W.DropChance's, nil where it is not known). A creature
 -- on your side is left out, and so are the recipes this character ignored here unless Show Ignored is on.
 local lineDrops = {} -- [skill line] = { [creature] = { recipe, ... } }
@@ -107,7 +107,7 @@ function Zone:DropsFrom(npcId)
             local spec = FP.RecipeSpecialization[id]
             if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and (FP.db.zoneShowIgnored or not ignoredHere[id])
                 and not (scope == "zone" and select(2, Drop(id, here))) then
-                out[#out + 1] = W.WithChance({ name = C_Spell.GetSpellName(id), profession = p.name }, id, "D", npcId)
+                out[#out + 1] = W.WithChance({ name = C_Spell.GetSpellName(id), profession = p.name, icon = FP.RecipeIcon(id) }, id, "D", npcId)
             end
         end
     end
@@ -137,7 +137,7 @@ function Zone:DropScopeItems()
 end
 
 -- The item that teaches the recipe (the one this character already holds, else its first), and where it is held:
--- "In Your Bags", "In Your Bank" or "In the Mailbox" (a locale key), or nil. No item for a recipe only trainers teach.
+-- "In Your Bags", "In Your Bank" or "In Your Mailbox" (a locale key), or nil. No item for a recipe only trainers teach.
 local itemsOf -- [recipe] = { recipe item, ... }, lowest ID first
 local function RecipeItem(recipeID)
     if not itemsOf then
@@ -154,7 +154,7 @@ local function RecipeItem(recipeID)
     for _, item in ipairs(items) do
         local bags, bank, _, mail = FP.Inv:Owned(item)
         if bags > 0 then return item, "In Your Bags" end
-        if not where and bank + mail > 0 then found, where = item, bank > 0 and "In Your Bank" or "In the Mailbox" end
+        if not where and bank + mail > 0 then found, where = item, bank > 0 and "In Your Bank" or "In Your Mailbox" end
     end
     return found or items[1], where
 end

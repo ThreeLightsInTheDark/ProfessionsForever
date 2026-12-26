@@ -202,6 +202,9 @@ local FP, NAMES, Name = dofile(root .. "/tools/route_env.lua")(root, function(FP
         local v = FP.NpcData.vendors[npcId]
         return v ~= nil and v.alliance == true
     end
+    -- A character with no discount anywhere: full prices.
+    function FP.Waypoint:VendorShare() return 1 end
+    function FP.Waypoint:ItemShare() return 1 end
 end, Patch)
 
 local itemNames = {}

@@ -146,12 +146,13 @@ end
 
 -- The quick button keys page: the same bindings as the game's Key Bindings, AddOns, ProfessionsForever. Its own page,
 -- since the rows would make the Quick Buttons page, and so the whole window, much taller.
+local KEYS_X = O.CTRL_X + 44 -- the key buttons start right of the controls' column: Open Hovered Recipe's Sources is long
 function O.BuildQuickKeys(page)
     O.Section(page, L["Key Bindings"])
     local hover = O.ActionButton(page, L["Mouseover Keybinding"], 160, function() FP.Launcher:ToggleBindMode() end)
     UI:Tooltip(hover, L["Hover a quick button and press a key to bind it, or right-click it to unbind. Escape to finish. Also /pf bind."])
     for _, k in ipairs(FP.Launcher.BINDINGS) do
-        local label = O.KeyBind(page, k.label and L[k.label] or "", k.action)
+        local label = O.KeyBind(page, k.label and L[k.label] or "", k.action, KEYS_X)
         if k.profession then
             -- Named after the profession it opens now, as the buttons are.
             local function Name()

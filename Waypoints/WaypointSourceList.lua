@@ -169,7 +169,7 @@ local function Drops(recipeID)
         row.chance, row.entrance = s.chance, s.dungeon ~= nil and row.spot ~= nil
         Note(row, s.area)
         Note(row, s.place)
-        Note(row, W.ChanceLine(s))
+        Note(row, W.ChanceNote(s))
         local rows = by[s.kind]
         rows[#rows + 1] = row
     end
@@ -184,7 +184,7 @@ local function Containers(recipeID)
     for _, c in ipairs(W:ContainersFor(recipeID)) do
         local row = Row("I", c.id, FP.ItemName(c.id), nil, W.SourceTag(recipeID, "I", c.id))
         row.chance = c.chance
-        Note(row, W.ChanceLine(c))
+        Note(row, W.ChanceNote(c))
         rows[#rows + 1] = row
     end
     return rows

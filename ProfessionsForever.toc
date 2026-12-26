@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.13.0
+## Version: 0.14.0
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
@@ -104,10 +104,15 @@ UI\DisenchantDetail.lua
 UI\DisenchantHistory.lua
 UI\DisenchantBanner.lua
 Tooltips\Tooltips.lua
+Tooltips\Lines.lua
+Tooltips\Prices.lua
 Tooltips\QueueNeeds.lua
+Tooltips\Alts.lua
 Tooltips\Disenchant.lua
 Tooltips\Orders.lua
+Tooltips\RecipeItems.lua
 Tooltips\Preview.lua
+Tooltips\Builder.lua
 Tooltips\Drops.lua
 UI\DetailPanel.lua
 UI\Overview.lua
@@ -129,6 +134,7 @@ Data\ClassicNpcs.lua
 Data\RecipeSources.lua
 Data\Npcs.lua
 Data\VendorPrices.lua
+Data\VendorFactions.lua
 Waypoints\Waypoint.lua
 Waypoints\WaypointRecord.lua
 Waypoints\WaypointVendors.lua

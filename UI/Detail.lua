@@ -124,6 +124,7 @@ function UI:UpdateDetail()
     local d = f.detail
     local e = FP.selected and FP.Recipes.byID[FP.selected]
     if not e then
+        self:SyncSources(nil) -- no recipe to show the sources of
         d.content:Hide()
         d.hint:SetText(#FP:GetProfessions() == 0 and L["No professions found. Learn or open a profession."] or L["Select a recipe."])
         d.hint:Show()
@@ -226,6 +227,7 @@ function UpdateDetailHeader(d, e)
     -- line after it and centered on it. The cooldown line below stays in
     -- the text column, clear of the button.
     local sources = count > 0
+    UI:SyncSources(sources and e.id or nil) -- an open Sources flyout follows the selected recipe
     d.sources:SetShown(sources)
     if sources then
         d.sources:SetLabel(L["Sources (%d)"]:format(count))
@@ -241,7 +243,6 @@ function UpdateDetailHeader(d, e)
         d.source:SetPoint("TOPLEFT", d.tools, "BOTTOMLEFT", 0, -2)
         d.cooldown:SetPoint("TOPLEFT", d.source, "BOTTOMLEFT", 0, -4)
     end
-    UI:SyncSources(e.id) -- an open Sources flyout follows the selected recipe
 
     d.desc:SetText(UI.RecipeDescription(e.id) or "")
     d.cooldown:SetText(FP.Cooldowns:DetailText(e.id))

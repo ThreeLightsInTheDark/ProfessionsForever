@@ -117,6 +117,17 @@ function W.ChanceLine(s)
     return L["Drop Chance: %s"]:format(L["Unknown"])
 end
 
+-- The same under a heading that already says it is a drop ("Dropped By", "Found In"), in a source list: the rate or
+-- the count alone, and "Drop Chance Unknown" in full only where neither is known.
+function W.ChanceNote(s)
+    if s.looted then
+        if s.chance then return L["%s (%d Looted in Forever)"]:format(W.ChanceText(s.chance), s.looted) end
+        return L["%d in %d Looted in Forever"]:format(s.dropped, s.looted)
+    end
+    if s.chance then return L["%s (Classic Rate)"]:format(W.ChanceText(s.chance)) end
+    return L["Drop Chance Unknown"]
+end
+
 -- Where the recipe's item drops, from the built-in data (FP.DropCreatures, FP.DropObjects): a spot per zone for each
 -- creature that drops it (kind "D") and each object that holds it ("O"): { id, kind, name, uiMap, x, y, area, chance, place }
 -- (chance: W.DropChance's, nil where it is not known; place: where in the area an object that teaches the recipe

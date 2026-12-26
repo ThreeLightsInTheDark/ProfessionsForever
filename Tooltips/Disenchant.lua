@@ -10,8 +10,8 @@ local L = FP.L
 
 local DE, P = FP.Disenchant, FP.Prices
 local ENCHANTING = FP.ENCHANTING
-local LABEL = { 1, 0.82, 0 }
-local DETAIL = { 0.6, 0.6, 0.6 }
+local Tips = FP.Tooltips
+local DETAIL = Tips.COLOR.detail
 -- The three ways to get rid of an item, in the order the verdict line lists them, each with its color.
 local CHOICE_ORDER = { "disenchant", "vendor", "auction" }
 local CHOICES = {
@@ -99,23 +99,6 @@ local function SeenValue(tableID, factor)
     return (enough and "  |cffebebeb" or "  |cff8c8c8c") .. L["(seen %s)"]:format(Money(value * factor)) .. "|r"
 end
 
--- Each chance is right-aligned in a column as wide as "100%", so the result icons line up. Tooltip fonts are
--- proportional, so the gap is an invisible texture as wide as the difference, measured in the tooltip's own font.
-local BLANK = "Interface\\AddOns\\ProfessionsForever\\Media\\blank"
-local measure = UIParent:CreateFontString(nil, "BACKGROUND")
-measure:Hide()
-
-local function Chance(tip, chance)
-    measure:SetFont(_G[tip:GetName() .. "TextLeft2"]:GetFont())
-    measure:SetText("100%")
-    local full = measure:GetStringWidth()
-    local text = ("%g%%"):format(chance * 100)
-    measure:SetText(text)
-    local pad = full - measure:GetStringWidth()
-    if pad < 1 then return text end
-    return ("|T%s:1:%d|t%s"):format(BLANK, math.floor(pad + 0.5), text)
-end
-
 -- Each result with its chance and value; with Show Seen Rates on, your own share after it ("(seen 75%)",
 -- gray while too few disenchants back it) and, under the results, how many disenchants that is and what else you've
 -- had from this table.
@@ -123,7 +106,8 @@ local function Results(tip, results, indent, tableID)
     local observed = FP.db.deShowObserved
     for _, r in ipairs(results) do
         local unit = P:Unit(r.itemID)
-        local left = ("%s%s  %s"):format(indent, Chance(tip, r.chance), ResultText(r))
+        local chance = ("%g%%"):format(r.chance * 100)
+        local left = ("%s%s  %s"):format(indent, chance, ResultText(r))
         local seen, enough = observed and DE:ObservedChance(tableID, r.itemID)
         if seen then
             local amount = DE:ObservedAmount(tableID, r.itemID)
@@ -132,20 +116,22 @@ local function Results(tip, results, indent, tableID)
         end
         tip:AddDoubleLine(left, unit and Money(r.chance * (r.min + r.max) / 2 * unit) or "",
             DETAIL[1], DETAIL[2], DETAIL[3], unpack(DETAIL))
+        -- The chances stand in a column as wide as "100%", so the result icons line up.
+        Tips:AlignLast(tip, indent, chance, "100%")
     end
     if not observed then return end
     local note, also = DE:ObservedNote(tableID, results)
-    tip:AddLine(indent .. note, 0.55, 0.55, 0.55, true)
-    if also then tip:AddLine(indent .. also, 0.55, 0.55, 0.55, true) end
+    Tips:Note(tip, indent .. note)
+    if also then Tips:Note(tip, indent .. also) end
 end
 
-local function Add(tip, data, itemID)
-    local db = FP.db
-    if not db.deTooltip then return end
-    local Tips = FP.Tooltips
-    -- "shift" in these settings means the detail key (Options, Tooltips, General), Shift unless changed there.
-    local shift = Tips:DetailDown()
-    if db.deTooltipShow == "shift" and not shift then return end
+-- What the two parts need, worked out once a draw: nil when the item has nothing to show.
+local memo = { serial = -1 }
+local function State(c)
+    if memo.serial == c.serial then return memo.ok and memo or nil end
+    memo.serial, memo.ok = c.serial, false
+    local db, data, itemID = FP.db, c.data, c.itemID
+    if not (itemID and data) then return end
     if db.deTooltipAuctionator and AuctionatorShowsDE() then return end
 
     local _, _, quality, level, _, _, _, _, _, _, sellPrice, classID = C_Item.GetItemInfo(itemID)
@@ -157,43 +143,56 @@ local function Add(tip, data, itemID)
     if bound and db.deTooltipBoundSelf and not KnowsEnchanting("self") then return end
 
     local results = DE:Results(tableID)
-    -- The hovered item's own link, as the game's tooltip code finds it.
-    local link = data.guid and C_Item.GetItemLinkByGUID(data.guid) or data.hyperlink
+    local link = Tips:ItemLink(c)
     local v = DE:Values(tableID, sellPrice or 0, itemID, bound, link)
-    local priced = v.unpriced ~= nil and v.unpriced < #results
-    local verdict = priced and db.deTooltipVerdict
-    local full = db.deTooltipDetail == "full" or (db.deTooltipDetail == "shift" and shift)
-    local one, two = Tips:Indent(1), Tips:Indent(2)
-
-    if verdict then
-        -- The decision first: "Disenchant / Vendor / Auction   12s", the winner lit, its value in its color.
-        local c = CHOICES[v.best].color
-        tip:AddDoubleLine(VerdictText(v.best), Money(v.bestValue), 1, 1, 1, c[1], c[2], c[3])
-        if full then
-            Choice(tip, "disenchant", v.disenchant, v.best, nil, one, SeenValue(tableID, 1 - P.CUT))
-            Results(tip, results, two, tableID)
-            if v.unpriced > 0 then tip:AddLine(two .. L["%d results without a price"]:format(v.unpriced), unpack(DETAIL)) end
-            Choice(tip, "vendor", v.vendor > 0 and v.vendor or nil, v.best, L["No vendor price"], one)
-            Choice(tip, "auction", v.auction, v.best, bound and L["Soulbound, can't be sold"]
-                or L["No auction price"], one)
-        end
-    elseif priced then
-        tip:AddDoubleLine(L["Disenchant"] .. (full and SeenValue(tableID, 1) or ""), Money(v.deGross), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
-        if full then
-            Results(tip, results, one, tableID)
-            if v.unpriced > 0 then tip:AddLine(one .. L["%d results without a price"]:format(v.unpriced), unpack(DETAIL)) end
-        end
-    elseif full then
-        tip:AddLine(L["Disenchant"], unpack(LABEL))
-        Results(tip, results, one, tableID)
-    else
-        tip:AddDoubleLine(L["Disenchant"], ResultText(Likeliest(results)), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
-    end
-    -- Every result waits for the detail key.
-    return true, db.deTooltipDetail == "shift" and not full
+    memo.tableID, memo.results, memo.v, memo.bound = tableID, results, v, bound
+    memo.priced = v.unpriced ~= nil and v.unpriced < #results
+    memo.verdict = memo.priced and db.deTooltipVerdict
+    -- The summary line is worded for the detail under it, when the layout shows that now.
+    memo.full = Tips:Shows(c, "deDetail")
+    memo.ok = true
+    return memo
 end
 
-FP.Tooltips:Register("disenchant", Add)
+-- The one line that sums it up: the three choices with the best one lit and what it earns; or what disenchanting
+-- is worth; or, with no prices, the likeliest result.
+Tips:Part("deSummary", function(tip, c)
+    local m = State(c)
+    if not m then return end
+    local v = m.v
+    Tips:Lead(tip)
+    if m.verdict then
+        -- The decision first: "Disenchant / Vendor / Auction   12s", the winner lit, its value in its color.
+        local color = CHOICES[v.best].color
+        tip:AddDoubleLine(VerdictText(v.best), Money(v.bestValue), 1, 1, 1, color[1], color[2], color[3])
+    elseif m.priced then
+        Tips:Field(tip, L["Disenchant"] .. (m.full and SeenValue(m.tableID, 1) or ""), Money(v.deGross))
+    elseif m.full then
+        Tips:Header(tip, L["Disenchant"])
+    else
+        Tips:Field(tip, L["Disenchant"], ResultText(Likeliest(m.results)))
+    end
+end)
+
+-- The detail: each choice's value and every disenchant result with its chance and value.
+Tips:Part("deDetail", function(tip, c)
+    local m = State(c)
+    if not m then return end
+    local v, results, tableID = m.v, m.results, m.tableID
+    local one, two = Tips:Indent(1), Tips:Indent(2)
+    Tips:Lead(tip)
+    if m.verdict then
+        Choice(tip, "disenchant", v.disenchant, v.best, nil, one, SeenValue(tableID, 1 - P.CUT))
+        Results(tip, results, two, tableID)
+        if v.unpriced > 0 then tip:AddLine(two .. L["%d results without a price"]:format(v.unpriced), unpack(DETAIL)) end
+        Choice(tip, "vendor", v.vendor > 0 and v.vendor or nil, v.best, L["No vendor price"], one)
+        Choice(tip, "auction", v.auction, v.best, m.bound and L["Soulbound, can't be sold"]
+            or L["No auction price"], one)
+    else
+        Results(tip, results, one, tableID)
+        if m.priced and v.unpriced > 0 then tip:AddLine(one .. L["%d results without a price"]:format(v.unpriced), unpack(DETAIL)) end
+    end
+end)
 
 -- Load every result's name and quality at login, so the first tooltip doesn't show "Retrieving item information".
 FP:RegisterEvent("PLAYER_LOGIN", function()
@@ -201,3 +200,10 @@ FP:RegisterEvent("PLAYER_LOGIN", function()
         for _, r in ipairs(DE:Results(tableID)) do C_Item.RequestLoadItemDataByID(r.itemID) end
     end
 end)
+
+-- For the layout's builder.
+Tips:Describe("deSummary", { label = L["Disenchant"], value = function() return FP.Prices:Format(1200) end,
+    page = "tt_disenchant", sample = "gear",
+    desc = L["On gear that can be disenchanted: the best choice or what disenchanting is worth, on one line."] })
+Tips:Describe("deDetail", { label = L["Disenchant Results"], style = "detail", page = "tt_disenchant", sample = "gear",
+    desc = L["Each choice's value and every disenchant result with its chance."] })

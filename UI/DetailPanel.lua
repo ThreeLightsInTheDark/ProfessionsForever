@@ -48,17 +48,18 @@ local function CreateIcon(d, c)
     -- How many items one craft makes ("2", or "2-4" for a range), in the icon's corner as in Blizzard's window.
     d.iconCount = UI:Text(d.iconHit, 1, "RIGHT")
     d.iconCount:SetPoint("BOTTOMRIGHT", d.icon, "BOTTOMRIGHT", -2, 2)
-    d.iconHit:SetScript("OnEnter", function(s)
+    UI:Tooltip(d.iconHit, function(tip)
         local recipe = SelectedRecipe()
-        if not recipe then return end
-        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        if not recipe then return false end
+        local Tips = FP.Tooltips
         local output = FP.Recipes:OutputInfo(recipe.id)
-        if output and output.hyperlink then GameTooltip:SetHyperlink(output.hyperlink)
-        elseif output and output.itemID then GameTooltip:SetItemByID(output.itemID)
-        else GameTooltip:AddLine(recipe.name, 1, 1, 1) end
-        GameTooltip:AddLine(recipe.name, 1, 0.82, 0)
-        if PreviewLink(recipe.id) then UI.AddHint(GameTooltip, L["Ctrl-click: preview"]) end
-        GameTooltip:Show()
+        if output and output.hyperlink then tip:SetHyperlink(output.hyperlink)
+        elseif output and output.itemID then tip:SetItemByID(output.itemID)
+        else tip:AddLine(recipe.name, 1, 1, 1) end
+        Tips:Window(tip)
+        Tips:Header(tip, recipe.name)
+        if PreviewLink(recipe.id) then Tips:Hint(Tips.HINT.preview) end
+        Tips:Finish(tip)
         UI:ShowTooltipIcon(recipe.icon)
     end)
     d.iconHit:SetScript("OnMouseUp", function(_, button)
@@ -67,7 +68,6 @@ local function CreateIcon(d, c)
         if UI.LinkOrTrack(output and output.hyperlink or C_TradeSkillUI.GetRecipeLink(FP.selected), SelectedRecipe()) then return end
         if IsControlKeyDown() then UI.PreviewRecipe(FP.selected) end
     end)
-    d.iconHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- The three craftable-count tiles at the top right.
@@ -91,7 +91,8 @@ local function CreateTiles(d, c)
                 tip:AddLine(L["Bank contents last scanned %s"]:format(date("%Y-%m-%d %H:%M", FP.chardb.bankTime)), 0.6, 0.6, 0.6)
             end
             if s.isBank and FP.Waypoint:NavAvailable() then
-                UI.AddHint(tip, L["Right-click: waypoint to the nearest banker"])
+                FP.Tooltips:Hint(L["Right: Waypoint"], L["Right-click: waypoint to the nearest banker"])
+                FP.Tooltips:Finish(tip)
             end
         end, "ANCHOR_BOTTOM")
         return t
@@ -181,8 +182,10 @@ local function CreateHeaderText(d, c)
     UI:Tooltip(d.sourceHit, function(tip)
         local recipe = SelectedRecipe()
         if not (recipe and UI.ShowsSource(recipe)) then return false end
-        UI.AddSourceLines(recipe.id, recipe.learned)
-        if d.sources:IsShown() then UI.AddHint(tip, L["Click: All Sources"]) end
+        local Tips = FP.Tooltips
+        if d.sources:IsShown() then Tips:Hint(Tips.HINT.sources) end
+        if UI.AddSourceLines(recipe.id, recipe.learned, tip) then Tips:Hint(Tips.HINT.waypoint) end
+        Tips:Finish(tip)
     end)
     -- Click: the Sources flyout, as the button beside the line. Right-click: a waypoint to where a recipe not
     -- learned yet is learned, as on its row in the list.
@@ -439,7 +442,7 @@ local function CreateSearch(d, c)
     d.search:SetPoint("BOTTOMRIGHT", -12, 18)
     UI:Tooltip(d.search, function(tip)
         tip:AddLine(L["Search the Auction House"], 1, 1, 1)
-        tip:AddLine(L["Searches Auctionator's Shopping tab for what this recipe makes and each of its reagents, with how many the crafts in Qty use."], 0.8, 0.8, 0.8, true)
+        tip:AddLine(L["Searches Auctionator's Shopping tab for what this recipe makes and each of its reagents, with how many the crafts in Qty use. Reagents cheaper at a vendor are left out."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_TOP")
     d.search:Hide()
 end
@@ -497,7 +500,7 @@ FP:RegisterEvent("AUCTION_HOUSE_CLOSED", function() UI:UpdateSearchButton() end)
 -- Searches Auctionator's Shopping tab the way Auctionator's own button on Blizzard's window does: what the recipe
 -- makes, exact and any quantity (an enchant's scroll from Auctionator's own table; a recipe with neither, its name),
 -- then each reagent exact with how many `count` crafts use (shown on the search as "x10"). Bound items are left out,
--- since they can't be bought. Runs once the game has loaded the items.
+-- since they can't be bought, and so are reagents a vendor sells for no more than the auction price. Runs once the game has loaded the items.
 local UNBOUND = { [0] = true, [2] = true, [3] = true } -- no binding, binds when equipped, binds when used
 function UI.SearchReagents(recipeID, count)
     if not (recipeID and AuctionHouseOpen()) then return end
@@ -511,7 +514,9 @@ function UI.SearchReagents(recipeID, count)
         if e then terms[1] = { searchString = e.name } end
     end
     for _, r in ipairs(FP.Recipes:GetReagents(recipeID)) do
-        ids[#ids + 1], quantities[#quantities + 1] = r.itemID, r.qty * count
+        if not FP.Prices:BuysAtVendor(r.itemID) then
+            ids[#ids + 1], quantities[#quantities + 1] = r.itemID, r.qty * count
+        end
     end
     local items = ContinuableContainer:Create()
     for _, id in ipairs(ids) do items:AddContinuable(Item:CreateFromItemID(id)) end

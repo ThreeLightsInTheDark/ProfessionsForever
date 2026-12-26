@@ -19,7 +19,11 @@ closer:SetAttribute("_onstate-combat", [[
         if frame then frame:Hide() end
     end
 ]])
-function closer.BeforeClose() UI:CombatMinimize() end
+-- Registering the driver runs the handler at once, so a reload in combat calls this before UI/Minimize.lua has loaded;
+-- no window exists yet, so there is nothing to minimize.
+function closer.BeforeClose()
+    if UI.CombatMinimize then UI:CombatMinimize() end
+end
 RegisterStateDriver(closer, "combat", "[combat] in; out")
 
 local pending = {}

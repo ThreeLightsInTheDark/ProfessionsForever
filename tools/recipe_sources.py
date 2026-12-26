@@ -521,7 +521,8 @@ class ForeverDBNet:
 
     def add(self, item_spell, sources, forever_db):
         """Adds, for the recipe items: each vendor seen selling it in Forever, whose supply is limited or not as seen
-        there, whatever 1.12's data says; and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
+        there, whatever 1.12's data says (an item whose vendor fact is not marked seen in Forever has its 1.12 vendors
+        here, although those vendors were seen selling other things: that row is skipped); and its one drop or quest seen in Forever, where the name it is given by matches one creature or quest
         of forever-db (the item facts carry names, not ids). A name that matches none or several is listed in
         self.unmatched, unless the sources added before this one already have the recipe from one of them. Returns
         the lines to report."""
@@ -534,6 +535,8 @@ class ForeverDBNet:
         report = []
         for item, spell in sorted(item_spell.items()):
             row = self.sold.get(item, ())
+            if not any(fact[:1] == "v" and fact.rsplit("~", 1)[-1] == "1" for fact in self.facts.get(item, ())):
+                row = ()
             for npc, limited in zip(row[::4], row[3::4]):
                 if self.npcs.get(npc, [0] * 7)[6] == 1 and npc not in SOD_SUPPLY_OFFICERS and npc not in forever_db.ptr():
                     new = npc not in sources.by_spell.get(spell, {}).get("V", {})

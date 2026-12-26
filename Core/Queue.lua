@@ -77,17 +77,6 @@ function Queue:SkillPlan(key)
     return rows, totals
 end
 
--- Per-recipe breakdown of what the queue needs of this reagent.
-function Queue:UsageList(itemID)
-    local out = {}
-    for _, q in ipairs(self:Data()) do
-        for _, r in ipairs(q.reagents) do
-            if r.itemID == itemID then out[#out + 1] = { name = q.name, crafts = q.qty, need = r.qty * q.qty } end
-        end
-    end
-    return out
-end
-
 -- Total of this reagent needed by everything in the queue.
 function Queue:QueuedAmount(itemID)
     local total = 0
@@ -171,7 +160,7 @@ function Queue:SetGuide(info, qty, untilSkill, key)
         local data = self:Data(key)
         entry = data[#data]
     end
-    entry.untilSkill = untilSkill
+    entry.untilSkill, entry.guide = untilSkill, true
     FP:Touch()
     return added
 end
@@ -256,9 +245,10 @@ local function Consumes(q, itemID)
     end
 end
 
--- Moves each entry that makes something a queued entry needs ahead of that entry.
-function Queue:OrderByDependency()
-    local data = self:Data()
+-- Moves each entry of `key`'s queue (the current character's without it) that makes something a queued entry needs
+-- ahead of that entry.
+function Queue:OrderByDependency(key)
+    local data = self:Data(key)
     for _ = 1, #data * #data do
         local moved
         for j = 2, #data do
@@ -276,7 +266,8 @@ function Queue:OrderByDependency()
     end
 end
 
--- Like Add, but also queues the crafts of reagents you are short of and know how to make, ahead of the recipe.
+-- Like Add, but the crafts of reagents you are short of and know how to make are queued ahead of the recipe at once
+-- (Queue:Balance), so what the caller reads next already counts them.
 function Queue:AddWithPrerequisites(recipeID, qty)
     local info = self:InfoFor(recipeID)
     if info then self:AddInfoWithPrerequisites(info, qty) end
@@ -284,18 +275,11 @@ end
 
 -- The same for a recipe described by InfoFor, so one of a profession that isn't open can be queued (Chain:Maker).
 function Queue:AddInfoWithPrerequisites(info, qty)
-    local steps = FP.Chain:Plan(info, math.max(1, qty or 1)).steps
-    local first = {}
-    for _, step in ipairs(steps) do
-        self:AddInfo(step.recipe, step.crafts, nil, nil, true)
-        first[#first + 1] = ("%dx %s"):format(step.crafts, step.recipe.name)
-    end
     local added = self:AddInfo(info, qty)
-    if #steps > 0 then self:OrderByDependency() end
     FP:Changed("queue")
     FP:Print(L["Added %dx %s to the queue."]:format(added, info.name))
     if not self:IsLearned(info) then FP:Print(L["%s is not learned yet: the queue skips it until you learn it."]:format(info.name)) end
-    if #first > 0 then FP:Print(L["Crafting first: %s"]:format(table.concat(first, ", "))) end
+    self:Balance()
 end
 
 -- Whole crafts the bags can still supply once everything already queued has its materials.
@@ -310,48 +294,88 @@ function Queue:RoomFor(recipeID)
     return math.max(crafts, 0)
 end
 
--- Takes back the crafts queued as prerequisites (entry.auto) that the current character's queue no longer needs, down
--- the whole chain; an entry left with no crafts goes. Crafts the player queued are never taken back.
-local function TrimPrerequisites(self)
+---------------------------------------------------------------------------
+-- Prerequisite crafts: what the addon queues itself to make a reagent of a queued recipe (entry.auto)
+---------------------------------------------------------------------------
+-- [itemID] = true for the reagents whose prerequisite crafts the player took off the current character's queue: they
+-- are bought, not crafted, for as long as the queue uses them (Queue:Requirements forgets the rest).
+local function Bought()
+    local rec = FP.Alts:Current()
+    rec.bought = rec.bought or {}
+    return rec.bought
+end
+
+function Queue:BuysItem(itemID) return Bought()[itemID] == true end
+
+-- The reagents last found cheaper to buy than to craft, so chat names each one once; nil until the first pass, which
+-- says nothing: it finds the queue as the last session left it.
+local buying
+
+-- Brings the prerequisite crafts of the current character's queue in line with what the crafts the player queued are
+-- short of now (Chain:Prerequisites): more of them, fewer, or none where the reagent is cheaper to buy, which leaves
+-- it to the shopping list. The crafts the player queued are never touched. It runs after every change to the queue,
+-- the transfer plan, the stock or the prices (UI/Redraw.lua), but not during a run: the runner holds on to its entry.
+function Queue:Balance()
+    if self.run then return end
+    self:Requirements() -- forgets the choices made for materials the queue no longer uses
     local data = self:Data()
-    local changed = true
-    while changed do
-        changed = false
-        for i = #data, 1, -1 do
-            local q = data[i]
-            if q.auto then
-                local id, per = q.output.itemID, q.output.qty
-                local others = self:QueuedProduction(id) - q.qty * per
-                local crafts = math.ceil((self:QueuedAmount(id) - FP.Chain:Held(id) - others) / per)
-                local auto = math.min(q.auto, math.max(0, crafts - (q.qty - q.auto)))
-                if auto < q.auto then
-                    q.qty, q.auto = q.qty - q.auto + auto, auto > 0 and auto or nil
-                    if q.qty == 0 then table.remove(data, i) end
-                    changed = true
-                end
+    local want, order, buy = FP.Chain:Prerequisites()
+    local entries, first, changed = {}, {}, false
+    for _, q in ipairs(data) do entries[q.id] = q end
+    for _, w in ipairs(order) do
+        local q = entries[w.recipe.id]
+        local old = q and q.auto or 0
+        local own = q and q.qty - old or 0
+        local auto = math.min(w.crafts, 999 - own)
+        if auto > old then
+            if q then q.qty, q.auto = own + auto, auto else self:AddInfo(w.recipe, auto, nil, nil, true) end
+            first[#first + 1] = ("%dx %s"):format(auto - old, w.recipe.name)
+        end
+    end
+    for i = #data, 1, -1 do
+        local q = data[i]
+        if q.auto then
+            local w = want[q.id]
+            local own = q.qty - q.auto
+            local auto = math.min(w and w.crafts or 0, 999 - own)
+            if auto < q.auto then
+                q.qty, q.auto = own + auto, auto > 0 and auto or nil
+                if q.qty == 0 then table.remove(data, i) end
+                changed = true
             end
         end
     end
+    if #first > 0 then
+        self:OrderByDependency()
+        FP:Print(L["Crafting first: %s"]:format(table.concat(first, ", ")))
+    end
+    if changed or #first > 0 then FP:Changed("queue") end
+    for itemID in pairs(buy) do
+        if buying and not buying[itemID] then FP:Print(L["Buying instead of crafting: %s"]:format(FP.ItemName(itemID))) end
+    end
+    buying = buy
 end
 
 -- Edits of `key`'s queue (the current character's without it). What other characters should send follows on its own
--- (Alts/Outgoing.lua works it out from the queues).
+-- (Alts/Outgoing.lua works it out from the queues), and so do the current character's prerequisite crafts
+-- (Queue:Balance).
 
--- Sets how many crafts of the queued entry `q` there are. On the current character's queue the prerequisites follow:
--- more crafts queue what they are short of, as queuing from the recipe panel does, and fewer take back the
--- prerequisite crafts nothing needs any more. Lowering an entry takes off the crafts the player queued first.
+-- Sets how many crafts of the queued entry `q` there are. A count set by hand on an entry the addon queued crafts of
+-- makes all its crafts the player's, so Balance leaves the count alone; lowered, the addon also queues no more of
+-- them: the rest of that reagent is bought.
 function Queue:SetQty(q, qty, key)
-    local steps = not key and qty > q.qty and FP.Chain:Plan(q, qty - q.qty).steps or {}
-    for _, step in ipairs(steps) do self:AddInfo(step.recipe, step.crafts, nil, nil, true) end
+    if q.auto then
+        if not key and qty < q.qty and q.output then Bought()[q.output.itemID] = true end
+        q.auto = nil
+    end
     q.qty = qty
-    if q.auto and q.auto > qty then q.auto = qty end
-    if #steps > 0 then self:OrderByDependency() elseif not key then TrimPrerequisites(self) end
     FP:Changed("queue")
 end
 
+-- A prerequisite craft taken off the queue stays off: that reagent is bought.
 function Queue:Remove(index, key)
-    table.remove(self:Data(key), index)
-    if not key then TrimPrerequisites(self) end
+    local q = table.remove(self:Data(key), index)
+    if not key and q.auto and q.output then Bought()[q.output.itemID] = true end
     FP:Changed("queue")
 end
 
@@ -364,6 +388,7 @@ end
 
 function Queue:Clear(key)
     wipe(self:Data(key))
+    if not key then wipe(Bought()) end
     FP:Changed("queue")
 end
 
@@ -421,8 +446,9 @@ Queue.Cover = FP.Cached(function(self)
 end)
 
 -- Totals reagents across all queued recipes of `key` (the current character without it) so shared materials are
--- counted once against stock. A changed queue drops the amounts chosen in the Transfer Planner for materials it no
--- longer needs.
+-- counted once against stock. A changed queue drops what was chosen for materials it no longer uses: the amounts
+-- set in the Transfer Planner, and which reagents the player buys in place of crafting (Queue:BuysItem). A material
+-- the queue makes for itself is still used: unticking a character there is what had its craft queued.
 local requirementsSig = {}
 local requirements, requirementsAt = {}, nil -- [key or ""] = the list, for the data as it stands at requirementsAt
 function Queue:Requirements(key)
@@ -430,10 +456,11 @@ function Queue:Requirements(key)
     if requirementsAt ~= version then requirementsAt = version wipe(requirements) end
     local kept = requirements[key or ""]
     if kept then return kept end
-    local order, byItem, sig = {}, {}, {}
+    local order, byItem, sig, used = {}, {}, {}, {}
     for _, q in ipairs(self:Data(key)) do
         sig[#sig + 1] = q.id .. "x" .. q.qty
         for _, r in ipairs(q.reagents) do
+            used[r.itemID] = true
             local n = byItem[r.itemID]
             if not n then
                 n = { itemID = r.itemID, need = 0 }
@@ -448,12 +475,18 @@ function Queue:Requirements(key)
     local needed = {}
     for _, n in ipairs(order) do
         n.need = n.need - (made[n.itemID] or 0)
-        if n.need <= 0 then byItem[n.itemID] = nil else needed[#needed + 1] = n end
+        if n.need > 0 then needed[#needed + 1] = n end
     end
     local s = table.concat(sig, ",")
     if s ~= requirementsSig[key or ""] then
         requirementsSig[key or ""] = s
-        FP.Alts:KeepTakes(byItem, key)
+        FP.Alts:KeepTakes(used, key)
+        if not key then
+            local bought = Bought()
+            for itemID in pairs(bought) do
+                if not used[itemID] then bought[itemID] = nil end
+            end
+        end
     end
     -- Not kept when KeepTakes just changed the plan's inputs: that counted as a change of the data.
     if FP.dataVersion == version then requirements[key or ""] = needed end

@@ -137,9 +137,15 @@ function FP:GetProfessions()
         end
     end
 
-    -- Add any learned profession (rank > 0) the API above left out.
+    -- Add any learned profession (rank > 0) the API above left out. Not while another player's profession is open
+    -- from a chat link: the game then answers with their skill (a reload with one open made a character an
+    -- enchanter, 2026-12-26), and it stays open through a reload. Core.lua reads the list again when it closes.
     local T = C_TradeSkillUI
     local ids = {}
+    if T.IsTradeSkillLinked() then
+        professions = out
+        return out
+    end
     for _, id in ipairs(PRIMARY_SKILLS) do ids[#ids + 1] = id end
     for _, id in ipairs(SECONDARY_SKILLS) do ids[#ids + 1] = id end
     table.sort(ids)
@@ -228,7 +234,7 @@ function FP:Open()
     end
 end
 
--- Closes the window for good, as its X does: everything else that puts it away minimizes it (UI/Minimize.lua).
+-- Closes the window for good, as its X does. What else puts it away goes by the options (UI:PutAway, UI/Minimize.lua).
 function FP:Close()
     local UI = FP.UI
     local f = UI.frame
@@ -239,9 +245,9 @@ function FP:Close()
     UI.closingForGood = false
 end
 
--- Minimizes the open window, and opens or restores it otherwise.
+-- Puts the open window away, and opens or restores it otherwise.
 function FP:Toggle()
-    if FP.UI.frame and FP.UI.frame:IsShown() then FP.UI:Minimize() else FP:Open() end
+    if FP.UI.frame and FP.UI.frame:IsShown() then FP.UI:PutAway() else FP:Open() end
 end
 
 ---------------------------------------------------------------------------

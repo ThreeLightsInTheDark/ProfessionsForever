@@ -43,6 +43,12 @@ function FP.ItemName(itemID)
     return "item:" .. itemID
 end
 
+-- A recipe's icon: what it makes, or its own for one that makes no item (an enchant).
+function FP.RecipeIcon(recipeID)
+    local made = FP.RecipeOutputs[recipeID]
+    return made and C_Item.GetItemIconByID(made) or C_Spell.GetSpellTexture(recipeID)
+end
+
 ---------------------------------------------------------------------------
 -- What the addon works out from its data (the shopping list, what each queue needs, who sends what) is asked for
 -- many times between two changes: by the footer, the quick buttons, the tracker, each reagent card. FP.dataVersion
@@ -123,7 +129,10 @@ local defaults = {
     skin = "forever", font = "Fonts\\FRIZQT__.TTF", fontSize = 12, opacity = 0.96,
     recipeDensity = "normal",
     sidePanels = {}, -- ["queue" | "transfer" | "shop" | "cooldowns"] = { point, relPoint, x, y } for panels pinned to a screen position
-    -- minimized: { panels = what UI:StowSidePanels returned } while the main window is minimized to its bar (UI/Minimize.lua)
+    -- minimized: { panels = what UI:StowSidePanels returned } while the main window is minimized (UI/Minimize.lua)
+    minimizedBar = false, -- a small bar stands in for the minimized window
+    dismissCloses = false, -- Escape, the key, /pf and the minimap and micro buttons close the window instead of minimizing it
+    reopenAfterCombat = false, -- a window that combat minimized comes back when the fight ends
     -- minimizedBarPos: { x, y } of that bar's top left corner once it has been dragged
     altMode = "include", -- other characters' materials: never | show | include (in planning)
     characters = {}, -- [name-realm] = cached bags and bank of each character, see AltInventory.lua
@@ -155,7 +164,9 @@ local defaults = {
     hiddenItems = {}, -- [item ID] = true for items the server has no item for: not found by any player yet (FP.ItemHidden)
     trainers = {}, -- [npc id] = { npc, sub, uiMap, x, y, zone, skill, alliance, horde, full (its whole list was seen), topRank, topKnown (Waypoints/WaypointTrainers.lua) } for trainers you've opened
     bankers = {}, -- same shape, for bankers whose window you've opened
-    vendors = {}, -- same shape plus items = ",itemID,itemID," (their stock, recipe items included), full / partial (seen unfiltered / only filtered) and absent (WaypointVendors.lua), for merchants you've opened
+    vendors = {}, -- same shape plus items = ",itemID,itemID," (their stock, recipe items included), full / partial (seen unfiltered / only filtered), fullPrices and absent (WaypointVendors.lua), for merchants you've opened
+    vendorOdd = {}, -- ["npc ID:item ID"] = "copper charged:stack:Bartering points:standing:build", a vendor price seen with both discounts on that how they are taken to combine doesn't explain (WaypointVendors.lua)
+    vendorVisits = {}, -- ["npc ID character standing Bartering points"] = { npc, name, character, seen, reaction, bartering, factions, prices }: what a vendor with no known reputation showed a character (W.LogVendorVisit, WaypointVendors.lua)
     minimap = { hide = false, angle = 215 },
     quickButtons = false, -- show the movable bar of buttons that open the queue, shopping list, transfer planner and cooldowns
     quickButtonsLocked = false,
@@ -217,6 +228,8 @@ local defaults = {
     priceAge = true, -- how old the auction prices are: the last full scan's age, and a note on a price a day or more old
     priceStaleHours = 24, -- hours after which a scan or a price counts as old
     leatherChainDepth = 1, -- leather conversions in a row the queue adds for a recipe short of leather (Core/Chain.lua)
+    queueBuyCheaper = true, -- a reagent the queue could craft is left to the shopping list when buying it is cheaper (Core/Chain.lua)
+    queueHeldFree = true, -- ... with the materials you hold counted as free; off: at what they would cost to buy
     priceCrafted = true, -- a reagent you can craft is priced at its crafting cost when that is cheapest (Core/Prices.lua)
     priceCraftedAlts = false, -- ... counting recipes your other characters know too
     useQuestie = true, -- Questie's NPC database for vendor waypoints
@@ -238,43 +251,27 @@ local defaults = {
     orderShowDelivered = false, -- list the writs this character has delivered (they can't be delivered again) in Held
     orderCollapsed = {}, -- [group] = true for its groups the user collapsed; a delivery zone's is "group:uiMap"
     orderZoneSort = "count", -- the order of the delivery zones writs are listed under: count | cost | rep | name, or none for no zones
-    orderTooltip = true, -- the cheapest way to fill it, on a crate's or a writ's item tooltip
     cratePay = {}, -- [Sealed crate item ID] = the least Merchant's Favor a hand-in of it has paid
     writCustomers = {}, -- [writ quest ID] = { name, uiMap, x, y } of the customer, where you handed one in
     writQty = {}, -- [writ quest ID] = how many of its item the writ asks for, as the game said
     -- Tooltips (Tooltips/): the lines the addon adds to item tooltips and to its own windows' item tooltips.
     tipDetailKey = "shift", -- the key that shows the detail (queued recipes, every disenchant result): shift | ctrl | alt
-    tipKeyHint = true, -- "Hold Shift for details" while there is detail to show
-    tipSpacing = true, -- a blank line before each block
+    tipGroup = "box", -- how the addon's lines are set apart under its name: "box", "rule", "inset" or "off"
     tipIndent = 3, -- spaces each level of detail is indented by
-    tipOrder = "queue,disenchant,alts", -- the blocks' order, top to bottom (a string: a reset can't share a table)
-    shopTooltip = true, -- "On Shopping List" on item tooltips, for any item on the list
-    queueTooltip = true, -- "Needed by Crafting Queues" on item tooltips
-    queueTooltipToBuy = true, -- and "Still to Buy" under them, while short
-    queueTooltipMade = true, -- "Made by Queues" under the need, when other queues' crafts cover some of it
-    queueTooltipCraftsInto = true, -- "Crafts Into" on an item a known recipe turns into something the queues need
-    queueTooltipRecipes = "shift", -- each character's queued recipes that use it: shift (with the detail key) | always | never
+    -- The layouts the player changed, by kind of tooltip (Tooltips/Lines.lua has the kinds and their defaults):
+    -- [kind] = the parts in order, top to bottom, "_" a blank line. A kind not here goes by its default.
+    tipLayouts = {},
     queueTooltipGroup = true, -- the recipes under a header per character; off: one list, alts' names after theirs
     queueTooltipCrafts = true, -- "x40" after each recipe
-    queueTooltipShopRows = true, -- the recipes on shopping list rows too
-    altTipChars = true, -- a line per other character holding it
     altTipBank = true, -- "(26 bank)" on it
     altTipSend = true, -- "Send 42" on it
-    altTipTotal = "multi", -- Available on Enabled Characters: never | multi (2 or more characters) | always
-    altTipToBuy = true, -- Still to Buy under the alts
-    altTipIgnored = true, -- characters left out of planning, grayed
-    tipAuctionPrice = "auto", -- the "Auction Price" line: auto (unless Auctionator shows one) | always | never
-    tipHints = "line", -- click hints: line (one line) | full (a line per action) | none
+    tipAuctionDefer = true, -- leave the "Auction Price" line off while Auctionator shows its own
+    tipHintsFull = false, -- click hints on a line per action; off: all on one line
     tipVendor = true, -- "Sold by" and the right-click waypoint hint
-    tipNeutralPrice = true, -- "Neutral Auction Price" on the same tooltips, for items seen at the neutral auction house
-    tipVendorPrice = true, -- "Vendor Price" on shopping list rows and on the item tooltips of listed or queued items
     tipLearnedSource = false, -- where a learned recipe came from, in the recipe list and the detail panel
     tipRecipePlace = "row", -- the recipe list's tooltip: row (right of the row) | beside (outside the window, level with the row) | corner (outside, level with the list's top row)
     tipRecipeSide = "left", -- the side of the window it is docked on, unless "row": left | right
     tipRecipeShow = "always", -- always | shift (only while the detail key is held)
-    deTooltip = true, -- disenchant results on item tooltips
-    deTooltipShow = "always", -- always | shift (only while Shift is held)
-    deTooltipDetail = "shift", -- terse (one line) | full (every result) | shift (one line, every result with Shift)
     deTooltipNeeds = "any", -- who must know Enchanting for it to show: none | any (character) | self
     deTooltipVerdict = true, -- lead with the best choice: disenchant, vendor or auction
     deTooltipBoundSelf = true, -- leave it off soulbound gear unless this character knows Enchanting
@@ -299,7 +296,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, questRecipes = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, questRecipes = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, vendorOdd = true, vendorVisits = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -321,9 +318,14 @@ function FP:LoadSettings()
     Merge(ProfessionsForeverDB, FP.filterDefaults)
     Merge(ProfessionsForeverDB, FP.deFilterDefaults)
     Merge(ProfessionsForeverDB, defaults)
+    -- quickProfHidden: [skillLine] = true for a profession with no quick button here. vendorHonored: [npc ID] = true
+    -- for a vendor of no known reputation that gave this character the Honored discount (WaypointVendors.lua).
     Merge(ProfessionsForeverCharDB, { shopping = {}, makes = {}, fishSaved = {}, fishWeapons = {}, zoneIgnored = {},
-        quickProfHidden = {} }) -- quickProfHidden: [skillLine] = true for a profession with no quick button here
+        quickProfHidden = {}, vendorHonored = {} })
     ProfessionsForeverCharDB.writsDone = nil -- from when a writ could be delivered every day: the times they reset
+    -- Before 0.14.0 a vendor's prices were kept as the character paid them, discounts and all (prices); the vendor's
+    -- full prices are kept now (fullPrices), and what discount an old one had in it is not known.
+    for _, vendor in pairs(ProfessionsForeverDB.vendors) do vendor.prices = nil end
     self.db, self.chardb = ProfessionsForeverDB, ProfessionsForeverCharDB
 end
 
@@ -405,14 +407,38 @@ FP:RegisterEvent("PLAYER_LOGIN", function(self)
     self.Shop:UpdateTracker()
     C_Timer.After(3, function() self:HookProfessionButtons() end) -- some UI loads after login
     C_Timer.After(4, function() self.Cooldowns:Probe() end)
-    C_Timer.After(6, function() self.Outgoing:Announce() end) -- item names need a moment to load
+    C_Timer.After(6, function() self.Outgoing:Announce() end) -- it waits for the names of what it lists
     C_Timer.After(8, function() self.Cooldowns:Announce() end)
 end)
 
 FP:RegisterEvent("UPDATE_BINDINGS", function(self) self:UpdateBindings() end)
 
 -- Trade skill
+-- The professions the character has, as one string, to tell a learned or dropped profession from a skill up.
+local function ProfessionSet(self)
+    local lines = {}
+    for i, p in ipairs(self:GetProfessions()) do lines[i] = p.skillLine end
+    return table.concat(lines, ",")
+end
+-- Reads the character's professions again and saves them; true when it has other professions than before.
+local function RereadProfessions(self)
+    local before = ProfessionSet(self)
+    self:ForgetProfessions()
+    local changed = ProfessionSet(self) ~= before
+    -- An unlearned profession takes its recipes with it; a skill up changes none (NEW_RECIPE_LEARNED covers learning).
+    if changed then self.Known:Snapshot() end
+    self.AltProfs:RecordRanks()
+    return changed
+end
+-- Another player's profession opening or closing changes what FP:GetProfessions can trust (Core/Professions.lua).
+local function LinkedChanged(self)
+    if not RereadProfessions(self) then return end
+    self.Queue:Update()
+    Reload(self)
+end
+
 FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
+    LinkedChanged(self)
     -- Disenchanting Mode lives in this window, so opening Enchanting into it shows this window even when it doesn't replace Blizzard's.
     if not (self.db.replaceDefault or self.UI:DisenchantPending()) or InCombatLockdown() then return end
     self:SuppressBlizzard()
@@ -421,10 +447,14 @@ FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
     self.UI:Show("recipes")
 end)
 
-FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self) self.UI:OnTradeSkillClosed() end)
+FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self)
+    self.UI:OnTradeSkillClosed()
+    LinkedChanged(self)
+end)
 FP:RegisterEvent("TRADE_SKILL_LIST_UPDATE", Reload)
 FP:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED", function(self)
     self.UI:ResetCraftQty()
+    RereadProfessions(self)
     Reload(self)
 end)
 FP:RegisterEvent("NEW_RECIPE_LEARNED", function(self)
@@ -432,18 +462,8 @@ FP:RegisterEvent("NEW_RECIPE_LEARNED", function(self)
     Reload(self)
 end)
 FP:RegisterEvent("TRADE_SKILL_FAVORITES_CHANGED", Reload)
--- The professions the character has, as one string, to tell a learned or dropped profession from a skill up.
-local function ProfessionSet(self)
-    local lines = {}
-    for i, p in ipairs(self:GetProfessions()) do lines[i] = p.skillLine end
-    return table.concat(lines, ",")
-end
 FP:RegisterEvent("SKILL_LINES_CHANGED", function(self) -- a profession learned, unlearned or skilled up
-    local before = ProfessionSet(self)
-    self:ForgetProfessions()
-    -- An unlearned profession takes its recipes with it; a skill up changes none (NEW_RECIPE_LEARNED covers learning).
-    if ProfessionSet(self) ~= before then self.Known:Snapshot() end
-    self.AltProfs:RecordRanks()
+    RereadProfessions(self)
     self.Queue:Update() -- its skill ups follow the new rank
     Reload(self)
 end)
@@ -565,6 +585,7 @@ FP:RegisterEvent("PLAYER_REGEN_DISABLED", function(self)
 end)
 FP:RegisterEvent("PLAYER_REGEN_ENABLED", function(self)
     self.UI.RegisterPendingCombatClose()
+    self.UI:AfterCombat()
     if self.bindingsPending then self:UpdateBindings() end
     self.UI:QueueRefresh()
 end)

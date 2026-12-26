@@ -52,19 +52,23 @@ function UI:CreateRecipePanel(f)
     f.left = left
     self:Skin(left, "panel")
 
-    -- Recipe names in the list that contain the text, those starting with it first.
+    -- Recipe names in the list that have every word of the text, those starting with its first word first. When no
+    -- name has them as typed, the names that have them but for a typo.
     local function SearchMatches(text)
-        local typed = strlower(text)
-        if #typed < 2 then return {} end
+        if #text < 2 then return {} end
+        local words = FP.Recipes.SearchWords(text)
+        if #words == 0 then return {} end
         local prefix, within, seen = {}, {}, {}
-        for _, e in ipairs(UI.filtered) do
-            e.nameLower = e.nameLower or strlower(e.name)
-            local at = strfind(e.nameLower, typed, 1, true)
-            if at and not seen[e.nameLower] then
-                seen[e.nameLower] = true
-                local group = at == 1 and prefix or within
-                group[#group + 1] = e
+        for pass = 1, 2 do
+            for _, e in ipairs(UI.filtered) do
+                e.nameLower = e.nameLower or strlower(e.name)
+                if not seen[e.nameLower] and FP.Recipes.HasWords(e.nameLower, words, pass == 2) then
+                    seen[e.nameLower] = true
+                    local group = strfind(e.nameLower, words[1], 1, true) == 1 and prefix or within
+                    group[#group + 1] = e
+                end
             end
+            if #prefix + #within > 0 then break end
         end
         local function ByName(a, b) return a.nameLower < b.nameLower end
         table.sort(prefix, ByName)
@@ -89,6 +93,7 @@ function UI:CreateRecipePanel(f)
     local header = self:CreateListHeader(left, -7, {
         name = "ProfessionsForeverSearch",
         onSearch = function(text)
+            if UI.search == text then return end -- also the box emptied for another profession (UI:RefreshFilter)
             UI.search = text
             UI:Relist()
         end,

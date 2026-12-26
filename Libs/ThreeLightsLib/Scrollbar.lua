@@ -91,11 +91,14 @@ function UI:InsetEdge()
     return UI:UsesGameArt() and (UI.AtlasSize("!UI-Frame-InnerRightTile")) or 0
 end
 
--- Where a bar stands in from its host's right edge. Under the game's art: in a box, ART_CLEAR clear of the box's
--- border, so the bar reads as standing in the box and not as part of its edge; in a window, inside the window
--- frame's own border; host.libBarInset is a host's own distance, for a window that boxes its list.
+-- Where a bar stands in from its host's right edge. host.libBarColumn is a host's own distance under every skin,
+-- for one that keeps a column for the bar (the options window's pages). Else, under the game's art: in a box,
+-- ART_CLEAR clear of the box's border, so the bar reads as standing in the box and not as part of its edge; in a
+-- window, inside the window frame's own border; host.libBarInset is a host's own distance, for a window that boxes
+-- its list.
 local ART_CLEAR = 6
 local function BarInset(host)
+    if host.libBarColumn then return host.libBarColumn end
     if not UI:UsesGameArt() then return RIGHT_INSET end
     if host.libBarInset then return host.libBarInset end
     if host.libKind == "window" then return 10 end
@@ -130,19 +133,21 @@ local function Restyle(track)
         if art then thumb.Paint("") end
     end
     track.art = art
-    if art and not track:IsShown() then
+    if art and not track.hideIdle and not track:IsShown() then
         track:Show()
         thumb:Hide()
     end
 end
 
 -- The track inside `parent` (insets { top, bottom }) and its thumb. track.SetBottom(b) moves the track's bottom inset.
+-- insets.hideIdle: under the game's art too, the bar goes when everything fits.
 -- track.step(direction), set by the caller, scrolls one step up (1) or down (-1) for the art's arrow buttons.
 local function NewBar(parent, insets)
     insets = insets or {}
     local top = insets.top or 4
     local track = CreateFrame("Frame", nil, parent)
     track.host, track.top, track.bottom = parent, top, insets.bottom or top
+    track.hideIdle = insets.hideIdle
     track:SetFrameLevel(parent:GetFrameLevel() + 5)
     track:Hide()
     track.bg = track:CreateTexture(nil, "BACKGROUND")
@@ -181,8 +186,9 @@ local function PlaceThumb(track, thumb, view, over, at)
         track.down:SetLive(over > 0 and at < over - 0.001)
     end
     if over <= 0 then
-        -- The game's own bar stays, with its arrows, when everything fits; ours goes.
-        track:SetShown(track.art == true)
+        -- The game's own bar stays, with its arrows, when everything fits (unless its owner asked otherwise); ours
+        -- goes.
+        track:SetShown(track.art == true and not track.hideIdle)
         thumb:Hide()
         return
     end
@@ -215,7 +221,8 @@ end
 
 ---------------------------------------------------------------------------
 -- Replaces a scroll frame's template bar with a thin one. `nativeBar` is the template bar to retire (or nil),
--- `trackParent` holds the track (default the scroll frame), `insets` is { top, bottom } inside it, and `child` is the
+-- `trackParent` holds the track (default the scroll frame), `insets` is { top, bottom } inside it (with
+-- hideIdle = true the Forever skin's bar hides too while everything fits), and `child` is the
 -- scroll child. Without a child the caller draws what shows at each scroll offset, and calls scroll.barSetRange(extra)
 -- with the height that overflows after each layout.
 -- scroll.barScrollTo(v) scrolls at once; scroll.barSetBottom(b) and scroll.barSetTop(t) move the track's bottom
@@ -231,7 +238,11 @@ function UI:AttachScrollbar(scroll, nativeBar, trackParent, insets, child)
         range:Hide()
     end
 
-    local function MaxScroll() return math.max(0, range:GetHeight() - scroll:GetHeight()) end
+    -- Content that fits its view exactly can measure a sliver taller: under half a unit is nothing to scroll.
+    local function MaxScroll()
+        local over = range:GetHeight() - scroll:GetHeight()
+        return over > 0.5 and over or 0
+    end
     local function UpdateThumb()
         PlaceThumb(track, thumb, scroll:GetHeight(), MaxScroll(), scroll:GetVerticalScroll())
     end

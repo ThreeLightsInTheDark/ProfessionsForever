@@ -8,8 +8,8 @@ local BUTTON_W, BUTTON_H = 100, 22
 
 local button, pending
 
--- What this vendor sells of the shopping list, limited by stock and by gold: { { index, name, qty, stack, chunk }, ... }
--- and their total price. Items bought with other currencies are left out.
+-- What this vendor sells of the shopping list, limited by stock and by gold: { { index, id, name, qty, cost, stack,
+-- chunk }, ... } and their total price. Items bought with other currencies are left out.
 function Shop:VendorOrders()
     local orders, total = {}, 0
     local want = {}
@@ -32,7 +32,7 @@ function Shop:VendorOrders()
                 local cost = stacks * info.price
                 money, total = money - cost, total + cost
                 local maxStack = GetMerchantItemMaxStack(i)
-                orders[#orders + 1] = { index = i, name = info.name, qty = stacks * stack, stack = stack,
+                orders[#orders + 1] = { index = i, id = id, name = info.name, qty = stacks * stack, cost = cost, stack = stack,
                     chunk = math.max(stack, maxStack - maxStack % stack) }
             end
         end
@@ -40,9 +40,10 @@ function Shop:VendorOrders()
     return orders, total
 end
 
-local function Buy()
+-- Buys them, but the items in `skip` ([itemID] = true), unticked in the confirmation.
+local function Buy(skip)
     for _, o in ipairs(Shop:VendorOrders()) do
-        local left = o.qty
+        local left = skip and skip[o.id] and 0 or o.qty
         while left > 0 do
             local n = math.min(left, o.chunk)
             BuyMerchantItem(o.index, n)
@@ -52,15 +53,45 @@ local function Buy()
 end
 
 -- Asks first, listing what it buys and the total, unless Options, Shopping List turns that off. Yes buys what the
--- vendor sells of the list at that moment.
+-- vendor sells of the list at that moment, less the rows unticked. A row an item: its check box, its icon, the amount
+-- and its name in its quality color, what that costs, and under the name which other characters it is for. Then the
+-- total of the ticked rows, and what a character with Bartering would save on it.
+local CONFIRM = "vendorBuy"
+
 local function OnClick()
     if not FP.db.confirmVendorBuy then return Buy() end
-    local orders, total = Shop:VendorOrders()
-    local lines = { L["Buy these items from this vendor?"], "" }
-    for _, o in ipairs(orders) do lines[#lines + 1] = L["%d x %s"]:format(o.qty, o.name) end
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = L["Total: %s"]:format(FP.Prices:Format(total))
-    UI:Confirm(L["Buy from the Shopping List"], table.concat(lines, "\n"), Buy)
+    local orders = Shop:VendorOrders()
+    local rows = {}
+    for i, o in ipairs(orders) do
+        local q = ITEM_QUALITY_COLORS[C_Item.GetItemQualityByID(o.id) or -1]
+        local to = {}
+        for n, t in ipairs(Shop:SendTo(o.id, o.qty)) do to[n] = L["Send to %s: %s"]:format(FP.Alts:CharacterName(t.key), t.qty) end
+        rows[i] = { checked = true, id = o.id, cost = o.cost, icon = C_Item.GetItemIconByID(o.id), right = FP.Prices:Format(o.cost),
+            text = L["%dx %s"]:format(o.qty, (q and q.hex or "") .. o.name .. (q and "|r" or "")),
+            sub = to[1] and table.concat(to, ", ") or nil,
+            tip = function(tip) tip:SetItemByID(o.id) end }
+    end
+    local sum = { rule = true, text = "|cffffd100" .. L["Total"] .. "|r" }
+    rows[#rows + 1] = sum
+    local opts = { rows = rows, key = CONFIRM }
+    local function Total()
+        local total = 0
+        for _, r in ipairs(rows) do
+            if r.checked then total = total + r.cost end
+        end
+        local hint = Shop:BarterHint(total)
+        sum.right = FP.Prices:Format(total)
+        opts.footer = hint and ("|cff40ff40" .. hint .. "|r") or nil
+    end
+    opts.onCheck = Total
+    Total()
+    UI:Confirm(L["Buy from the Shopping List"], L["Buy these items from this vendor?"], function()
+        local skip = {}
+        for _, r in ipairs(rows) do
+            if r.checked == false then skip[r.id] = true end
+        end
+        Buy(skip)
+    end, opts)
 end
 
 local function FillTooltip(tip)
@@ -130,3 +161,4 @@ end
 -- Bag changes reach the button through Shop:Update (FP:Changed("inventory")).
 FP:RegisterEvent("MERCHANT_SHOW", function() Shop:QueueVendorUpdate(true) end)
 FP:RegisterEvent("MERCHANT_UPDATE", function() Shop:QueueVendorUpdate() end)
+FP:RegisterEvent("MERCHANT_CLOSED", function() UI:CloseConfirm(CONFIRM) end)

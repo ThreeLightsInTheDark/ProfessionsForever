@@ -95,7 +95,7 @@ local function MadeBy(missing, cover)
             local parts, qty = {}, 0
             for i, key in ipairs(keys) do
                 local recipes = {}
-                for j, u in ipairs(by[key].recipes) do recipes[j] = u.name .. " x" .. u.crafts end
+                for j, u in ipairs(by[key].recipes) do recipes[j] = u.crafts .. "x " .. u.name end
                 parts[i] = CharacterName(key) .. " (" .. table.concat(recipes, ", ") .. ")"
                 qty = qty + by[key].qty
             end
@@ -299,17 +299,17 @@ local function RowTooltip(row)
     -- The item it makes, as the recipe list shows it, under the recipe's name when it makes none (an enchant).
     if q.output then
         GameTooltip:SetItemByID(q.output.itemID)
-        GameTooltip:AddLine(" ")
+        FP.Tooltips:Window(GameTooltip)
     else
         GameTooltip:AddLine(q.name, 1, 1, 1)
     end
     UI:ShowTooltipIcon(q.icon)
     RowDetail(row, q, view)
-    if not view and q.skillLine then UI.AddHint(GameTooltip, L["Click: open this recipe"]) end
+    local Tips = FP.Tooltips
+    if not view and q.skillLine then Tips:Hint(Tips.HINT.open) end
     -- Only with somewhere known to go: with Questie, a waypoint can be asked for any recipe.
-    if CanWaypoint(row, q, view) and select(2, UI.SourceSummary(q.id)) then
-        UI.AddHint(GameTooltip, L["Right-click: set a waypoint"])
-    end
+    if CanWaypoint(row, q, view) and select(2, UI.SourceSummary(q.id)) then Tips:Hint(Tips.HINT.waypoint) end
+    Tips:Finish(GameTooltip)
 end
 
 -- What the row's crafts cost in materials and what selling them brings, the recipe panel's lines for the row's count

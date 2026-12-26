@@ -54,9 +54,14 @@ local function RowTooltip(row)
     end
     -- An item's use (the Salt Shaker) is no recipe to open.
     if e.g.key == FP.Alts:GetCharacterKey() and not FP.Cooldowns.ItemID(c.id) and FP.Cooldowns.SkillLine(c) then
-        UI.AddHint(tip, L["Click: open this recipe"])
+        FP.Tooltips:Hint(FP.Tooltips.HINT.open)
     end
-    UI.AddHint(tip, c.ignored and L["Right-click: stop ignoring this cooldown"] or L["Right-click: ignore this cooldown"])
+    if c.ignored then
+        FP.Tooltips:Hint(L["Right: Stop Ignoring"], L["Right-click: stop ignoring this cooldown"])
+    else
+        FP.Tooltips:Hint(L["Right: Ignore"], L["Right-click: ignore this cooldown"])
+    end
+    FP.Tooltips:Finish(tip)
 end
 
 local function RowClick(row, button)

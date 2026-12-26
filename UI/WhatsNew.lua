@@ -7,6 +7,14 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.14.0"] = {
+        { "INV_Misc_Note_01", "Build Your Own Tooltips", "Every tooltip the addon writes was rebuilt. The new Layout page under Options, Tooltips shows each kind of tooltip line by line: drag parts to reorder them, add or remove them, or leave one to the detail key." },
+        { "INV_Scroll_03", "Recipe Items Say More", "A pattern, plans or formula now says on its tooltip where the recipe comes from and which of your characters know it or could learn it. Bind Open Hovered Recipe's Sources to see a recipe's full Sources list from anywhere." },
+        { "INV_Misc_Coin_02", "Vendor Prices With Your Discounts", "A vendor price is now what your character pays, with Bartering and the Honored discount taken off. When another character of yours would pay less, the Shopping List and the Buy List confirmation say who." },
+        { "INV_Crate_01", "The Queue Buys When It's Cheaper", "A reagent you could craft is queued only when its materials cost less than buying it. Otherwise it goes on the Shopping List. Options, General, Crafting Queue." },
+        { "INV_Misc_Map_01", "Search by Words", "The recipe search finds a recipe with every word you type, in any order, and allows for typos." },
+        { "INV_Misc_Gift_02", "And More", "Advanced Market Tool 2.9 prices, a Buy List confirmation with icons and check boxes, icons in Recipe Scout, a minimized window that leaves nothing on screen, and vendor materials kept off the auction house." },
+    },
     ["0.13.0"] = {
         { "INV_Scroll_03", "Every Source of a Recipe", "A new Sources button on the recipe panel lists every trainer, vendor, quest and drop for a recipe, with its zone and distance. Click one for a waypoint to it. A green check marks what was seen in Forever, a gray ? what comes from older data." },
         { "INV_Misc_Coin_02", "Cost or Profit in the Recipe List", "The new View menu above the recipe list can show what one craft costs, or its profit at the auction house, in place of the number craftable. A recipe item you can buy at auction shows its price in the Sources list." },

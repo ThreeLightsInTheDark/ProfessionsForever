@@ -167,6 +167,7 @@ pairs
 PARTY
 pcall
 PickupInventoryItem
+PixelUtil
 PlayerHasToy
 PlaySound
 Polestar

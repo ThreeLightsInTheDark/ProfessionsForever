@@ -53,6 +53,7 @@ function Queue:Stop(msg)
     self:HideNotice()
     self:SetStatus(msg)
     if msg and msg ~= "" then FP:Print(msg) end
+    FP:Changed("queue") -- the prerequisite crafts are brought in line again (Queue:Balance waits for the run to end)
 end
 
 function Queue:Arm()
@@ -99,7 +100,7 @@ end
 -- Ends the batch under way, whose entry has reached its skill. The craft being cast is still counted when it
 -- succeeds (OnEvent), and the batch is over then; with none being cast it is over now.
 -- The skill a route's entry is crafted to for now: where it ends, or the cap of the rank trained when that comes
--- first (the Skill Up Route queues a recipe's steps past a rank to train as one entry). No craft gives a skill up
+-- first (a recipe's steps on both sides of a rank to train share one entry). No craft gives a skill up
 -- at the cap, so the entry waits there for the training.
 local function Target(q, p)
     return math.min(q.untilSkill, p.maxRank or q.untilSkill)

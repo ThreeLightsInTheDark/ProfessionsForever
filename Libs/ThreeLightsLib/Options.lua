@@ -211,8 +211,9 @@ end)
 capture:RegisterEvent("UPDATE_BINDINGS")
 capture:SetScript("OnEvent", SyncKeys)
 
--- Returns the label, for rows whose name can change.
-function O.KeyBind(page, label, action)
+-- Returns the label, for rows whose name can change. `x`: where the two buttons start, for a page of long labels
+-- (the controls' column, O.CTRL_X, when not given).
+function O.KeyBind(page, label, action, x)
     local labelText = O.Label(page, label)
     local buttons = {}
     local function Sync()
@@ -239,7 +240,7 @@ function O.KeyBind(page, label, action)
         end)
         b.action, b.index = action, i
         b:RegisterForClicks("AnyUp")
-        b:SetPoint("LEFT", page, "TOPLEFT", CTRL_X + (i - 1) * (CTRL_W + 4) / 2, RowCenter(page))
+        b:SetPoint("LEFT", page, "TOPLEFT", (x or CTRL_X) + (i - 1) * (CTRL_W + 4) / 2, RowCenter(page))
         b:SetScript("OnHide", StopListening)
         UI:Tooltip(b, L["Click, then press a key or controller button. Right-click to unbind."])
         buttons[i] = b
@@ -291,8 +292,8 @@ local WIDTH, MIN_HEIGHT, MAX_HEIGHT = host.optionsWidth or 774, 300, 640
 local LINK_H = 24 -- a row on a category's links page
 local NAV_W, NAV_ROW_H = 156, 32
 local PAGE_LEFT, PAGE_TOP = 184, -44
--- A page stops BAR_COL short of the window's right margin: that column is the scroll bar's, so the game's wide bar
--- (Forever skin) never covers a page's text.
+-- A page stops BAR_COL short of the window's right margin: that column is the scroll bar's, so the bar never covers
+-- a page's text or the end of a section's line.
 local BAR_COL = 14
 O.PAGE_W = WIDTH - PAGE_LEFT - 16 - BAR_COL
 local SUB_INDENT, SUB_ROW_H = 14, 26
@@ -918,7 +919,7 @@ local function BuildSearch(p)
     s.list = CreateFrame("Frame", nil, s.holder)
     s.list:SetSize(O.PAGE_W, 1)
     s.holder:SetScrollChild(s.list)
-    s.holder.libBarInset = -BAR_COL
+    s.holder.libBarColumn = -BAR_COL
     UI:AttachScrollbar(s.holder, nil, s.holder, { top = 0, bottom = 0 }, s.list)
     s.none = UI:Text(s.list, 0)
     s.none:SetPoint("TOPLEFT", 8, -4)
@@ -1070,8 +1071,8 @@ function O:Init()
         page.frame, page.holder = f, holder
         if page.cat then BuildLinks(f, page) else page.build(f) end
         f:SetHeight(math.max(1, -f.y))
-        -- Under the game's art the bar stands in its own column, at the window's right margin.
-        holder.libBarInset = -BAR_COL
+        -- The bar stands in its own column, at the window's right margin, under every skin.
+        holder.libBarColumn = -BAR_COL
         UI:AttachScrollbar(holder, nil, holder, { top = 0, bottom = 0 }, f)
         if reset then
             page.resetButton = O.ResetButton(p, page.cat and L["Reset This Category"] or L["Reset This Page"], 150, reset)

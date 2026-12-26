@@ -105,12 +105,12 @@ local function ProfessionPreClick(b)
 end
 
 -- After a profession button's secure click: its cast opens the window (TRADE_SKILL_SHOW). When the profession was
--- already open it cast nothing, so the click shows the window on it, or minimizes the window when it was showing it.
+-- already open it cast nothing, so the click shows the window on it, or puts the window away when it was showing it.
 -- Right click finds a trainer, as on the Overview cards.
 local function ProfessionClick(b, btn)
     if btn == "RightButton" then return UI.OnProfessionOpenerClick(b, btn) end
     if b.wasOpen then
-        if b.wasShowing then UI:Minimize() else UI:Show("recipes") end
+        if b.wasShowing then UI:PutAway() else UI:Show("recipes") end
         return
     end
     if UnitIsDeadOrGhost("player") then return UI.OnProfessionOpenerClick(b, btn) end -- its saved recipes
@@ -137,6 +137,7 @@ for _, item in ipairs(ITEMS) do
     if not item.binding then _G["BINDING_NAME_" .. KeyBinding(item.key)] = L[item.label] end
 end
 for i = 1, MAX_PROFESSIONS do _G["BINDING_NAME_" .. KeyBinding("profession" .. i)] = L["Profession %d"]:format(i) end
+_G["BINDING_NAME_" .. KeyBinding("sources")] = L["Open Hovered Recipe's Sources"]
 
 -- Every key binding, in the options' order: { action, label } for the windows, { action, profession = N } for
 -- Profession N.
@@ -145,6 +146,8 @@ for _, item in ipairs(ITEMS) do Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { ac
 for i = 1, MAX_PROFESSIONS do
     Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { action = KeyBinding("profession" .. i), profession = i }
 end
+-- No quick button has it: with the mouse over an item that teaches a recipe, that recipe's Sources list.
+Launcher.BINDINGS[#Launcher.BINDINGS + 1] = { action = KeyBinding("sources"), label = "Open Hovered Recipe's Sources" }
 Launcher.CraftingProfessions = CraftingProfessions
 
 -- The corner the buttons grow from, where the handle sits: TOPLEFT when they grow right and down.
@@ -193,28 +196,36 @@ local function Tooltip(tip, b)
     else
         tip:SetPoint("BOTTOM", b, "TOP", 0, bar:GetTop() - b:GetTop() + 4)
     end
-    tip:AddLine("ProfessionsForever", 1, 0.82, 0)
+    -- The button's own name is the title; what a click does goes last, as Options, Tooltips, Prices and Hints says.
+    local Tips = FP.Tooltips
     if b.prof then
         local p = b.prof
-        tip:AddLine(p.name, 1, 1, 1)
+        Tips:Header(tip, p.name)
+        tip:AddLine(" ")
         if p.maxRank and p.maxRank > 0 then tip:AddLine(("%d / %d"):format(p.rank or 0, p.maxRank), 0.8, 0.8, 0.8) end
-        UI.AddHint(tip, L["Click to open or close. Right-click to find a trainer."], true)
+        Tips:Hint(L["Click: Open, Right: Trainer"], L["Click to open or close. Right-click to find a trainer."])
+        Tips:Finish(tip)
         return
     end
-    tip:AddLine(L[b.item.label], 1, 1, 1)
+    Tips:Header(tip, L[b.item.label])
+    tip:AddLine(" ") -- every button's tooltip has its title set apart, as the footer's cells' have (UI/Footer.lua)
     if b.item.key == "disenchant" then
         local r = Launcher.deRecipient
         if r then tip:AddLine(L["Gear you could send %s to disenchant"]:format(FP.Alts:Label(r.rec)), 0.2, 0.9, 0.2) end
         if r and #FP.Disenchant:Recipients() > 1 then
-            UI.AddHint(tip, L["Right-click to choose another enchanter."], true)
+            Tips:Hint(L["Right: Other Enchanter"], L["Right-click to choose another enchanter."])
         end
     elseif b.item.tip then
         tip:AddLine(L[b.item.tip], 0.8, 0.8, 0.8, true)
     else
         UI.FillWindowTip(tip, b.item.key)
-        tip:AddLine(" ")
     end
-    UI.AddHint(tip, FP.db.quickButtonsLocked and L["Click to open or close."] or L["Click to open or close. Drag to move the buttons."], true)
+    if FP.db.quickButtonsLocked then
+        Tips:Hint(L["Click: Open"], L["Click to open or close."])
+    else
+        Tips:Hint(L["Click: Open, Drag: Move"], L["Click to open or close. Drag to move the buttons."])
+    end
+    Tips:Finish(tip)
 end
 
 -- The button's first key, small in its top left corner like an action button's.
@@ -443,6 +454,7 @@ function Launcher:CreateKeys()
             self.keys[item.key] = UI:Button(UIParent, "", 1, 1, function() Toggle(item) end, nil, KEY_PREFIX .. item.key)
         end
     end
+    self.keys.sources = UI:Button(UIParent, "", 1, 1, function() FP.Tooltips:OpenHoveredSources() end, nil, KEY_PREFIX .. "sources")
     self.profKeys = {}
     for i = 1, MAX_PROFESSIONS do
         local b = UI:Button(UIParent, "", 1, 1, function(s, btn)
