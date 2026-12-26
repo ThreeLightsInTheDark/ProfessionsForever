@@ -497,6 +497,12 @@ function W:VendorSpots(recipeID)
     return RecipeVendorSpots(recipeID, recipeName, db, zoneDB), loading
 end
 
+-- Whether any vendor is listed for the recipe: the same ones its Sources list names. The known ones are asked first,
+-- as their list is kept.
+function W:SellsRecipe(recipeID)
+    return W.KnownRecipeVendors(recipeID)[1] ~= nil or self:VendorSpots(recipeID)[1] ~= nil
+end
+
 local MAX_SUMMARY = 3
 
 -- One-line vendor summary for tooltips and the recipe detail: the nearest three, the doubtful ones last, and how many
