@@ -6,7 +6,7 @@ FP.Shop = Shop
 -- The shopping list's data and what is still to buy. The window is Panels/Shopping/ShoppingList.lua.
 --
 -- Each item's quantity has two parts:
---   * the queues' part, worked out from the crafting queues every time (QueueNeeds), so it follows them;
+--   * the queues' part, calculated from the crafting queues every time (QueueNeeds), so it follows them;
 --   * your part, saved in Data(): what you added yourself, or how far you moved a quantity away from the queues' part.
 -- The list shows the two added together. A quantity lowered below the queues' part (or removed) gives a negative part,
 -- so the item stays lowered while the queues' need holds and comes back with only what the queues add later. Your part
@@ -56,6 +56,25 @@ function Shop:AddedBy(itemID)
     return out
 end
 
+-- What `key` (the current character without it) added to the list by hand, above zero only: { [itemID] = quantity }.
+-- The Transfer Planner asks that character's other characters for these, like its queue's materials
+-- (Queue:TransferNeeds). A character's own list is readable only on that character, so another one's is empty.
+function Shop:HandAdded(key)
+    local me, out = FP.Alts:GetCharacterKey(), {}
+    key = key or me
+    local owners = Owners()
+    if owners then
+        for itemID, by in pairs(owners) do
+            if (by[key] or 0) > 0 then out[itemID] = by[key] end
+        end
+    elseif key == me then
+        for itemID, n in pairs(FP.chardb.shopping) do
+            if n > 0 then out[itemID] = n end
+        end
+    end
+    return out
+end
+
 -- This Character Only (the shared list's check box, kept per character): the list, and all that reads it, leaves out
 -- the other characters' queue needs and what they added by hand.
 function Shop:OwnOnly() return FP.db.shoppingScope == "account" and FP.chardb.shopOwnOnly == true end
@@ -71,7 +90,7 @@ function Shop:Data()
 end
 
 -- Before 0.10.0 the queue's share was added into the saved quantities when you asked for it, and remembered per character
--- in chardb.shoppingQueue. Takes that share back out, since the queues' part is now worked out on its own.
+-- in chardb.shoppingQueue. Takes that share back out, since the queues' part is now calculated on its own.
 function Shop:MoveOldQueueShare()
     local from = FP.chardb.shoppingQueue
     if not from then return end

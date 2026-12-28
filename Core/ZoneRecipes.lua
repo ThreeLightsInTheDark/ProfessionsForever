@@ -173,7 +173,7 @@ function Zone:Find(here)
         local first = #out + 1
         for _, id in ipairs(FP.LineRecipes(p.skillLine)) do -- gathering professions have no recipes
             local spec = FP.RecipeSpecialization[id] -- a Goblin Engineer's recipe is no use to a Gnomish Engineer
-            if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and not FP.RecipeHidden(id) and not FP.RecipeOtherFaction(id) then
+            if not IsPlayerSpell(id) and (not spec or IsPlayerSpell(spec)) and not FP.RecipeHidden(id) and not FP.RecipeNotInGame(id) and not FP.RecipeOtherFaction(id) then
                 local kind, npc, spot, need = Source(id, here, p.rank)
                 local item, held
                 if kind then item, held = RecipeItem(id) end

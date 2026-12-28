@@ -1,0 +1,112 @@
+ProfessionsForever - where each part of this addon comes from, and under which terms
+===================================================================================
+
+ProfessionsForever is free software under the GNU General Public License,
+version 3 (see LICENSE). Its code is Copyright (C) 2026 ThreeLights.
+
+The data files in Data/ are generated from other projects' data. Each file names
+its sources and their versions in its first lines. This file lists them in one
+place, with the terms each is used under.
+
+World of Warcraft is a trademark of Blizzard Entertainment, Inc. Names and
+numbers read from the game's own tables are Blizzard Entertainment's. None of
+the projects below is affiliated with Blizzard.
+
+1. cmangos classic-db (GPL-3.0)
+   https://github.com/cmangos/classic-db
+   The open World of Warcraft 1.12 world database.
+   - Data/ClassicNpcs.lua and Data/RecipeSources.lua: NPC spawns, trainer spell
+     lists, vendor stock and limited supplies.
+   - Data/Disenchant.lua: disenchant loot tables and odds.
+
+2. ForeverTDB (GPL-2.0 or later)
+   https://github.com/advocaite/TrinityCore
+   It builds on VMaNGOS, cmangos classic-db and Questie data.
+   - Data/ClassicNpcs.lua and Data/RecipeSources.lua: the trainers added in
+     Forever, and the skill and cost to learn a recipe seen on a Forever build.
+
+3. forever-db (GPL-3.0)
+   https://github.com/foreverfraddons/forever-db
+   - Data/RecipeSources.lua and Data/ClassicNpcs.lua: recipe vendors, drops,
+     objects and quest rewards, and the drop rates of 1.12.
+   - Data/Orders.lua: Waylaid Crates and Craftsman's Writs.
+
+4. QuestieDB
+   https://github.com/Questie/QuestieDB
+   Its team allows copying under the GPLv3 terms. QuestieDB's data will be
+   removed from this addon on request.
+   - Data/RecipeSources.lua and Data/ClassicNpcs.lua: recipe vendors, drops,
+     objects and quest rewards, trainers and bankers, dungeon entrances.
+
+5. ForeverDB.net (GPL-3.0 with an attribution term)
+   https://foreverdb.net
+   Data from ForeverDB.net (https://foreverdb.net)
+   ForeverDB.net is another project than forever-db. Its data is read from the
+   ForeverDB addon.
+   - Data/RecipeSources.lua: vendors seen selling a recipe in Forever, their
+     limited supplies, some recipes' drops and quests, and boss drops with
+     their measured rates.
+   Its license adds an attribution term (GPL-3.0 section 7(b)) with two parts,
+   both kept here:
+   - The line that starts "-- Data: ForeverDB.net (https://foreverdb.net)"
+     stays at the top of Data/RecipeSources.lua, word for word. That line
+     refers to a NOTICE.txt: it means the one in the ForeverDB addon, which
+     says which of its data the term covers.
+   - The credit "Data from ForeverDB.net (https://foreverdb.net)" is shown in
+     the addon's About page, in README.txt and on its project page.
+   If you reuse Data/RecipeSources.lua, keep both.
+
+6. Forever Drop Tables (CC BY-SA 4.0)
+   Forever Drop Tables contributors, https://github.com/valcheffnet/DropTables
+   https://creativecommons.org/licenses/by-sa/4.0/
+   - Data/RecipeSources.lua: how often a creature was looted in Forever and how
+     often a recipe's item dropped from it.
+   Changed here: only the recipe items' counts are kept, added up over group
+   sizes. Those counts stay under CC BY-SA 4.0 when taken from this addon.
+   Drop Tables includes data from three other projects, with these notices:
+
+   a. Blackthornes Farmer, harvested on the WoW Forever beta (MIT)
+      https://github.com/Blackthornes/Blackthornes_Farmer
+
+      MIT License
+
+      Copyright (c) 2026 Blackthornes
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+
+   b. EG Link output, recorded by players on WoW Forever (CC BY 4.0)
+      Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0
+      (https://creativecommons.org/licenses/by/4.0/). Drop Tables changed it: only
+      corpses looted solo and corpses skinned without the Bountiful Harvest perk on
+      the live servers, without quest items and items the server doesn't show,
+      summed over the builds and turned into Drop Tables counts.
+
+   c. Everloot's public corpus, recorded by players on WoW Forever (CC BY-SA 4.0)
+      Data from Everloot (https://everloot.app), CC BY-SA 4.0. Drop Tables changed
+      it: only the loot and skinning windows of creatures, without quest items,
+      counted per install and turned into Drop Tables counts, with names, levels
+      and places from the NPC sightings.
+
+7. wago.tools
+   https://wago.tools
+   The DB2 tables of the WoW: Forever client.
+   - Data/Recipes.lua, Data/Items.lua, Data/Cooldowns.lua, Data/Camp.lua,
+     Data/Orders.lua, Data/VendorPrices.lua, the level brackets of
+     Data/Disenchant.lua, and the recipes and recipe items of
+     Data/RecipeSources.lua.

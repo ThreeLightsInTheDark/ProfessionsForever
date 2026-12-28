@@ -243,6 +243,7 @@ UIParent
 UISpecialFrames
 UnitCastingInfo
 UnitClass
+UnitClassification
 UnitExists
 UnitFactionGroup
 UnitGUID

@@ -125,7 +125,7 @@ local function Results(tip, results, indent, tableID)
     if also then Tips:Note(tip, indent .. also) end
 end
 
--- What the two parts need, worked out once a draw: nil when the item has nothing to show.
+-- What the two parts need, calculated once a draw: nil when the item has nothing to show.
 local memo = { serial = -1 }
 local function State(c)
     if memo.serial == c.serial then return memo.ok and memo or nil end

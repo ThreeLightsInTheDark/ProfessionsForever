@@ -14,7 +14,7 @@ local function AuctionatorShows()
     return A and A.Config and A.Config.Get(A.Config.Options.AUCTION_TOOLTIPS) and true or false
 end
 
--- Works out the item's prices into `m`: home or auction (never both), neutral, vendor and share (the part of the
+-- Calculates the item's prices into `m`: home or auction (never both), neutral, vendor and share (the part of the
 -- vendor's price this character pays), each nil when it has no line. `window`: the tooltip is one of the addon's
 -- windows'. The auction price shows on any item's tooltip, unless Auctionator's own line says it already and the
 -- player has it left off then (Options, Tooltips, Prices and Hints). `link`: the exact item on a tooltip of the

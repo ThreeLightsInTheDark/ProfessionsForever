@@ -79,6 +79,7 @@ local function Vendors(recipeID)
             row.doubtful = spot.doubtful or false
             Note(row, spot.area)
             Note(row, W.HolidayName(spot.holiday))
+            Note(row, spot.rare and L["Rare Spawn"])
             local quest = W.AfterQuest(recipeID, id)
             Note(row, quest and L["After %s"]:format(quest))
             Note(row, W.LimitedSupply(recipeID, id) and L["Limited Supply"])
@@ -229,7 +230,7 @@ end
 -- in the order a waypoint tries them: "T" trainers, "V" vendors, "Q" quests, "D" creatures, "O" objects, then the
 -- ones a waypoint can't lead to: "I" items it comes out of, "C" recipes that craft it, "A" the auction house. `count`
 -- is how many sources there are (a vendor that stands in two places is one), `loading` is true while Questie's
--- vendors are still being looked up. A recipe nobody has discovered yet has none. Its order follows the player, so
+-- vendors are still being looked up. A recipe nobody has discovered yet has none, nor has one not in Forever yet. Its order follows the player, so
 -- the list is made anew, but for the recipe asked for a moment ago: the recipe panel and the Sources flyout ask
 -- for the same one in the same breath. Treat it as read-only.
 local KEEP = 1 -- seconds
@@ -238,7 +239,7 @@ function W:SourcesFor(recipeID)
     if last.id == recipeID and GetTime() - last.at < KEEP then return last.out end
     local out = { groups = {}, count = 0, loading = false }
     last.id, last.at, last.out = recipeID, GetTime(), out
-    if FP.RecipeHidden(recipeID) then return out end
+    if FP.RecipeHidden(recipeID) or FP.RecipeNotInGame(recipeID) then return out end
     local vendors, loading = Vendors(recipeID)
     local creatures, objects = Drops(recipeID)
     out.loading = loading

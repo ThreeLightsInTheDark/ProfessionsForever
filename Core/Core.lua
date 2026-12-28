@@ -50,7 +50,7 @@ function FP.RecipeIcon(recipeID)
 end
 
 ---------------------------------------------------------------------------
--- What the addon works out from its data (the shopping list, what each queue needs, who sends what) is asked for
+-- What the addon calculates from its data (the shopping list, what each queue needs, who sends what) is asked for
 -- many times between two changes: by the footer, the quick buttons, the tracker, each reagent card. FP.dataVersion
 -- counts the changes, and FP.Cached keeps a result for as long as the count stands. It goes up with every FP:Changed
 -- (UI/Redraw.lua), every Planner:Invalidate, every game event the addon handles (bags, mail, casts: the game's own
@@ -60,13 +60,13 @@ FP.dataVersion = 0
 
 function FP:Touch() self.dataVersion = self.dataVersion + 1 end
 
--- A method that takes no arguments and returns up to three results, worked out again only after the data changed.
+-- A method that takes no arguments and returns up to three results, calculated again only after the data changed.
 -- Treat what it returns as read-only: every caller gets the same tables.
 function FP.Cached(compute)
     local at, a, b, c
     return function(self)
         local version = FP.dataVersion
-        -- Stamped with the count from before: a change made while working it out counts as after it.
+        -- Stamped with the count from before: a change made while calculating it counts as after it.
         if at ~= version then
             a, b, c = compute(self)
             at = version
@@ -420,25 +420,18 @@ local function ProfessionSet(self)
     for i, p in ipairs(self:GetProfessions()) do lines[i] = p.skillLine end
     return table.concat(lines, ",")
 end
--- Reads the character's professions again and saves them; true when it has other professions than before.
+-- Reads the character's professions again and saves them. Only on SKILL_LINES_CHANGED: 0.14.0 also did it when a
+-- profession window opened or closed and when the trade skill data source changed, and every logout then saved an
+-- empty list (seen 2026-12-26).
 local function RereadProfessions(self)
     local before = ProfessionSet(self)
     self:ForgetProfessions()
-    local changed = ProfessionSet(self) ~= before
     -- An unlearned profession takes its recipes with it; a skill up changes none (NEW_RECIPE_LEARNED covers learning).
-    if changed then self.Known:Snapshot() end
+    if ProfessionSet(self) ~= before then self.Known:Snapshot() end
     self.AltProfs:RecordRanks()
-    return changed
-end
--- Another player's profession opening or closing changes what FP:GetProfessions can trust (Core/Professions.lua).
-local function LinkedChanged(self)
-    if not RereadProfessions(self) then return end
-    self.Queue:Update()
-    Reload(self)
 end
 
 FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
-    LinkedChanged(self)
     -- Disenchanting Mode lives in this window, so opening Enchanting into it shows this window even when it doesn't replace Blizzard's.
     if not (self.db.replaceDefault or self.UI:DisenchantPending()) or InCombatLockdown() then return end
     self:SuppressBlizzard()
@@ -447,14 +440,10 @@ FP:RegisterEvent("TRADE_SKILL_SHOW", function(self)
     self.UI:Show("recipes")
 end)
 
-FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self)
-    self.UI:OnTradeSkillClosed()
-    LinkedChanged(self)
-end)
+FP:RegisterEvent("TRADE_SKILL_CLOSE", function(self) self.UI:OnTradeSkillClosed() end)
 FP:RegisterEvent("TRADE_SKILL_LIST_UPDATE", Reload)
 FP:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED", function(self)
     self.UI:ResetCraftQty()
-    RereadProfessions(self)
     Reload(self)
 end)
 FP:RegisterEvent("NEW_RECIPE_LEARNED", function(self)
@@ -526,6 +515,23 @@ end
 function FP.RecipeHidden(recipeID)
     local made = FP.RecipeOutputs[recipeID]
     return made ~= nil and FP.ItemHidden(made)
+end
+
+-- Whether the vendor is listed as not in Forever yet (FP.VendorsNotInGame, from tools/not_in_game.tsv) and this
+-- account has not met it: one a character has opened is in the game, whatever the list says.
+function FP.VendorNotInGame(npcId)
+    return FP.VendorsNotInGame[npcId] ~= nil and FP.db.vendors[npcId] == nil
+end
+
+-- Whether only such vendors sell the recipe (FP.RecipesNotInGame). It is shown as "Not in Forever Yet" and stays
+-- listed, without sources or a waypoint, and out of the Skill Up Route and Recipe Scout.
+function FP.RecipeNotInGame(recipeID)
+    local vendors = FP.RecipesNotInGame[recipeID]
+    if not vendors then return false end
+    for id in vendors:gmatch("%d+") do
+        if not FP.VendorNotInGame(tonumber(id)) then return false end
+    end
+    return true
 end
 
 -- Whether only the other faction's races can learn the recipe (FP.RecipeFaction, from the game's race mask): the

@@ -66,7 +66,7 @@ end
 
 local Expand
 
--- Whether buying `missing` of an item costs less than buying what `makes` crafts of `maker` are short of, worked out
+-- Whether buying `missing` of an item costs less than buying what `makes` crafts of `maker` are short of, calculated
 -- on a copy of the plan. With Count Held Materials as Free (db.queueHeldFree) what is held costs nothing: wool in
 -- the bank is made into the bolt. Without it the held materials the crafts take count at what they cost to buy, as
 -- they could be sold instead. Materials You Hold Cost Nothing has no say here. Never without a price on both sides,
@@ -138,7 +138,7 @@ function Chain:Plan(info, count)
     return { steps = plan.order, short = plan.short }
 end
 
--- The prerequisite crafts the current character's queue should hold for the crafts the player queued, worked out
+-- The prerequisite crafts the current character's queue should hold for the crafts the player queued, calculated
 -- from nothing: want and order as in a plan, and buy, the reagents it is cheaper to buy. The crafts the addon queued
 -- itself (entry.auto) are left out and what the player's crafts make counts as held, with what a counted-off craft
 -- is still bringing to the bags (Queue.incoming). The Skill Up Route's entries take their reagents but get no

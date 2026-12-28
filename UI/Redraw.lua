@@ -19,7 +19,8 @@ local SHOWN_IN = {
     orders = { "orders", "footer" },
     standing = { "orders" },
     queue = { "queue", "detail", "footer", "transfer", "launcher", "shop", "orders", "tooltips", "auctionator" },
-    shop = { "shop", "detail", "footer", "launcher", "orders", "tooltips", "auctionator" },
+    -- The Transfer Planner plans what was added to the list by hand (Queue:TransferNeeds).
+    shop = { "shop", "detail", "footer", "transfer", "launcher", "orders", "tooltips", "auctionator" },
     plan = { "main", "queue", "shop", "transfer", "characters", "launcher", "orders", "tooltips", "auctionator" },
     cooldowns = { "cooldowns", "footer", "launcher" },
     sends = { "footer", "transfer", "launcher", "shop", "disenchant", "auctionator" }, -- Disenchanting Mode marks gear asked for
@@ -27,7 +28,7 @@ local SHOWN_IN = {
     discovery = { "main", "queue", "shop", "route" }, -- the route leaves out recipes for items nobody has found
 }
 
--- What the queue's prerequisite crafts are worked out from (Queue:Balance): a change to one of these brings them in
+-- What the queue's prerequisite crafts are calculated from (Queue:Balance): a change to one of these brings them in
 -- line before the windows redraw. `balance` waits through a crafting run, which Balance leaves alone.
 local BALANCED_BY = { queue = true, plan = true, inventory = true, prices = true }
 local balance, balancing = false, false

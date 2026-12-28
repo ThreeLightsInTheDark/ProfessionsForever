@@ -188,6 +188,11 @@ function UI.AddSourceLines(recipeID, learned, tip)
         tip:AddLine(L["Nobody has found what this recipe makes yet, so where it is learned is not known."], 0.8, 0.8, 0.8, true)
         return
     end
+    if not pv and not learned and FP.RecipeNotInGame(recipeID) then
+        tip:AddLine(L["Not in Forever Yet"], 1, 0.82, 0)
+        tip:AddLine(L["The vendor that sells this recipe is not in the game yet."], 0.8, 0.8, 0.8, true)
+        return
+    end
     local groups, loading
     if pv then
         local rows = {}
@@ -245,6 +250,7 @@ UI.SOURCE_KINDS = { T = "Trainers", V = "Vendors", Q = "Quests", D = "Dropped By
 -- set a waypoint to, and that source's kind (UI.SOURCE_KINDS; nil when none is known).
 local function FirstSource(recipeID)
     if FP.RecipeHidden(recipeID) then return L["Not Discovered Yet"], false end
+    if FP.RecipeNotInGame(recipeID) then return L["Not in Forever Yet"], false end
     local trainers = FP.Waypoint:TrainersFor(recipeID)
     if trainers[1] then
         local text = L["Trained by: %s"]:format(TrainerWhere(trainers[1]))

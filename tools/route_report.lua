@@ -1,4 +1,4 @@
--- Prints the leveling route Core/Guide.lua works out for every profession, from the shipped Data files, for
+-- Prints the leveling route Core/Guide.lua calculates for every profession, from the shipped Data files, for
 -- reading against what is known of each profession. A new character: skill 1, nothing learned, no talents, no
 -- specialization, no prices (the route with the fewest crafts), trainer recipes and the ones a vendor sells with no
 -- limit on its supply. Outside the game a craft is taken to make one item, so the counts of parts are rough where a

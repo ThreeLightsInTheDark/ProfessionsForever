@@ -16,7 +16,7 @@ Every source is a (kind, id) pair with the code of the best source that has it. 
     n  ForeverDB.net, what its players' addons recorded in Forever: vendors seen selling a recipe item, and whether
        its supply there is limited (which replaces what 1.12's data says), and a recipe item's one known drop or quest
     s  forever-db, a drop its players' addons counted in Forever: its `seen` table has how often the item came out
-       of how many looted corpses
+       of how many looted corpses. Also a drop the Drop Tables project's players counted in Forever (below)
     f  forever-db, a merge of open databases (it does not say which of them has a given vendor or drop)
     d  ForeverTDB, rows seen on a Forever build
     c  cmangos classic-db: a 1.12 fact, not confirmed in Forever
@@ -25,6 +25,14 @@ Kinds: T trainer, V vendor, L vendor with a limited supply, D creature drop, O o
 recipe item, or one that teaches the recipe when used), Q quest reward (of the recipe's item, or a quest that teaches
 the recipe itself: classic-db's reward spells), I item the recipe item comes out of when opened, C recipe (its spell
 ID) that crafts the recipe item, which is the Forever client's own fact ("w").
+
+A creature drop's chance is forever-db's figure, which has three origins it does not tell apart: 1.12's server databases,
+its own players' counts, and the counts of the Drop Tables project (valcheffnet/DropTables, CC BY-SA 4.0). Its `seen`
+table has the sample behind its own players' counts only, so Drop Tables' counts are read here from Drop Tables itself
+(data/shared.json at its newest commit): how often each creature was killed and looted in Forever and how often the
+recipe's item dropped. A figure with no count behind it from either is 1.12's. Where Forever's kills with no drop make
+1.12's figure unlikely (UNSEEN), the figure is left out and the count is shown; a figure with no count for a creature
+1.12 never had is left out and reported.
 
 No source is pinned to a version: every run takes the newest of each, and the generated files name what they were made
 from. QuestieDB (Questie/QuestieDB) and forever-db (foreverfraddons/forever-db) are read at the newest commit of their
@@ -78,6 +86,10 @@ SEEN_KEY = {"D": "c", "O": "o", "I": "i"}
 # The fewest looted corpses a Forever rate is shown for: below it the count is shown and no rate (forever-db's own
 # cutoff for other players' counts).
 MIN_LOOTED = 20
+DROP_TABLES = "valcheffnet/DropTables"
+DROP_TABLES_DATA = "data/shared.json"  # its merged counts: data/README.md there describes the format
+# 1.12's figure for a drop is left out when Forever's kills without one would be this unlikely at that figure.
+UNSEEN = 0.05
 # The table that names what a kind's drop table lists: a creature, an object, an item that is opened.
 NAMED_IN = {"D": "npc", "O": "obj", "I": "item"}
 # A quest's first qx value: the side in the high 32 bits (1 Alliance, 2 Horde, 0 by race), the races in the low ones.
@@ -191,7 +203,10 @@ class Sources:
         self.by_spell = {}
         self.order = {}     # (spell, kind, id) -> how likely the source is, for the ones that say
         self.limited = set()  # (spell, vendor) whose supply of the recipe is limited
-        self.looted = {}  # (spell, kind, source) = (times dropped, times looted) in Forever, the largest count known
+        self.counts = {}  # (spell, kind, source) = { recorder: (times dropped, times looted, kills behind them) } in Forever
+        self.looted_creatures = {}  # creature = (times looted, kills behind them) in Forever by Drop Tables, whatever dropped
+        self.classic_creatures = None  # the creature ids 1.12 has (classic-db's), set by the caller
+        self.not_classic = set()  # (spell, creature): a figure with no Forever count for a creature 1.12 never had
 
     def add(self, spell, kind, source_id, code, chance=0):
         if kind in "VLD" and source_id in SOD_SUPPLY_OFFICERS:
@@ -204,27 +219,47 @@ class Sources:
         key = (spell, kind, source_id)
         self.order[key] = max(self.order.get(key, 0), chance)
 
-    def count(self, spell, kind, source_id, hits, looted):
-        """Notes how often the recipe's item came out of a source looted in Forever; of two counts the larger stays."""
-        key = (spell, kind, source_id)
-        if looted > self.looted.get(key, (0, 0))[1]:
-            self.looted[key] = (hits, looted)
+    def count(self, spell, kind, source_id, hits, looted, recorder, kills=None):
+        """Notes how often a recorder (a project whose players count loot) saw the recipe's item come out of a source
+        looted in Forever. `kills` is how many kills those looted corpses stand for, where some kills leave nothing
+        to loot (Drop Tables); the looted count itself otherwise."""
+        self.counts.setdefault((spell, kind, source_id), {})[recorder] = (hits, looted, kills or looted)
+
+    def counted(self, spell, kind, source_id):
+        """(times dropped, times looted, kills) in Forever, or None where nothing counted says anything. Of several
+        recorders' counts the largest stays, since a player may run two of them; when that one never saw the drop
+        and another did, they are added up, so a drop somebody saw is never shown as none. Kills without a drop
+        only count where they make 1.12's figure unlikely (UNSEEN): at 0.3%, 70 kills with none say nothing."""
+        counts = dict(self.counts.get((spell, kind, source_id), ()))
+        if kind == "D" and source_id in self.looted_creatures:
+            counts.setdefault("Drop Tables", (0, *self.looted_creatures[source_id]))
+        if not counts:
+            return None
+        hits, looted, kills = max(counts.values(), key=lambda c: c[1])
+        if not hits and any(c[0] for c in counts.values()):
+            hits, looted, kills = (sum(c[i] for c in counts.values()) for i in range(3))
+        if hits:
+            return hits, looted, kills
+        classic = self.order.get((spell, kind, source_id), 0) / 10000
+        return (0, looted, kills) if classic and (1 - classic) ** kills < UNSEEN else None
 
     def chance(self, spell, kind, source_id):
-        """The chance shown, in ten-thousandths: the rate counted in Forever from MIN_LOOTED looted on and none (0)
-        below it, else the sources' own figure (1.12's)."""
-        hits, looted = self.looted.get((spell, kind, source_id), (0, 0))
-        if looted:
-            return round(hits / looted * 10000) if looted >= MIN_LOOTED else 0
+        """The chance shown, in ten-thousandths: the rate per kill counted in Forever from MIN_LOOTED looted on and
+        none (0) below it, else the sources' own figure (1.12's)."""
+        counted = self.counted(spell, kind, source_id)
+        if counted:
+            return round(counted[0] / counted[2] * 10000) if counted[1] >= MIN_LOOTED else 0
         return self.order[spell, kind, source_id]
 
     def rank(self, spell, kind, source_id):
         """Sorts the likeliest first: the ones with a rate counted in Forever, then the ones counted too little for
-        one (the most looted first), then by 1.12's figure."""
-        looted = self.looted.get((spell, kind, source_id), (0, 0))[1]
-        if looted >= MIN_LOOTED:
-            return 0, -self.chance(spell, kind, source_id)
-        return (1, -looted) if looted else (2, -self.order[spell, kind, source_id])
+        one (the most looted first), then by 1.12's figure, then the ones Forever's kills never saw drop."""
+        counted = self.counted(spell, kind, source_id)
+        if not counted:
+            return 2, -self.order[spell, kind, source_id]
+        if not counted[0]:
+            return 3, -counted[1]
+        return (0, -self.chance(spell, kind, source_id)) if counted[1] >= MIN_LOOTED else (1, -counted[1])
 
     def mark_limited(self, spell, source_id):
         """Notes a vendor's limited supply of the recipe without listing the vendor: it only shows where some
@@ -253,17 +288,21 @@ class Sources:
     def chances(self, spell):
         """"D113:50,2173:74:3:405;O2847:14;I20469:500": the chance, in ten-thousandths, of each creature, object and item
         text() lists that a source gives one for; "" with none. One counted in Forever has "<times dropped>:<times
-        looted>" after it, and a chance of 0 below MIN_LOOTED looted."""
+        looted>" after it, and a chance of 0 below MIN_LOOTED looted. A figure with no count for a creature 1.12 never
+        had is not 1.12's, whatever it is: it is left out and noted in self.not_classic."""
         parts = []
         for kind in "DOI":
             ids = sorted(int(i) for part in self.text(spell).split(";") if part[:1] == kind for i in part.split(":")[1].split(","))
             known = []
             for i in ids:
-                counted = self.looted.get((spell, kind, i))
+                counted = self.counted(spell, kind, i)
                 if counted:
                     known.append(f"{i}:{self.chance(spell, kind, i)}:{counted[0]}:{counted[1]}")
                 elif self.order[spell, kind, i] > 0:
-                    known.append(f"{i}:{self.order[spell, kind, i]}")
+                    if kind == "D" and self.classic_creatures is not None and i not in self.classic_creatures:
+                        self.not_classic.add((spell, i))
+                    else:
+                        known.append(f"{i}:{self.order[spell, kind, i]}")
             if known:
                 parts.append(kind + ",".join(known))
         return ";".join(parts)
@@ -326,7 +365,7 @@ def questie_npcs():
     """QuestieDB's Forever NPCs that have a title: {npc id: {"name", "subName", "friendlyToFaction" ("A", "H", "AH" or
     ""), "npcFlags" (None where no layer says), "spawns": {area ID: [[x, y], ...]}}}, x and y in hundredths of the
     area's zone map. An NPC's title and position are all QuestieDB knows of what it does: it has no list of what a
-    trainer teaches, and its flags are partly worked out from the title."""
+    trainer teaches, and its flags are partly calculated from the title."""
     commit = newest_commit(QUESTIE)
     npcs = {}
     with open(cached_file(QUESTIE, commit, QUESTIE_NPC_BASE), encoding="utf-8") as f:
@@ -432,7 +471,7 @@ class ForeverDB:
                 spell = item_spell.get(int(item))
                 if spell and int(hits) and int(looted):
                     sources.add(spell, kind, source_id, "s")
-                    sources.count(spell, kind, source_id, int(hits), int(looted))
+                    sources.count(spell, kind, source_id, int(hits), int(looted), "forever-db")
                     self.counted += 1
 
     def npc(self, npc_id, zones):
@@ -459,6 +498,8 @@ class ForeverDB:
         A giver with no spot that stands in a dungeon is put at the dungeon's entrance, with `dungeon` (the instance's
         map ID), as a trainer in one is: door(giver) gives (ui map, x, y, instance map ID) for it, or None."""
         info, extra = self.get("quest", quest_id), self.get("qx", quest_id)
+        if not (info and info[0]):  # listed before anyone has uploaded its name: it comes in with the run after
+            return None
         who = extra[0] if extra and isinstance(extra[0], int) else 0
         side, races = who >> 32, who & 0xffffffff
         givers = [g for g in self.get("qg", quest_id) or () if g[0] in "co"]
@@ -486,6 +527,44 @@ class ForeverDB:
             at = door and info and names[giver] and door(giver)
             if at:
                 return entry(giver, *at)
+
+
+class DropTables:
+    """The Drop Tables project's counts of what creatures dropped in Forever, merged from its players' exports and its
+    imports (CC BY-SA 4.0: the generated file credits it and them)."""
+
+    def __init__(self):
+        self.commit = newest_commit(DROP_TABLES)
+        with open(cached_file(DROP_TABLES, self.commit, DROP_TABLES_DATA), encoding="utf-8") as f:
+            data = json.load(f)
+        self.mobs, self.attribution, self.license = data["mobs"], data["attribution"], data["license"]
+        self.imports = [f"{i['name']} ({i['copyright']}, {i['license']})" for i in data["imports"]]
+        self.counted = 0
+
+    def add(self, item_spell, sources, forever_db):
+        """Notes every creature it has looted corpses of, and how often each recipe item dropped from one. A creature
+        that dropped one is a source by that alone ("s"), unless forever-db has no name to show for it yet; one that
+        never did only matters where another source says it does (Sources.counted). A chance there is per kill, the
+        share of kills that left loot times the share of opened corpses that held the item, so the kills the opened
+        corpses stand for are passed along."""
+        ptr = forever_db.ptr()
+        for npc, mob in self.mobs.items():
+            npc, buckets = int(npc), list(mob["buckets"].values())
+            kills, lootable, opened = (sum(b[field] for b in buckets) for field in ("kills", "lootable", "opened"))
+            if not opened or not lootable or npc in ptr or npc in SOD_SUPPLY_OFFICERS or not forever_db.get("npc", npc):
+                continue
+            stands_for = round(opened / min(1, lootable / kills)) if kills else opened
+            sources.looted_creatures[npc] = (opened, stands_for)
+            dropped = {}
+            for bucket in buckets:
+                for item, counts in bucket["items"].items():
+                    if int(item) in item_spell:
+                        dropped[int(item)] = dropped.get(int(item), 0) + counts["drops"]
+            for item, hits in dropped.items():
+                if hits:
+                    sources.add(item_spell[item], "D", npc, "s")
+                    sources.count(item_spell[item], "D", npc, hits, opened, "Drop Tables", stands_for)
+                    self.counted += 1
 
 
 class ForeverDBNet:
@@ -595,7 +674,7 @@ class ForeverDBNet:
                 sources.add(spell, "D", npc, "n")
                 hits = round(float(parts[1]) / 100 * kills)
                 if hits:
-                    sources.count(spell, "D", npc, hits, kills)
+                    sources.count(spell, "D", npc, hits, kills, "ForeverDB.net")
                     counted += 1
         return counted, report
 
@@ -659,7 +738,7 @@ def render(sources, tagged, item_spell, build, credits):
         f"-- I item the recipe item comes out of when opened (the likeliest {MOST}), C recipe (spell ID) that crafts the recipe item.",
         "-- T, V, L and D are NPC ids.",
         "-- Sources: p seen by a player in Forever (recorded by the addon, or told of and reviewed by hand), w the Forever client's own data, t QuestieDB Forever (traced in game; for a quest, seen turned in), q QuestieDB Forever (base), n ForeverDB.net (seen in",
-        "-- Forever by its players), s forever-db (a drop its players counted in Forever), f forever-db, d ForeverTDB (seen on a",
+        "-- Forever by its players), s a drop counted in Forever (forever-db's players or Drop Tables'), f forever-db, d ForeverTDB (seen on a",
         "-- Forever build), c classic-db (1.12, not confirmed in Forever). Each id is under the best source that has it.",
         "FP.RecipeSources = {",
     ]
@@ -671,7 +750,8 @@ def render(sources, tagged, item_spell, build, credits):
         "-- [recipe spell ID] = \"D<creature>:<chance>,...;O<object>:<chance>,...;I<item>:<chance>,...\": how likely each creature,",
         "-- object and item above is to give the recipe's item, in ten-thousandths (50 is 0.5%), where a source says. \"<id>:<chance>\" is 1.12's",
         "-- figure (forever-db's drop tables), not measured in Forever. \"<id>:<chance>:<dropped>:<looted>\" was counted in Forever (forever-db's",
-        f"-- players and ForeverDB.net's boss kills): the item dropped that often in that many looted; the chance is 0 under {MIN_LOOTED} looted.",
+        "-- players, Drop Tables' and ForeverDB.net's boss kills): the item dropped that often in that many looted; the chance, per kill, is 0",
+        f"-- under {MIN_LOOTED} looted. \"<id>:0:0:<looted>\" never dropped in that many looted, where 1.12's figure would have made one likely.",
         "FP.DropChances = {",
         *(f'    [{spell}] = "{sources.chances(spell)}",' for spell in sorted(sources.by_spell) if sources.chances(spell)),
         "}",

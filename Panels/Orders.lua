@@ -414,7 +414,7 @@ local ACTION_TIPS = {
 ---------------------------------------------------------------------------
 -- The list's columns
 ---------------------------------------------------------------------------
--- What an entry's row shows, worked out once per redraw (entries are made anew each time): { detail, status, color,
+-- What an entry's row shows, calculated once per redraw (entries are made anew each time): { detail, status, color,
 -- action } as Describe gives them. In the Buy views the action puts the crate or writ itself on the shopping list.
 local function Shown(e)
     if not e.shown then

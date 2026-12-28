@@ -215,7 +215,7 @@ function UI:LayoutProfessionBar()
     local f = self.frame
     if not f.overviewTab then return end
     local n = #FP:GetProfessions()
-    -- The bar's own width lags a change of its left edge by a frame, so it is worked out from the window's.
+    -- The bar's own width lags a change of its left edge by a frame, so it is calculated from the window's.
     local barW = f:GetWidth() - 8 - (f.libPortrait and PORTRAIT_W or 8)
     local gap = 4
     local w = (barW - n * gap) / (n + 1)

@@ -344,7 +344,7 @@ end
 function Tips:Describe(id, info) parts[id].info = info end
 function Tips:Parts() return parts end
 
--- `fn()` drops what a feature's parts worked out, when the queue, shopping list, bags or plan change.
+-- `fn()` drops what a feature's parts calculated, when the queue, shopping list, bags or plan change.
 function Tips:OnChange(fn) changed[#changed + 1] = fn end
 
 -- Where the lines one of the addon's windows writes itself go: Tips:Window draws the parts before it, the window
@@ -423,9 +423,12 @@ end
 
 -- The link of the exact item the game's tooltip in the draw `c` shows, as the game's tooltip code finds it: gear
 -- with a random enchantment shares its ID with every other enchantment of it. nil on a window's tooltip.
+-- A recipe item that is not in the bags (an auction, a mail attachment) has the link of the item it makes: a link
+-- of another item than the tooltip's is passed over, and the tooltip's ID is priced instead.
 function Tips:ItemLink(c)
     local data = c.data
-    return data and (data.guid and C_Item.GetItemLinkByGUID(data.guid) or data.hyperlink) or nil
+    local link = data and (data.guid and C_Item.GetItemLinkByGUID(data.guid) or data.hyperlink)
+    if link and C_Item.GetItemInfoInstant(link) == c.itemID then return link end
 end
 
 -- Whether the part `id` shows in the draw `c` now: it is in the layout, and not waiting for the detail key.

@@ -1,6 +1,6 @@
 local _, FP = ...
 
--- The leveling route of a profession, worked out from the recipe data: which recipe to craft over which stretch of
+-- The leveling route of a profession, calculated from the recipe data: which recipe to craft over which stretch of
 -- skill, the parts to make on the way, and where each rank is trained. No frames and no saved data.
 local Guide = {}
 FP.Guide = Guide
@@ -81,7 +81,7 @@ FP.Alts:OnRemove(function(key)
 end)
 
 -- The crafts a character added to its Skill Up Route: FP.db.guideAdded[character key] = { [recipe ID] = the crafts
--- still to make }. The route holds a place for them and is worked out around it (PlaceAdded). Nil when none is
+-- still to make }. The route holds a place for them and is calculated around it (PlaceAdded). Nil when none is
 -- added.
 function Guide:Added(who) return FP.db.guideAdded[SkipKey(who)] end
 
@@ -106,7 +106,7 @@ function Guide:SetAdded(who, recipeID, crafts)
     self:Forget(who)
 end
 
--- This character crafted a recipe: one craft less of it to hold a place for. The route is worked out again from
+-- This character crafted a recipe: one craft less of it to hold a place for. The route is calculated again from
 -- what is left, so the kept plan goes. Returns true when the recipe was an added one.
 function Guide:Crafted(recipeID)
     local db, key = FP.db, FP.Alts:GetCharacterKey()
@@ -129,7 +129,7 @@ function Guide:Crafted(recipeID)
 end
 
 -- The recipe of the route step a character is partway through: FP.db.guideCurrent[character key][skill line]. A
--- route worked out again stays on it at no switching cost, as the one it replaces would have: without that the new
+-- route calculated again stays on it at no switching cost, as the one it replaces would have: without that the new
 -- route charges the recipe in hand like any other and often leaves it, after its materials were bought (seen
 -- 2026-12-08).
 local function Current(who, skillLine)
@@ -256,7 +256,7 @@ local LearnFrom
 local function ToolWay(x, key)
     local ways = x.toolWays
     if ways[key] ~= nil then return ways[key] end
-    ways[key] = false -- while it is worked out, so a tool whose recipe needs the tool itself has no way
+    ways[key] = false -- while it is calculated, so a tool whose recipe needs the tool itself has no way
     local items, way = FP.ToolItems[key] or "", false
     for v in items:gmatch("%d+") do
         if x.holds(tonumber(v)) then way = "held" break end
@@ -294,8 +294,9 @@ function LearnFrom(x, id)
     local known = x.known(id) or Starter(id) or false
     local from, guess, how, learnAt = x.from, nil, nil, nil
     if not known then
-        -- What makes an item nobody has found yet can't be learned from anyone seen in Forever.
-        if FP.RecipeHidden(id) then return end
+        -- What makes an item nobody has found yet can't be learned from anyone seen in Forever, and neither can
+        -- one whose only vendors are not in the game yet.
+        if FP.RecipeHidden(id) or FP.RecipeNotInGame(id) then return end
         learnAt, guess, how = x.learnable(id)
         -- An added recipe nothing steadily teaches (a drop, a quest, a limited supply): the character is taken to
         -- have it by the skill its recipe item asks, else by where it turns yellow.
@@ -334,7 +335,7 @@ local function PriceCandidates(o, list)
     end
     -- A reagent's recipe a trainer teaches counts as one the character can craft from the skill it is taught at
     -- (teach[recipe ID]), so a craft's cost doesn't change the day the recipe is learned: counted only once known,
-    -- the route worked out again after learning one moved its later steps (seen 2026-12-08). Guide:Price has the
+    -- the route calculated again after learning one moved its later steps (seen 2026-12-08). Guide:Price has the
     -- recipe learned and the reagent made. Prices are kept per stretch of skill between those skills (`marks`).
     local teach, marks = {}, {}
     for item, ids in pairs(LineMakers(o.skillLine)) do
@@ -424,7 +425,7 @@ end
 
 -- What a craft's materials typically cost across the whole profession, gray recipes too and each reagent at its own
 -- price, never at what crafting it costs: the cost of switching recipes is set from it. Set from the candidates it
--- moved as recipes turned gray or were learned, and a route worked out again changed steps far ahead (seen
+-- moved as recipes turned gray or were learned, and a route calculated again changed steps far ahead (seen
 -- 2026-12-08).
 local function TypicalMats(o, ids)
     local all = {}
@@ -644,7 +645,7 @@ local function Demand(o, stretches, makers, byId)
         local d = st.c and not st.part and need[st.c]
         if d and st.from <= d.first then d.crafts = d.crafts - st.crafts end
     end
-    -- Parts the character already holds need no crafts: without this a route worked out again partway asked for
+    -- Parts the character already holds need no crafts: without this a route calculated again partway asked for
     -- the parts made earlier a second time (seen 2026-12-08). A tool is not a part: holding it is ToolWay's business.
     for c, d in pairs(o.held and need or {}) do
         if not d.tool then
@@ -881,7 +882,7 @@ end
 ---------------------------------------------------------------------------
 -- Whose route: the character's own professions, ones it has not learned, and other characters' professions
 ---------------------------------------------------------------------------
--- Everything a route can be worked out for, in the order a picker lists them: { key (another character's; nil for
+-- Everything a route can be calculated for, in the order a picker lists them: { key (another character's; nil for
 -- this one), owner (that character's name), skillLine, name, icon, rank, maxRank, bonus, unlearned (true for a
 -- profession this character doesn't have), known(recipeID), hasSpec(spellID) }. Professions at 300 are left out.
 function Guide:Subjects()
@@ -1023,7 +1024,7 @@ local function RankCost(skillLine, s)
 end
 
 -- Whether disenchanting counts as a way to sell: this character or another of yours has Enchanting. Looked up once
--- for each route worked out or priced.
+-- for each route calculated or priced.
 local canDisenchant
 local function CanDisenchant()
     if canDisenchant == nil then canDisenchant = #FP.Disenchant:Enchanters() > 0 end
@@ -1133,7 +1134,7 @@ end
 -- nil without a price), buy(itemID) (what one costs to buy; nil when nothing sells it), held(itemID),
 -- made(recipeID), known and hasSpec (the character's), makeParts (true for Cheapest and Most Profit: a reagent that
 -- costs less to make than to buy gets a step of its own just before the step that uses it, kind "part" with extra =
--- true and from = to, for what the route's own parts and the bags don't cover; worked out again on every pricing),
+-- true and from = to, for what the route's own parts and the bags don't cover; calculated again on every pricing),
 -- ownedFree (what is held costs nothing), sell (Most Profit: what a step makes is taken off its
 -- cost, which can go below nothing), learnCost(recipeID, how) and rankCost(skillLine, step) (what training a rank
 -- costs, the skill book it is learned from, and whether the price is 1.12's; a rank step gets them as cost (nil when
@@ -1286,8 +1287,8 @@ end
 
 ---------------------------------------------------------------------------
 -- The plan kept. Once the player acts on a route (a step queued, a skill up) its steps are kept, as
--- FP.db.guidePlans[character key][skill line] = { goal, from, time (when it was worked out), steps }, and Guide:For
--- gives that route back, moved on to the skill now and priced at today's prices, until Guide:Forget. Worked out again
+-- FP.db.guidePlans[character key][skill line] = { goal, from, time (when it was calculated), steps }, and Guide:For
+-- gives that route back, moved on to the skill now and priced at today's prices, until Guide:Forget. Calculated again
 -- at every new price, the list changed under players who had bought its materials (seen 2026-12-08).
 ---------------------------------------------------------------------------
 local PLAN_FIELDS = { "kind", "recipeID", "from", "to", "crafts", "bracket", "learn", "how", "learnSkill", "guess", "tool",
@@ -1296,7 +1297,7 @@ local PLAN_FIELDS = { "kind", "recipeID", "from", "to", "crafts", "bracket", "le
 local function SavePlan(route)
     local steps = {}
     for _, s in ipairs(route.steps) do
-        if not s.extra then -- those are worked out at every pricing
+        if not s.extra then -- those are calculated at every pricing
             local copy = {}
             for _, k in ipairs(PLAN_FIELDS) do copy[k] = s[k] end
             steps[#steps + 1] = copy
@@ -1313,7 +1314,7 @@ function Guide:Lock(route)
     SavePlan(route)
 end
 
--- Drops the plan kept for `who`, so its route is worked out again.
+-- Drops the plan kept for `who`, so its route is calculated again.
 function Guide:Forget(who)
     local all, key = FP.db.guidePlans, SkipKey(who)
     local own = all[key]
@@ -1506,13 +1507,13 @@ function Guide:For(who, goal, fresh)
     return route
 end
 
--- Prices a route again after the bags, the bank or the prices changed, without working the route out again.
+-- Prices a route again after the bags, the bank or the prices changed, without calculating the route again.
 function Guide:Reprice(route) self:Price(route, route.context) end
 
--- Moves a route on to `skill` after skill ups, without working it out again: the steps behind it go, and the one
+-- Moves a route on to `skill` after skill ups, without calculating it again: the steps behind it go, and the one
 -- it is in keeps the crafts still expected of it. Returns false when the route has no step left.
 -- Added crafts keep their count, which only crafting them lowers (Guide:Crafted). When the skill has passed their
--- step with crafts still to make, the route no longer holds them: it is dropped (false), to be worked out again.
+-- step with crafts still to make, the route no longer holds them: it is dropped (false), to be calculated again.
 function Guide:Advance(route, skill)
     local steps, current = {}, nil
     local added = self:Added(route.who)

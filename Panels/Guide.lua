@@ -92,7 +92,7 @@ local function Current() return Picked() or Subjects()[1] end
 
 -- Every route is asked for again the next time something shows it: after a recipe learned, a rank trained, a talent
 -- changed, a trainer's window read, new prices, or a changed goal or option. A route the player has acted on comes
--- back with the same steps (Guide:Lock), at the new prices; the others are worked out again.
+-- back with the same steps (Guide:Lock), at the new prices; the others are calculated again.
 function Panel:Invalidate()
     subjects = nil
     wipe(routes)
@@ -100,8 +100,8 @@ function Panel:Invalidate()
     if UI.frame and UI.frame:IsShown() then UI:RefreshFooter() end
 end
 
--- After a skill up the routes of this character move on to the new skill and are not worked out again: the plan
--- holds until something it rests on changes (Panel:Invalidate). Working it out again when the window opened swapped
+-- After a skill up the routes of this character move on to the new skill and are not calculated again: the plan
+-- holds until something it rests on changes (Panel:Invalidate). Calculating it again when the window opened swapped
 -- the list on players who had bought its materials (seen 2026-12-08).
 local function SkillChanged()
     local old = subjects or {}
@@ -279,7 +279,7 @@ local function StepTooltip(tip, route, s)
         tip:AddLine(L["Added by you. No skill ups are counted on."], 0.8, 0.8, 0.8, true)
     else
         tip:AddLine(L["Skill %d to %d, about %d crafts."]:format(s.from, s.to, s.count), 0.8, 0.8, 0.8, true)
-        if s.added then tip:AddLine(L["Added by you: the route is worked out around these crafts."], 0.8, 0.8, 0.8, true) end
+        if s.added then tip:AddLine(L["Added by you: the route is calculated around these crafts."], 0.8, 0.8, 0.8, true) end
     end
     if s.tool and not s.extra then
         tip:AddLine(L["A tool the steps after it need, made here because the craft also gives a skill up."], 0.8, 0.8, 0.8, true)
@@ -365,9 +365,9 @@ local function StatusTooltip(tip, i)
     if route.unpriced then tip:AddLine(L["Some reagents have no price, so the real cost is higher."], 1, 0.5, 0.3, true) end
     if route.locked and route.time then
         local days = math.floor((time() - route.time) / 86400)
-        tip:AddLine(days == 0 and L["This route was worked out today. Its steps are kept; its costs follow the prices."]
-            or days == 1 and L["This route was worked out 1 day ago. Its steps are kept; its costs follow the prices."]
-            or L["This route was worked out %d days ago. Its steps are kept; its costs follow the prices."]:format(days), 0.8, 0.8, 0.8, true)
+        tip:AddLine(days == 0 and L["This route was calculated today. Its steps are kept; its costs follow the prices."]
+            or days == 1 and L["This route was calculated 1 day ago. Its steps are kept; its costs follow the prices."]
+            or L["This route was calculated %d days ago. Its steps are kept; its costs follow the prices."]:format(days), 0.8, 0.8, 0.8, true)
     end
     if route.oldDays then
         tip:AddLine((route.oldDays == 1 and L["Some auction prices are old: the oldest was last seen 1 day ago."]
@@ -467,7 +467,7 @@ local function SetSkipped(who, recipeID, skipped)
 end
 
 ---------------------------------------------------------------------------
--- Added crafts: a number of crafts of a recipe the player picks, which the route is worked out around
+-- Added crafts: a number of crafts of a recipe the player picks, which the route is calculated around
 -- (Guide:SetAdded). Added from the window's Add Craft button, or with Alt-click on a recipe in the main window.
 ---------------------------------------------------------------------------
 local function SetAdded(who, recipeID, crafts)
@@ -719,7 +719,7 @@ function Panel:Update()
     f.showSkipped:SetChecked(FP.db.guideShowSkipped)
     f.empty:SetShown(not route or #route.steps == 0)
     if route then
-        -- Whether a kept route would come out cheaper worked out again, looked at once per pricing.
+        -- Whether a kept route would come out cheaper calculated again, looked at once per pricing.
         if route.locked and not route.checked then
             route.checked = true
             route.saving = FP.Guide:Better(route)
@@ -878,7 +878,7 @@ function Panel:Create()
     end
 
     -- Above them, for a route whose steps are kept: that they are, or what a new one would save, and the button
-    -- that works it out again.
+    -- that calculates it again.
     f.recalc = UI:Button(f, L["Recalculate"], 100, 20, function()
         if not Panel.route then return end
         FP.Guide:Forget(Panel.route.who)
@@ -890,9 +890,9 @@ function Panel:Create()
         if Panel.route then AskRecipe(Panel.route.who) end
     end)
     f.addCraft:SetPoint("BOTTOMRIGHT", -10, 80)
-    UI:Tooltip(f.addCraft, L["Manually add a craft to the route: something you were going to make anyway, like a bag or a piece of gear. The route is worked out again around it. Alt-click its step to remove it."], "ANCHOR_TOP")
+    UI:Tooltip(f.addCraft, L["Manually add a craft to the route: something you were going to make anyway, like a bag or a piece of gear. The route is calculated again around it. Alt-click its step to remove it."], "ANCHOR_TOP")
     f.recalc:SetPoint("RIGHT", f.addCraft, "LEFT", -6, 0)
-    UI:Tooltip(f.recalc, L["Works the route out again from your skill now, at the prices now. Its steps may change, so materials you bought for later steps may no longer be needed."], "ANCHOR_TOP")
+    UI:Tooltip(f.recalc, L["Calculates the route again from your skill now, at the prices now. Its steps may change, so materials you bought for later steps may no longer be needed."], "ANCHOR_TOP")
     f.kept = UI:Text(f, -1)
     f.kept:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 90)
     f.kept:SetPoint("RIGHT", f.recalc, "LEFT", -8, 0)
@@ -916,7 +916,7 @@ function Panel:Create()
         FP.db.guideShowSkipped = s:GetChecked() and true or false
         Panel:Update()
     end)
-    UI:Tooltip(f.showSkipped, L["Alt-click a step to skip its recipe: the route is worked out again without it. Each character has its own skipped recipes. Show Skipped lists them at the end of the route; Alt-click one there to put it back."], "ANCHOR_TOP")
+    UI:Tooltip(f.showSkipped, L["Alt-click a step to skip its recipe: the route is calculated again without it. Each character has its own skipped recipes. Show Skipped lists them at the end of the route; Alt-click one there to put it back."], "ANCHOR_TOP")
     local skippedLabel = UI:Text(f, 0)
     skippedLabel:SetPoint("BOTTOMRIGHT", -12, 16)
     skippedLabel:SetText(L["Show Skipped"])
@@ -956,7 +956,7 @@ end
 FP:RegisterEvent("TRADE_SKILL_CLOSE", function() followed = nil end)
 local function Changed() Panel:Invalidate() end
 FP:RegisterEvent("NEW_RECIPE_LEARNED", Changed)
--- A craft of an added recipe is one less to hold a place for: the route is worked out again around what is left.
+-- A craft of an added recipe is one less to hold a place for: the route is calculated again around what is left.
 FP:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, _, _, spellID)
     if FP.Guide:Crafted(spellID) then Panel:Invalidate() end
 end, "player")

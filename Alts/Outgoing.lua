@@ -3,8 +3,8 @@ local L = FP.L
 local Outgoing = {}
 FP.Outgoing = Outgoing
 
--- What each character should mail the others. It is worked out from each recipient's queue (Core/Queue.lua, kept
--- account-wide) every time it is asked, so it always matches the queues. Only what can't be worked out is saved:
+-- What each character should mail the others. It is calculated from each recipient's queue (Core/Queue.lua, kept
+-- account-wide) every time it is asked, so it always matches the queues. Only what can't be calculated is saved:
 -- FP.db.transfers[recipientKey] = { manual = { [senderKey] = { [itemID] = quantity } },
 --                                   gear = { [senderKey] = { [guid] = link } }, gold = { [senderKey] = copper } }
 -- `manual` holds what the recipient asked a character for by hand in the Transfer Planner, apart from any queue: it is
@@ -17,7 +17,7 @@ FP.Outgoing = Outgoing
 local EMPTY = {}
 
 -- Before 0.10.0 each crafter saved a snapshot of what others should send it (`senders`, by Publish or by queueing
--- for it). Those came from queues that may have changed since, so they are dropped and worked out again.
+-- for it). Those came from queues that may have changed since, so they are dropped and calculated again.
 function Outgoing:MoveOldTransfers()
     for key, entry in pairs(FP.db.transfers) do
         entry.senders, entry.name, entry.realm, entry.class, entry.sent = nil, nil, nil, nil, nil
@@ -224,10 +224,11 @@ function Outgoing:SameFaction(key)
     return out
 end
 
--- The part of what this character should send `recipient` that its queue asks for: { [itemID] = n }.
+-- The part of what this character should send `recipient` that its plan asks for (its queue's materials and what it
+-- added to the Shopping List by hand, Queue:TransferNeeds): { [itemID] = n }.
 local function QueuePart(recipient)
     local want, rec = {}, FP.db.characters[recipient]
-    if rec.queue and #rec.queue > 0 then
+    if (rec.queue and #rec.queue > 0) or next(FP.Shop:HandAdded(recipient)) then
         local c = FP.Queue:TransferNeeds(recipient).byCharacter[FP.Alts:GetCharacterKey()]
         for _, item in ipairs(c and c.items or EMPTY) do want[item.itemID] = item.transfer end
     end
@@ -289,7 +290,8 @@ end
 
 -- "2x Linen Cloth, 4x Coarse Thread and 3 more": the first few of `items`, each { itemID, [field] = quantity, link }.
 local LISTED = 4
-local function ItemList(items, field)
+local ItemList
+function Outgoing.ItemList(items, field)
     local parts = {}
     for i, item in ipairs(items) do
         if i > LISTED then
@@ -300,6 +302,7 @@ local function ItemList(items, field)
     end
     return table.concat(parts, ", ")
 end
+ItemList = Outgoing.ItemList
 
 -- One chat line per recipient, a few items each, and the money. At login the game has not loaded what sits in the
 -- bank or the mailbox, so each line waits for the names it lists.

@@ -673,6 +673,9 @@ function UI:AddPanelList(f, o)
     f.rows = {}
     for i = 1, o.rows do
         local row = CreateFrame("Button", nil, f)
+        -- Above the scroll frame, which lies over the rows while the list is long enough to scroll: where it takes
+        -- the mouse (the Transfer Planner's, for items dropped on it), the rows got no highlight, tooltip or click.
+        row:SetFrameLevel(scroll:GetFrameLevel() + 1)
         row:SetHeight(rowH)
         row:SetPoint("TOPLEFT", f, "TOPLEFT", UI.PanelLeft(f), -top - (i - 1) * rowH)
         row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -UI.PanelGutter(f), -top - (i - 1) * rowH)
