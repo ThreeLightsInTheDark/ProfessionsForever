@@ -46,7 +46,12 @@ RECORDED = ROOT / "Data" / "Npcs.lua"  # players' recordings, merged by tools/me
 VENDOR_QUESTS = ROOT / "tools" / "vendor_quests.tsv"  # vendors reviewed by hand as selling a recipe only after a quest
 NOT_SOLD = ROOT / "tools" / "not_sold.tsv"  # vendors reviewed by hand as not selling a recipe a source names them for
 NOT_VENDORS = ROOT / "tools" / "not_vendors.tsv"  # NPCs reviewed by hand as vendors a player puts down: never listed
+NOT_IN_GAME = ROOT / "tools" / "not_in_game.tsv"  # vendors reviewed by hand as not in Forever yet
+SEEN_IN_FOREVER = ("p", "t", "n", "s")  # source codes that mean a player saw it in Forever
 GRANTED = ROOT / "tools" / "granted_recipes.tsv"  # recipes a player saw an NPC teach for free from a dialog choice
+NPC_SPOTS = ROOT / "tools" / "npc_spots.tsv"  # the places of NPCs that stand in one of several, reviewed by hand
+SAME_SPOT = 10  # thousandths of the map: two spots of an NPC nearer than this on both axes are one spot
+RANK_RARE = 4  # forever-db's rank of a rare creature (1 elite, 3 boss)
 OBJECT_SOURCES = ROOT / "tools" / "object_sources.tsv"  # objects a player saw teach a recipe when used: no source has them
 SEEN = ROOT / "tools" / "seen_sources.tsv"  # trainers, vendors, drops and quests a player saw give a recipe and told of
 SEEN_KINDS = {"T": "trainer", "V": "vendor", "L": "vendor", "D": "creature", "Q": "quest"}
@@ -305,6 +310,16 @@ def not_vendors():
     return out
 
 
+def not_in_game():
+    """{npc: note} from tools/not_in_game.tsv."""
+    out = {}
+    for line in NOT_IN_GAME.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            npc, note = line.split("\t")[:2]
+            out[int(npc)] = note
+    return out
+
+
 def vendor_quests():
     """{recipe spell: {vendor npc: quest name}} from tools/vendor_quests.tsv."""
     out = {}
@@ -337,6 +352,60 @@ def object_sources():
             spell, obj, place = line.split("\t")[:3]
             out.setdefault(int(spell), {})[int(obj)] = place
     return out
+
+
+def npc_spots():
+    """{npc: [(ui map, x, y)]} from tools/npc_spots.tsv, x and y in thousandths of the map, in the file's order."""
+    out = {}
+    for line in NPC_SPOTS.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            npc, ui, x, y = line.split("\t")[:4]
+            out.setdefault(int(npc), []).append((int(ui), round(float(x) * 10), round(float(y) * 10)))
+    return out
+
+
+def recorded_spots():
+    """The places players' addons saw an NPC stand in, from Data/Npcs.lua: {npc: [(ui map, x, y)]} in thousandths,
+    and the NPCs the game called rare there."""
+    spots, rare = {}, set()
+    for npc, entry in re.findall(r"^        \[(\d+)\] = \{(.*)\},$", RECORDED.read_text(encoding="utf-8"), re.M):
+        listed = re.search(r'\bspots = "([\d:,]+)"', entry)
+        for ui, x, y in re.findall(r"(\d+):(\d+):(\d+)", listed.group(1) if listed else ""):
+            spots.setdefault(int(npc), []).append((int(ui), int(x), int(y)))
+        if re.search(r"\brare = true\b", entry):
+            rare.add(int(npc))
+    return spots, rare
+
+
+def place_spots(out, forever_db):
+    """Marks the rare NPCs (`rare`: forever-db's rank, or a player's recording) and gives an NPC that stands in one
+    of several places all of them (`spots`): the ones tools/npc_spots.tsv lists, then for a rare NPC or one listed
+    there forever-db's on the entry's own map and players' recordings, then the entry's own. forever-db's spots on
+    another map are left out: zone maps overlap, and it has an NPC by a border once on each. Any other NPC with
+    several spots in a source walks between them, and keeps its one position. Returns the lines to report."""
+    listed, (seen, seen_rare) = npc_spots(), recorded_spots()
+    report = []
+    for kind in ("trainers", "bankers", "vendors"):
+        for npc_id, entry in sorted(out[kind].items()):
+            info = forever_db.get("npc", npc_id) or ()
+            if (len(info) > 4 and info[4] == RANK_RARE) or npc_id in seen_rare:
+                entry["rare"] = True
+            if not (entry.get("rare") or npc_id in listed):
+                continue
+            spz = forever_db.get("spz", f"c{npc_id}") or {}
+            found = [(ui, x, y) for ui in sorted(spz) if ui == entry["uiMap"] for x, y in zip(spz[ui][::2], spz[ui][1::2])]
+            own = (entry["uiMap"], round(entry["x"] * 1000), round(entry["y"] * 1000))
+            spots = []
+            for ui, x, y in listed.get(npc_id, []) + found + seen.get(npc_id, []) + [own]:
+                if not any(ui == u and abs(x - a) <= SAME_SPOT and abs(y - b) <= SAME_SPOT for u, a, b in spots):
+                    spots.append((ui, x, y))
+            if len(spots) > 1:
+                entry["spots"] = spots
+            report.append(f"  {kind[:-1]} {npc_id} {entry['npc']}: {'rare, ' if entry.get('rare') else ''}{len(spots)} "
+                          f"spot{'s' if len(spots) != 1 else ''}")
+    for npc_id in sorted(listed.keys() - {i for kind in ("trainers", "bankers", "vendors") for i in out[kind]}):
+        sys.exit(f"{NPC_SPOTS.name}: NPC {npc_id} is no trainer, banker or vendor of the data")
+    return report
 
 
 def seen_sources():
@@ -615,6 +684,7 @@ def generate(tables, sql, tdb):
     rank_prices = {rank: (round_rank(rank[1], max(costs)), False) for rank, costs in classic_ranks.items()}
     rank_prices.update({rank: (max(costs), True) for rank, costs in forever_ranks.items()})
     classic_npcs = {t["Entry"] for t in records(sql["creature_template"])}
+    sources.classic_creatures = classic_npcs
     tdb_templates = {t["entry"]: t for t in records(tdb["creature_template"]) if t["npcflag"] & FLAG_TRAINER}
     tdb_spawns = {}
     for c in sorted(records(tdb["creature"]), key=lambda c: c["guid"]):
@@ -712,6 +782,10 @@ def generate(tables, sql, tdb):
     stats["net"] = (net.add(item_spell, sources, forever_db), net.unmatched, net.credit, net.version, net.unlimited)
     stats["boss loot"] = net.boss_loot(item_spell, sources, forever_db)
     stats["forever-db drops counted in Forever"] = forever_db.counted
+    drop_tables = recipe_sources.DropTables()
+    drop_tables.add(item_spell, sources, forever_db)
+    stats["Drop Tables drops counted in Forever"] = drop_tables.counted
+    stats["drop tables"] = drop_tables
     # Objects a player saw teach a recipe when used: they hold no recipe item, so no source above ties them to it.
     # Using one always teaches the recipe: a chance of 100%.
     taught_by, places = [], {}
@@ -789,6 +863,8 @@ def generate(tables, sql, tdb):
         elif kind in "VL":
             if source_id in not_vendors() or source_id in not_sold().get(spell, ()):
                 sys.exit(f"{where}: {NOT_VENDORS.name} or {NOT_SOLD.name} says this vendor does not sell it")
+            if source_id in not_in_game():
+                sys.exit(f"{where}: {NOT_IN_GAME.name} says this vendor is not in Forever yet; take the line out there")
             entry = out["vendors"].get(source_id) or forever_db.npc(source_id, maps.zones) or net.npc(source_id, maps.zones)
             if not entry:
                 sys.exit(f"{where}: no source has this vendor's name and place; record it in game")
@@ -950,6 +1026,29 @@ def generate(tables, sql, tdb):
         unlisted.append(f"{npc} ({note}): taken off {len(spells)} recipes" + (" and out of the vendors" if was_vendor else ""))
     sources.limited = {(spell, npc) for spell, npc in sources.limited if npc not in placed}
     stats["not vendors"] = (placed, unlisted)
+    # Vendors not in Forever yet come off every recipe and out of the vendors, whatever source named them. A recipe
+    # left with no source waits for them.
+    absent, waiting, later = not_in_game(), {}, []
+    for npc, note in sorted(absent.items()):
+        spells = []
+        for spell, by_kind in list(sources.by_spell.items()):
+            for kind in "VD":  # forever-db also lists a vendor as dropping what it sells
+                code = by_kind.get(kind, {}).pop(npc, None)
+                if code in SEEN_IN_FOREVER:
+                    sys.exit(f"{NOT_IN_GAME.name}: {npc} was seen in Forever with {spell_names.get(str(spell), '?')} ({spell}); take the line out")
+                if code is not None and kind == "V":
+                    spells.append(spell)
+                    waiting.setdefault(spell, set()).add(npc)
+                if kind in by_kind and not by_kind[kind]:
+                    del by_kind[kind]
+            if not by_kind:
+                del sources.by_spell[spell]
+        was_vendor = out["vendors"].pop(npc, None) is not None
+        later.append(f"{npc} ({note}): taken off {len(spells)} recipes" + (" and out of the vendors" if was_vendor else ""))
+    waiting = {spell: npcs for spell, npcs in waiting.items() if spell not in sources.by_spell}
+    sources.limited = {(spell, npc) for spell, npc in sources.limited if npc not in absent}
+    later.append(f"{len(waiting)} recipes left with no source: not in Forever yet")
+    stats["not in game"] = (absent, waiting, later)
     stats["supply"] = apply_supply(sources, item_spell, lambda spell: spell_names.get(str(spell), "?"))
     stats["undiscounted"] = len(undiscounted)
     tagged = recipe_sources.tags(tables, recipes, classic_spells, classic_learn, forever_learn, DISCOUNTS)
@@ -960,6 +1059,7 @@ def generate(tables, sql, tdb):
     stats["recipes asking a specialization"] = len(specs)
     stats["ranks with a price"] = len(rank_prices)
     stats["ranks seen on a Forever build"] = sum(1 for v in rank_prices.values() if v[1])
+    stats["spots"] = place_spots(out, forever_db)
     return out, sources, (trainer_learn, rank_prices), tagged, item_spell, quests, specs, (droppers, dungeons), stats
 
 
@@ -983,6 +1083,10 @@ def entry_text(e):
         parts.append(f"minSkill = {e['min_skill']}")
     if e.get("grants"):
         parts.append("grants = true")
+    if e.get("rare"):
+        parts.append("rare = true")
+    if e.get("spots"):
+        parts.append(f'spots = "{",".join(f"{ui}:{x}:{y}" for ui, x, y in e["spots"])}"')
     if e.get("ranks"):
         parts.append(f'ranks = ",{",".join(map(str, e["ranks"]))},"')
     if e.get("items"):
@@ -992,7 +1096,7 @@ def entry_text(e):
     return "{ " + ", ".join(parts) + " }"
 
 
-def credits(net_credit, net_version):
+def credits(net_credit, net_version, drop_tables):
     return [
         net_credit,
         "-- Vendors seen selling a recipe item in Forever, their limited supplies, and single drops and quests: ForeverDB.net's addon,",
@@ -1002,6 +1106,10 @@ def credits(net_credit, net_version):
         f"-- Vendors, drops, objects and quest rewards: {recipe_sources.FOREVER_DB} (GPL-3.0), commit {recipe_sources.newest_commit(recipe_sources.FOREVER_DB)},",
         f"-- and QuestieDB ({recipe_sources.QUESTIE}, commit {recipe_sources.newest_commit(recipe_sources.QUESTIE)}; also the dungeon entrances), whose team allows copying under the",
         "-- GPLv3 terms. QuestieDB's data will be removed from this file on request.",
+        f"-- How often a creature's drop was counted in Forever: {drop_tables.attribution} ({drop_tables.license}),",
+        f"-- commit {drop_tables.commit}. Changed here: only the recipe items' counts are kept, added up over group sizes. It includes",
+        *(f"-- {line}{',' if i < len(drop_tables.imports) - 1 else '.'}" for i, line in enumerate(drop_tables.imports)),
+        "-- Their notices are in its LICENSE-DATA.",
     ]
 
 
@@ -1054,6 +1162,29 @@ def render_not_vendors(placed):
     ]
     for npc in sorted(placed):
         lines.append(f"    [{npc}] = true, -- {placed[npc]}")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def render_not_in_game(absent, waiting):
+    lines = [
+        "",
+        "-- [npc ID] = true: vendors that are not in Forever yet although a source lists them, reviewed by hand",
+        "-- (tools/not_in_game.tsv). No source above names them, and the addon doesn't take them from Questie; it does",
+        "-- record one a player meets, and lists it from then on.",
+        "FP.VendorsNotInGame = {",
+    ]
+    for npc in sorted(absent):
+        lines.append(f"    [{npc}] = true, -- {absent[npc]}")
+    lines += [
+        "}",
+        "",
+        "-- [recipe spell ID] = \",npcId,npcId,\": recipes only those vendors sell, shown as \"Not in Forever Yet\" until the",
+        "-- player has met one of them.",
+        "FP.RecipesNotInGame = {",
+    ]
+    for spell in sorted(waiting):
+        lines.append(f'    [{spell}] = ",{",".join(map(str, sorted(waiting[spell])))},",')
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -1180,15 +1311,18 @@ def main():
     corrections = stats.pop("recorded")
     banned, dropped = stats.pop("not sold")
     placed, unlisted = stats.pop("not vendors")
+    absent, waiting, later = stats.pop("not in game")
     undiscounted = stats.pop("undiscounted")
     supply = stats.pop("supply")
     net_added, net_unmatched, net_credit, net_version, net_unlimited = stats.pop("net")
     boss_counted, boss_report = stats.pop("boss loot")
+    drop_tables = stats.pop("drop tables")
     ptr = stats.pop("ptr")
     traced_quests = stats.pop("traced quests")
     handed_in = stats.pop("handed in")
     taught_by, places = stats.pop("object sources")
     seen = stats.pop("seen")
+    spots = stats.pop("spots")
     free = stats.pop("granted")
     questie_npcs = stats.pop("questie npcs")
     print(f"build {build}: " + ", ".join(f"{v} {k}" for k, v in stats.items()))
@@ -1200,6 +1334,9 @@ def main():
         print("  " + line)
     print(f"{len(unlisted)} vendors a player puts down, never listed ({NOT_VENDORS.name}):")
     for line in unlisted:
+        print("  " + line)
+    print(f"{len(absent)} vendors not in Forever yet ({NOT_IN_GAME.name}):")
+    for line in later:
         print("  " + line)
     print(f"{sum(1 for line in free if not line.startswith('  '))} recipes an NPC teaches for free from a dialog choice ({GRANTED.name}):")
     for line in free:
@@ -1231,11 +1368,23 @@ def main():
     print(f"{len(net_unmatched)} ForeverDB.net drops and quests not matched to one id by name:")
     for line in net_unmatched:
         print("  " + line)
+    print(f"{len(spots)} rare NPCs and NPCs with listed spots ({NPC_SPOTS.name}):")
+    for line in spots:
+        print(line)
     print(f"{undiscounted} recipes had a 1.12 trainer price recorded with the Honored discount: put back to the trainer's own")
     texts = {TARGET: render(out, build),
-             SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version)) + render_learn(trainer_learn)
+             SOURCES: recipe_sources.render(sources, tagged, item_spell, build, credits(net_credit, net_version, drop_tables)) + render_learn(trainer_learn)
                       + render_quests(quests) + render_specs(specs) + render_droppers(*droppers) + render_object_places(places) + render_not_sold(banned) + render_not_vendors(placed)
+                      + render_not_in_game(absent, waiting)
                       + render_vendor_quests(vendor_quests())}
+    unseen = sorted((spell, i) for (spell, kind, i) in sources.order
+                    if kind == "D" and (sources.counted(spell, kind, i) or (1,))[0] == 0)
+    print(f"{len(unseen)} drops whose 1.12 rate Forever's kills make unlikely, shown with the count and no rate:")
+    for spell, npc in unseen:
+        print(f"  recipe {spell}: creature {npc}, {sources.order[spell, 'D', npc] / 100:g}% in 1.12, none in {sources.counted(spell, 'D', npc)[1]} looted")
+    print(f"{len(sources.not_classic)} drop rates with no count in Forever for a creature 1.12 never had, left out:")
+    for spell, npc in sorted(sources.not_classic):
+        print(f"  recipe {spell}: creature {npc}, {sources.order[spell, 'D', npc] / 100:g}%")
     for target, text in texts.items():
         old = target.read_text(encoding="utf-8") if target.exists() else ""
         target.write_text(text, encoding="utf-8")

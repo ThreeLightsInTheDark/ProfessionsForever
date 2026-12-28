@@ -120,7 +120,7 @@ end
 -- After queueing: when alts hold materials the queue needs (and they count toward planning), opens the transfer planner.
 function Queue:OpenTransferIfNeeded()
     if not FP.Planner:Applies() then return end
-    local chars = self:TransferNeeds().totals.characters
+    local chars = self:Plan().totals.characters
     if chars == 0 then return end
     FP:Print(L["Materials for the queue are on %d other character(s). Opening the transfer planner."]:format(chars))
     FP.Transfer:Open()
@@ -130,7 +130,7 @@ end
 function Queue:Update()
     local f = self.frame
     if not f or not f:IsShown() then return end
-    -- Another character's queue can be edited but only crafted on that character, and its shortages are worked out
+    -- Another character's queue can be edited but only crafted on that character, and its shortages are calculated
     -- from its own bags, which the Transfer Planner shows.
     local view = self:ViewKey()
     local data = self:Data(view)

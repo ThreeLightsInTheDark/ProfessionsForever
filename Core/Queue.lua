@@ -357,7 +357,7 @@ function Queue:Balance()
 end
 
 -- Edits of `key`'s queue (the current character's without it). What other characters should send follows on its own
--- (Alts/Outgoing.lua works it out from the queues), and so do the current character's prerequisite crafts
+-- (Alts/Outgoing.lua calculates it from the queues), and so do the current character's prerequisite crafts
 -- (Queue:Balance).
 
 -- Sets how many crafts of the queued entry `q` there are. A count set by hand on an entry the addon queued crafts of
@@ -470,6 +470,16 @@ function Queue:Requirements(key)
             n.need = n.need + r.qty * q.qty
         end
     end
+    -- What the character added to the Shopping List by hand is planned too (TransferNeeds), so the amounts chosen
+    -- for it are kept while it is listed.
+    local taken, listed = {}, {}
+    for itemID in pairs(used) do taken[itemID] = true end
+    for itemID in pairs(FP.Shop:HandAdded(key)) do
+        taken[itemID] = true
+        listed[#listed + 1] = itemID
+    end
+    table.sort(listed)
+    for _, itemID in ipairs(listed) do sig[#sig + 1] = "s" .. itemID end
     local made = Made(self, key)
     -- What queued crafts will make is not something to acquire.
     local needed = {}
@@ -480,7 +490,7 @@ function Queue:Requirements(key)
     local s = table.concat(sig, ",")
     if s ~= requirementsSig[key or ""] then
         requirementsSig[key or ""] = s
-        FP.Alts:KeepTakes(used, key)
+        FP.Alts:KeepTakes(taken, key)
         if not key then
             local bought = Bought()
             for itemID in pairs(bought) do
@@ -493,17 +503,46 @@ function Queue:Requirements(key)
     return needed
 end
 
--- Which characters should send what to `key` (the current character without it), from the shared transfer plan for
--- its whole queue.
-function Queue:TransferNeeds(key)
+-- The shared plan for the whole queue of `key` (the current character without it): what it holds of each material,
+-- what other characters can supply, and what is still short. For what is about the queue itself: its missing
+-- counts, the entries' shortages, its cost.
+function Queue:Plan(key)
     if key == FP.Alts:GetCharacterKey() then key = nil end
     return FP.Planner:Plan(self:Requirements(key), key)
+end
+
+-- Which characters should send what to `key` (the current character without it): the plan for its queue's materials
+-- together with what it added to the Shopping List by hand (Shop:HandAdded). For what is about transfers: the
+-- Transfer Planner, what each character sends, the bank and the mailbox.
+local transferReqs, transferReqsAt = {}, nil -- [key or ""] = the requirements, for the data as it stands at transferReqsAt
+function Queue:TransferNeeds(key)
+    if key == FP.Alts:GetCharacterKey() then key = nil end
+    local reqs = self:Requirements(key) -- first: it can change the data (KeepTakes)
+    if transferReqsAt ~= FP.dataVersion then transferReqsAt = FP.dataVersion wipe(transferReqs) end
+    local kept = transferReqs[key or ""]
+    if not kept then
+        local added, extra = FP.Shop:HandAdded(key), {}
+        if next(added) then
+            kept = {}
+            for _, r in ipairs(reqs) do
+                kept[#kept + 1] = { itemID = r.itemID, need = r.need + (added[r.itemID] or 0) }
+                added[r.itemID] = nil
+            end
+            for itemID, n in pairs(added) do extra[#extra + 1] = { itemID = itemID, need = n } end
+            table.sort(extra, function(a, b) return a.itemID < b.itemID end)
+            for _, r in ipairs(extra) do kept[#kept + 1] = r end
+        else
+            kept = reqs
+        end
+        transferReqs[key or ""] = kept
+    end
+    return FP.Planner:Plan(kept, key)
 end
 
 -- Materials still to acquire: the plan's shortage items, which are net of alts only when alts count toward planning.
 function Queue:TrueShortages()
     local out = {}
-    for _, it in ipairs(self:TransferNeeds().items) do
+    for _, it in ipairs(self:Plan().items) do
         if it.shortage > 0 then out[#out + 1] = it end
     end
     return out
@@ -525,7 +564,7 @@ end
 -- Per queue entry, the reagents it cannot get: entries are served in queue order from what the plan supplies
 -- (bags, bank, mailbox, and alts when they count). Entries with nothing missing are absent.
 Queue.EntryShortages = FP.Cached(function(self)
-    local byItem = self:TransferNeeds().byItem
+    local byItem = self:Plan().byItem
     local supply, out = {}, {}
     -- A craft just counted off whose output hasn't reached the bags yet is added once (Incoming), so the entries
     -- using it don't flash up as short in between.
@@ -622,7 +661,7 @@ end
 -- Every reagent counts at its cheapest price (Prices:ReagentUnit), so an entry whose reagent another entry makes
 -- counts that reagent too: the entries' costs don't add up to the queue's (Queue:Cost). With Materials You Hold Cost
 -- Nothing only what the entry is missing counts (its part of Queue:EntryShortages), so two entries don't both take
--- the same stack as free. Another character's queue (`key`) has no shortages worked out, and counts in full.
+-- the same stack as free. Another character's queue (`key`) has no shortages calculated, and counts in full.
 function Queue:EntryCost(q, key)
     local P = FP.Prices
     local charged = q.reagents
@@ -647,7 +686,7 @@ end
 -- queued craft makes for another is not a material. Returns the total in copper, the part of it still to acquire
 -- (the plan's shortage), and how many materials have no price.
 function Queue:Cost(key)
-    local byItem = self:TransferNeeds(key).byItem
+    local byItem = self:Plan(key).byItem
     local total, missing, unpriced = 0, 0, 0
     for _, r in ipairs(self:Requirements(key)) do
         local unit = FP.Prices:ReagentUnit(r.itemID)

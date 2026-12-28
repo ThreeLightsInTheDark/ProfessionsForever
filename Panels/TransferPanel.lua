@@ -226,7 +226,7 @@ function Transfer:Update()
     end
 
     local shown, offset = UI.PanelWindow(f, #list, ROW_H)
-    local queued = #FP.Queue:Data(view) > 0
+    local queued = #FP.Queue:Data(view) > 0 or #plan.items > 0 -- or something added to the Shopping List by hand
     f.empty:SetShown(#list == 0)
     if #list == 0 then
         f.empty:SetText(manualView and L["No manual transfers yet. Add one below."] or not queued and L["Nothing queued"] or (mode == "never" and L["Alt inventory is off"]
@@ -415,7 +415,7 @@ local function BuildManualButton(f)
             return
         end
         tip:AddLine(L["Manual Transfers"], 1, 1, 1)
-        tip:AddLine(L["Optional. The planner already works out what to mail for your queued crafts. Use this to send or ask for anything else, items or gold."], 0.8, 0.8, 0.8, true)
+        tip:AddLine(L["Optional. The planner already calculates what to mail for your queued crafts and for what you added to the Shopping List. Use this to send or ask for anything else, items or gold."], 0.8, 0.8, 0.8, true)
     end, "ANCHOR_BOTTOM")
 end
 
@@ -458,7 +458,7 @@ local function BuildButtons(f)
     UI:Tooltip(f.collect, function(tip)
         tip:AddLine(L["Collect from Mailbox"], 1, 1, 1)
         if f.collect:IsEnabled() then
-            tip:AddLine(L["Takes what your queue and your sends need from your mailbox: whole stacks, never cash-on-delivery mail."], 0.8, 0.8, 0.8, true)
+            tip:AddLine(L["Takes from your mailbox what your queue and your sends need, and what you added to the Shopping List: whole stacks, never cash-on-delivery mail."], 0.8, 0.8, 0.8, true)
         else
             tip:AddLine(MailFrame:IsShown() and L["Nothing to collect."] or L["Open a mailbox to collect."], 0.8, 0.8, 0.8, true)
         end

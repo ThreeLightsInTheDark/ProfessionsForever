@@ -48,6 +48,7 @@ return function(root, before, patch)
     end
     FP.Alts = { OnRemove = function() end } -- Alts/AltInventory.lua: no characters are removed here
     function FP.RecipeHidden() return false end -- outside the game no item is hidden (Core/Core.lua)
+    function FP.RecipeNotInGame(recipeID) return FP.RecipesNotInGame[recipeID] ~= nil end -- and no vendor has been met
     function FP.RecipeOtherFaction(recipeID) return FP.RecipeFaction[recipeID] == "H" end -- the report is an Alliance character's
     if before then before(FP, Load) end
     local file = assert(io.open(root .. "/Core/Guide.lua"))

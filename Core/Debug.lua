@@ -125,7 +125,7 @@ commands["debug chain"] = function()
         local makes = q.output and ("%s x%d"):format(Name(q.output.itemID), q.output.qty) or "nothing known"
         FP:Print(("%d. %s x%d makes %s; needs %s"):format(i, q.name, q.qty, makes, #reagents > 0 and table.concat(reagents, ", ") or "nothing"))
     end
-    for _, it in ipairs(FP.Queue:TransferNeeds().items) do
+    for _, it in ipairs(FP.Queue:Plan().items) do
         FP:Print(("need %s x%d, own %d, short %d"):format(Name(it.itemID), it.need, it.have, it.shortage))
     end
 end
@@ -771,7 +771,7 @@ commands["debug fish"] = function()
 end
 
 ---------------------------------------------------------------------------
--- /pf debug route: the leveling route Core/Guide.lua works out for each of this character's professions, from its
+-- /pf debug route: the leveling route Core/Guide.lua calculates for each of this character's professions, from its
 -- skill now and the recipes it knows.
 ---------------------------------------------------------------------------
 commands["debug route"] = function()

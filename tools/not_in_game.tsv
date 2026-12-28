@@ -1,0 +1,7 @@
+# Vendors that are not in WoW: Forever yet although a source lists them: their content has not been released.
+# Reviewed by hand. tools/gen_npcs.py takes each off every recipe in Data/RecipeSources.lua and out of the vendors
+# in Data/ClassicNpcs.lua, and writes the list as FP.VendorsNotInGame, which keeps Questie's vendors from naming
+# them. A recipe left with no source is written to FP.RecipesNotInGame and shown as "Not in Forever Yet". The addon
+# still records such a vendor: once a player has seen one, take the line out.
+# NPC ID <tab> note (name, how it is known)
+14921	Rin'wosho the Trader, Zandalar Tribe reputation is not in the game: the owner, 2026-12-27

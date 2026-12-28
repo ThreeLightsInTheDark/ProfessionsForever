@@ -122,6 +122,7 @@ local function AttachNow(p)
     local attached, used = ReadAttachments(), {}
     for _, s in ipairs(landing) do attached[s.itemID] = (attached[s.itemID] or 0) + s.count end -- split, not on yet
     local filled, full = 0, false
+    local missing = {} -- { itemID, qty }: what the bags don't hold enough of
     local wanted = {}
     for _, g in ipairs(p.gear) do wanted[g.guid] = true end
     if next(wanted) then
@@ -158,6 +159,8 @@ local function AttachNow(p)
             else
                 full = true
             end
+        elseif want > 0 and not full then
+            missing[#missing + 1] = { itemID = item.itemID, qty = want }
         end
     end
     -- Money goes on as Send Money (never cash on delivery), through the mail window's own money box, since that is
@@ -172,6 +175,8 @@ local function AttachNow(p)
     end
     if full then
         FP:Print(L["The mail's attachment slots are full. Send it, then click Mail again for the rest."])
+    elseif #missing > 0 then
+        FP:Print(L["Not in your bags, not attached: %s"]:format(Outgoing.ItemList(missing, "qty")))
     elseif filled == 0 and (#p.items > 0 or #p.gear > 0) then
         FP:Print(L["None of it is in your bags to attach."])
     end

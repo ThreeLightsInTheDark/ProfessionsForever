@@ -29,6 +29,9 @@ do
             end
             data[kind][id].classicRanks = ranks
             data[kind][id].dungeon = entry.dungeon -- inside a dungeon, whoever recorded it
+            -- A rare NPC and the places it stands in: the generated list holds the recorded ones (tools/gen_npcs.py).
+            data[kind][id].rare = entry.rare or data[kind][id].rare
+            data[kind][id].spots = entry.spots or data[kind][id].spots
             data[kind][id].minSkill = minSkill
             -- A vendor's 1.12 stock and its limited part, for Have Main Materials when no recording says (W:SoldWithoutLimit).
             data[kind][id].classicStock, data[kind][id].classicLimited = entry.items, entry.limited
@@ -119,8 +122,40 @@ function W.TaughtRecipes(services)
     return out, seen
 end
 
+-- A rare NPC comes up in one of several places. Such an entry lists them as `spots`, "uiMap:x:y,uiMap:x:y" with x and
+-- y in thousandths of the map: the shipped entry's from the data (tools/npc_spots.tsv, forever-db and players'
+-- recordings), yours the places you met it in. Two spots on one map nearer than SAME_SPOT on both axes are one spot.
+local SAME_SPOT = 10
+
+local function AddSpots(out, list)
+    for uiMap, x, y in (list or ""):gmatch("(%d+):(%d+):(%d+)") do
+        uiMap, x, y = tonumber(uiMap), tonumber(x), tonumber(y)
+        local known = false
+        for _, s in ipairs(out) do
+            known = known or (s.uiMap == uiMap and math.abs(s.x * 1000 - x) <= SAME_SPOT and math.abs(s.y * 1000 - y) <= SAME_SPOT)
+        end
+        if not known then out[#out + 1] = { uiMap = uiMap, x = x / 1000, y = y / 1000 } end
+    end
+    return out
+end
+
+-- Every place the NPC is known to stand in, { { uiMap, x, y }, ... }: the shipped spots, then the ones you met it
+-- in. Nil for an NPC with one position.
+function W.NpcSpots(kind, npcId)
+    local mine, shipped = FP.db[kind][npcId], FP.NpcData[kind][npcId]
+    if not (mine and mine.spots or shipped and shipped.spots) then return end
+    return AddSpots(AddSpots({}, shipped and shipped.spots), mine and mine.spots)
+end
+
+-- Whether the NPC is a rare spawn: as the game called it when you met it, or as the shipped data has it.
+function W.RareNpc(kind, npcId)
+    local mine, shipped = FP.db[kind][npcId], FP.NpcData[kind][npcId]
+    return (mine and mine.rare or shipped and shipped.rare) == true
+end
+
 -- Returns the entry, the npc id and whether it is new; nil when no NPC is open or it has no known position.
--- Every visit refreshes the entry, position included, so an NPC that moved is corrected.
+-- Every visit refreshes the entry, position included, so an NPC that moved is corrected. A rare NPC, or one the
+-- shipped data has several spots for, has not moved: where it stands now is added to the entry's spots.
 function W.Remember(kind)
     local npcId = W.NpcID()
     if not npcId then return end
@@ -134,6 +169,15 @@ function W.Remember(kind)
         set[npcId] = entry
     end
     if uiMap then entry.uiMap, entry.x, entry.y = uiMap, Round(x), Round(y) end
+    local class = UnitClassification("npc")
+    entry.rare = (class == "rare" or class == "rareelite") or nil
+    local shipped = FP.NpcData[kind][npcId]
+    if uiMap and (entry.rare or shipped and shipped.spots) then
+        local here = ("%d:%d:%d"):format(uiMap, x * 1000 + 0.5, y * 1000 + 0.5)
+        local spots = AddSpots({}, entry.spots)
+        local known = #spots
+        if #AddSpots(spots, here) > known then entry.spots = entry.spots and (entry.spots .. "," .. here) or here end
+    end
     entry.npc = UnitName("npc")
     -- The zone the game names where you stand ("City of Dalaran"), which Questie may file under a parent zone.
     entry.zone = GetRealZoneText()

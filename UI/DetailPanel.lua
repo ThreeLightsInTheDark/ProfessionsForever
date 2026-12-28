@@ -464,7 +464,7 @@ local function CreateAddRoute(d, c)
             tip:AddLine(L["This recipe can't be added: it gives no skill ups now."], 1, 0.3, 0.3, true)
             return
         end
-        tip:AddLine(L["Manually add the crafts in Qty to the Skill Up Route: something you were going to make anyway. The route is worked out again around them."], 0.8, 0.8, 0.8, true)
+        tip:AddLine(L["Manually add the crafts in Qty to the Skill Up Route: something you were going to make anyway. The route is calculated again around them."], 0.8, 0.8, 0.8, true)
         if now then tip:AddLine(L["The route holds %d crafts of this recipe now. This replaces that number."]:format(now), 1, 0.82, 0, true) end
     end, "ANCHOR_TOP")
     d.addRoute:Hide()

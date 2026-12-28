@@ -106,8 +106,8 @@ function W.ChanceText(chance)
 end
 
 -- The "Drop Chance" line of a source (its chance, dropped and looted fields, W.WithChance's): a rate counted in
--- Forever names how many were looted for it, one counted too little shows the count and no rate, and 1.12's figure
--- says that it is.
+-- Forever names how many were looted for it, one counted too little shows the count and no rate (as does one that
+-- never dropped in enough kills to rule 1.12's figure out), and 1.12's figure says that it is.
 function W.ChanceLine(s)
     if s.looted then
         if s.chance then return L["Drop Chance: %s (%d Looted in Forever)"]:format(W.ChanceText(s.chance), s.looted) end

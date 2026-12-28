@@ -203,7 +203,7 @@ function P:VendorLabel(share)
     return L["Vendor Price (%s%% Off)"]:format((("%.1f"):format((1 - share) * 100):gsub("%.0$", "")))
 end
 
--- The vendor's price as a cost: costs are only worked out with auction prices to go with it.
+-- The vendor's price as a cost: costs are only calculated with auction prices to go with it.
 local function CostVendor(itemID)
     return Source() and (P:VendorUnit(itemID)) or nil
 end

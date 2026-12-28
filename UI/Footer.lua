@@ -476,7 +476,7 @@ local REFRESH = {}
 -- This character's own queue comes first; with nothing queued here, whether other characters have crafts queued.
 function REFRESH.queue(c)
     local n, crafts, missing = FP.Queue:Summary()
-    local plan = FP.Queue:TransferNeeds()
+    local plan = FP.Queue:Plan()
     c.line:SetText(n == 0 and L["Nothing queued"] or L["%d recipes, %d crafts"]:format(n, crafts))
     local covered = plan.applies and plan.totals.units > 0
     local others = n == 0 and FP.Queue:OthersQueued() or 0

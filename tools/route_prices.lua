@@ -164,7 +164,7 @@ local FP, NAMES, Name = dofile(root .. "/tools/route_env.lua")(root, function(FP
     FP.Waypoint.RankBook = function() end
     FP.Waypoint.RankPrice = function() end
     -- Waypoints/WaypointVendors.lua needs the game; these are its vendor answers from the shipped vendors alone (no
-    -- recordings of the character's own), for the Alliance character the routes are worked out for.
+    -- recordings of the character's own), for the Alliance character the routes are calculated for.
     Load("Data/VendorPrices.lua")
     local function NoLimit(v, key)
         if v.noLimit and v.noLimit:find(key, 1, true) then return true end

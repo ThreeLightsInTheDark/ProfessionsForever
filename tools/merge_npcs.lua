@@ -86,7 +86,31 @@ local function clean(e)
     -- The highest rank seen in a trainer's rank box, by cap, and whether it is its top rank for certain
     -- (Waypoints/WaypointTrainers.lua). The two lists of ranks versions up to 0.10.9 kept are not read.
     if TOP_RANKS[e.topRank] then c.topRank, c.topKnown = e.topRank, e.topKnown == true or nil end
+    -- A rare NPC, as the game called it, and "uiMap:x:y,uiMap:x:y", the places it was seen in, in thousandths of the
+    -- map (Waypoints/WaypointRecord.lua).
+    c.rare = e.rare == true or nil
+    if type(e.spots) == "string" and #e.spots <= 1000 and ((e.spots .. ","):gsub("%d+:%d+:%d+,", "")) == "" then c.spots = e.spots end
     return c
+end
+
+local SAME_SPOT = 10 -- as in Waypoints/WaypointRecord.lua
+
+-- The places an NPC was seen in, from every recording together: a spot within SAME_SPOT of one already listed, on
+-- the same map, is that spot.
+local function mergeSpots(dst, src)
+    local spots = {}
+    for _, e in ipairs({ dst, src }) do
+        for uiMap, x, y in (e.spots or ""):gmatch("(%d+):(%d+):(%d+)") do
+            local known = false
+            for _, s in ipairs(spots) do
+                known = known or (s[1] == uiMap and math.abs(s[2] - x) <= SAME_SPOT and math.abs(s[3] - y) <= SAME_SPOT)
+            end
+            if not known then spots[#spots + 1] = { uiMap, tonumber(x), tonumber(y) } end
+        end
+    end
+    for i, s in ipairs(spots) do spots[i] = table.concat(s, ":") end
+    dst.spots = spots[1] and table.concat(spots, ",") or nil
+    dst.rare = dst.rare or src.rare
 end
 
 local function union(a, b)
@@ -167,6 +191,7 @@ local function mergeEntry(dst, src)
     mergeAbsent(dst, src)
     mergeOpposites(dst, src, "limited", "noLimit")
     mergeTop(dst, src)
+    mergeSpots(dst, src)
     for _, k in ipairs({ "npc", "sub", "line", "zone" }) do dst[k] = dst[k] or src[k] end
     dst.alliance, dst.horde, dst.full = dst.alliance or src.alliance, dst.horde or src.horde, dst.full or src.full
     dst.partial = not dst.full and (dst.partial or src.partial) or nil
@@ -325,6 +350,7 @@ for _, kind in ipairs(KINDS) do
             e.alliance, e.horde, e.full = e.alliance or old.alliance, e.horde or old.horde, e.full or old.full
             e.partial = not e.full and (e.partial or old.partial) or nil
             mergeAbsent(e, old)
+            mergeSpots(e, old)
             local merged = { limited = old.limited, noLimit = old.noLimit, topRank = old.topRank, topKnown = old.topKnown }
             mergeOpposites(merged, e, "limited", "noLimit")
             mergeTop(merged, e)
@@ -388,7 +414,7 @@ local function field(k, v)
     return ("%s = %d"):format(k, v)
 end
 
-local ORDER = { "npc", "sub", "line", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "topRank", "topKnown", "items", "limited", "noLimit", "absent" }
+local ORDER = { "npc", "sub", "line", "zone", "uiMap", "x", "y", "alliance", "horde", "full", "partial", "ver", "build", "topRank", "topKnown", "rare", "spots", "items", "limited", "noLimit", "absent" }
 
 local function entryText(e)
     local parts = {}

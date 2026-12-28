@@ -24,6 +24,7 @@ local DATA_CREDITS = {
     { "ForeverTDB (GPL-2.0 or later)", "trainers added in Forever" },
     { "forever-db (GPL-3.0), QuestieDB", "recipe vendors, drops and quest rewards" },
     { "Data from ForeverDB.net (https://foreverdb.net)", "recipe vendors, drops and quests seen in Forever" },
+    { "Forever Drop Tables contributors (CC BY-SA 4.0)", "drops counted in Forever" },
     { "wago.tools", "recipe, skill and map data" },
 }
 

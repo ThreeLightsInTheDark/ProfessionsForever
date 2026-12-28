@@ -12,11 +12,12 @@ local RECIPE_PREFIXES = W.RECIPE_PREFIXES
 -- "Name (Area)", with the holiday the source is only there for: "Name (Area, Lunar Festival)". The Darkmoon Faire
 -- isn't named again: its area already says so. A doubtful vendor (W.Doubtful) is marked and grayed:
 -- "Name (Area, Not Seen in Stock)". A vendor that sells only after a quest (W.AfterQuest) names it:
--- "Name (Area, After Zapped Giants)".
-function W.Label(name, area, holiday, doubtful, quest)
+-- "Name (Area, After Zapped Giants)". A rare spawn says so: "Name (Area, Rare Spawn)".
+function W.Label(name, area, holiday, doubtful, quest, rare)
     local notes = {}
     notes[#notes + 1] = area
     notes[#notes + 1] = W.HolidayName(holiday)
+    notes[#notes + 1] = rare and L["Rare Spawn"] or nil
     notes[#notes + 1] = quest and L["After %s"]:format(quest) or nil
     notes[#notes + 1] = doubtful and L["Not Seen in Stock"] or nil
     local text = notes[1] and ("%s (%s)"):format(name, table.concat(notes, ", ")) or name
@@ -70,17 +71,25 @@ local function Serves(id, v)
     return DARKMOON_NPCS[id] or W.Usable(v, "vendors", id)
 end
 
--- Adds the vendor's spot to list: one, or one per faire site. `holiday` on a spot is the calendar holiday the vendor
--- is only there for: the faire at that site, or a seasonal vendor's.
+-- Adds the vendor's spot to list: one, one per faire site, or one per place a rare spawn comes up in (W.NpcSpots).
+-- `holiday` on a spot is the calendar holiday the vendor is only there for: the faire at that site, or a seasonal
+-- vendor's. `rare` marks a rare spawn's: it may not be up, at that spot or at all.
 local function AddSpots(list, id, v)
+    local spots = W.NpcSpots("vendors", id)
     if DARKMOON_NPCS[id] then
         for _, site in ipairs(DARKMOON_SITES) do
             list[#list + 1] = { id = id, name = v.npc or "?", uiMap = site.uiMap, x = site.x, y = site.y,
                 area = L["Darkmoon Faire"], holiday = site.event }
         end
+    elseif spots then
+        local rare = W.RareNpc("vendors", id)
+        for _, s in ipairs(spots) do
+            list[#list + 1] = { id = id, name = v.npc or "?", uiMap = s.uiMap, x = s.x, y = s.y,
+                area = C_Map.GetMapInfo(s.uiMap).name, holiday = HOLIDAY_NPCS[id], rare = rare }
+        end
     else
         list[#list + 1] = { id = id, name = v.npc or "?", uiMap = v.uiMap, x = v.x, y = v.y, area = v.zone,
-            holiday = HOLIDAY_NPCS[id] }
+            holiday = HOLIDAY_NPCS[id], rare = W.RareNpc("vendors", id) }
     end
 end
 
@@ -199,10 +208,10 @@ function W.Doubtful(recipeID, npcId)
 end
 
 -- A vendor of your faction that always has the recipe's item, for the leveling route to count on: not one with a
--- limited supply of it, not one seen without it, not one that wants a quest done first, and not a holiday's vendor
--- while the holiday is off. Nil when none.
+-- limited supply of it, not one seen without it, not one that wants a quest done first, not a rare spawn, and not a
+-- holiday's vendor while the holiday is off. Nil when none.
 local function Steady(recipeID, spot)
-    return not spot.doubtful and not DARKMOON_NPCS[spot.id] and not (spot.holiday and not W.HolidayOn(spot.holiday))
+    return not spot.doubtful and not spot.rare and not DARKMOON_NPCS[spot.id] and not (spot.holiday and not W.HolidayOn(spot.holiday))
         and not W.LimitedSupply(recipeID, spot.id) and not W.AfterQuest(recipeID, spot.id)
 end
 
@@ -307,7 +316,7 @@ end
 -- (over 10000) of the full price at. With the full price the addon ships for the item (`known`, for the stack),
 -- when that explains the charged one; else the highest full price that does: discounted prices are rounded up, so
 -- one copper less can give the same. Nil for a price seen with both discounts on that the shipped price doesn't
--- explain: the two were seen together at one vendor only, so nothing is worked out from such a price.
+-- explain: the two were seen together at one vendor only, so nothing is calculated from such a price.
 local function FullPrice(charged, share, known, both)
     if share == 10000 then return charged end
     if known and math.ceil(known * share / 10000) == charged then return known end
@@ -440,7 +449,7 @@ local function VendorsForRecipe(db, recipeName, recipeID)
     for _, prefix in ipairs(RECIPE_PREFIXES) do
         for _, itemId in ipairs(items[prefix .. ": " .. recipeName] or {}) do
             for _, npcId in ipairs(db.QueryItemSingle(itemId, "vendors") or {}) do
-                if not seen[npcId] and Friendly(db, npcId) and not NotSold(recipeID, npcId) and not FP.NotVendors[npcId] then
+                if not seen[npcId] and Friendly(db, npcId) and not NotSold(recipeID, npcId) and not FP.NotVendors[npcId] and not FP.VendorNotInGame(npcId) then
                     seen[npcId] = true
                     local list = W.Doubtful(recipeID, npcId) and doubtful or out
                     list[#list + 1] = npcId
@@ -509,7 +518,7 @@ function W:Summary(recipeID)
         if not seen[name] then
             seen[name] = true
             local list = spot.doubtful and doubtful or sure
-            list[#list + 1] = Label(name, spot.area, spot.holiday, spot.doubtful, W.AfterQuest(recipeID, spot.id))
+            list[#list + 1] = Label(name, spot.area, spot.holiday, spot.doubtful, W.AfterQuest(recipeID, spot.id), spot.rare)
         end
     end
     local parts = {}
@@ -564,6 +573,7 @@ function W:ForRecipe(recipeID, steady, stay)
     local known = FP.Recipes.byID[recipeID]
     local e = { id = recipeID, name = known and known.name or C_Spell.GetSpellName(recipeID) or "?" }
     if FP.RecipeHidden(recipeID) then return FP:Print(L["%s: nobody has found what it makes yet, so there is nowhere to send you."]:format(e.name)) end
+    if FP.RecipeNotInGame(recipeID) then return FP:Print(L["%s: the vendor that sells it is not in the game yet, so there is nowhere to send you."]:format(e.name)) end
     W.WantRecipe(recipeID) -- the waypoint this places is the recipe's (W:ActiveRecipe)
     local Title = function(where) return ("%s (%s)"):format(where, e.name) end
 
@@ -631,7 +641,7 @@ local function VendorSpots(itemID)
     if db then
         -- Recorded and shipped vendors win over Questie's spawn for the same NPC.
         for _, npcId in ipairs(db.QueryItemSingle(itemID, "vendors") or {}) do
-            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] and not SeenWithout(npcId, key) then
+            if not have[npcId] and Friendly(db, npcId) and not FP.NotVendors[npcId] and not FP.VendorNotInGame(npcId) and not SeenWithout(npcId, key) then
                 local name = db.QueryNPCSingle(npcId, "name")
                 for _, spot in ipairs(Spawns(db, zoneDB, npcId)) do
                     spot.id, spot.name = npcId, name

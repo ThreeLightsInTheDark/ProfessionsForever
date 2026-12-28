@@ -4,7 +4,7 @@ local UI = FP.UI
 
 -- Disenchanting Mode: on the Enchanting tab, the recipe list and recipe panel give way to the disenchantable items in
 -- your bags, bank and mailbox (the bank as of your last visit while it is closed). Picking one shows what it may give and what that is worth, and the
--- Disenchant button casts Disenchant on it. Core/Disenchant.lua finds the items and works out their values.
+-- Disenchant button casts Disenchant on it. Core/Disenchant.lua finds the items and calculates their values.
 -- With "Show Other Characters" on (the Filters menu), your other characters' unbound gear follows, grouped by
 -- character, to show what they could mail you; those rows can't be disenchanted from here. The search, sort, category,
 -- row spacing and filter rows are the recipe list's (UI/Common/ListHeader.lua).
