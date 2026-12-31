@@ -117,6 +117,13 @@ local function ProfessionClick(b, btn)
     UI.TabSound()
 end
 
+-- Before the Disenchanting Mode button's secure click: whether the window shows the mode, before its cast can show the
+-- window. The click then puts the window away (UI:QuickDisenchantClick).
+local function DisenchantPreClick(b)
+    local f = UI.frame
+    b.wasShowingMode = UI.deMode and f ~= nil and f:IsShown() and UI.page == "recipes"
+end
+
 -- The professions with a crafting window, in tab order, up to MAX_PROFESSIONS: the profession buttons' and keys'.
 local function CraftingProfessions()
     local out = {}
@@ -284,6 +291,7 @@ function Launcher:Create()
         local b
         if item.secure then
             b = UI:Button(bar, "", SIZE, SIZE, function(s, btn) UI:QuickDisenchantClick(s, btn) end, "up")
+            b:SetScript("PreClick", DisenchantPreClick)
         else
             b = UI:Button(bar, "", SIZE, SIZE, function() Toggle(item) end)
         end
@@ -450,6 +458,7 @@ function Launcher:CreateKeys()
         elseif item.secure then
             self.keys[item.key] = UI:Button(UIParent, "", 1, 1, function(s, btn) UI:QuickDisenchantClick(s, btn) end,
                 "up", KEY_PREFIX .. item.key)
+            self.keys[item.key]:SetScript("PreClick", DisenchantPreClick)
         else
             self.keys[item.key] = UI:Button(UIParent, "", 1, 1, function() Toggle(item) end, nil, KEY_PREFIX .. item.key)
         end

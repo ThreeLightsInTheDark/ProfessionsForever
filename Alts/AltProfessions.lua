@@ -31,6 +31,7 @@ function AltProfs:RecordRanks()
         out[p.skillLine] = e
     end
     rec.professions = out
+    FP.Link:OwnChanged()
 end
 
 -- The open profession's skill modifier and category tree, when it is the current character's own.

@@ -7,6 +7,12 @@ local UI = FP.UI
 
 -- [version] = { { icon (in Interface\\Icons), heading, text }, ... }. A version without an entry shows nothing.
 local NOTES = {
+    ["0.15.0"] = {
+        { "INV_Misc_Book_09", "Linked Accounts", "Play on two WoW accounts? Link them, and each sees the other's characters with their professions, known recipes and cooldowns, kept up to date while both are online. Options, General, Linked Accounts, or /pf link with a character's full name." },
+        { "INV_Misc_Note_01", "Export Recorded Data", "The trainers, vendors, bankers and disenchant results you recorded fit in one string to copy and send in for the next version's data. It holds no character names or inventory. Options, Recorded Data, or /pf export." },
+        { "INV_Scroll_03", "Dedicated Study in Cooldowns", "The Cooldowns window tracks Dedicated Study on every character that knows it. Click its row to cast it when it is ready." },
+        { "INV_Misc_Gift_02", "And More", "Rare spawn vendors marked in Recipe Scout, the Cooldowns window closing when combat starts, and more trainers and vendors seen in game." },
+    },
     ["0.14.0"] = {
         { "INV_Misc_Note_01", "Build Your Own Tooltips", "Every tooltip the addon writes was rebuilt. The new Layout page under Options, Tooltips shows each kind of tooltip line by line: drag parts to reorder them, add or remove them, or leave one to the detail key." },
         { "INV_Scroll_03", "Recipe Items Say More", "A pattern, plans or formula now says on its tooltip where the recipe comes from and which of your characters know it or could learn it. Bind Open Hovered Recipe's Sources to see a recipe's full Sources list from anywhere." },

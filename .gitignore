@@ -7,3 +7,6 @@ __pycache__/
 dist/
 SCREENSHOTS.md
 .vscode/*.code-workspace
+submissions/
+MERGE-LOG.txt
+tools/merge_decisions.tsv

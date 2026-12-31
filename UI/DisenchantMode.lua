@@ -384,7 +384,9 @@ function UI:ToggleDisenchantMode(casting)
     end
     local base = C_TradeSkillUI.GetBaseProfessionInfo()
     local onEnchanting = base and base.professionID == ENCHANTING and not FP:IsReadOnly()
-    if onEnchanting and shown then return self:SetDisenchantMode(not self.deMode) end
+    -- A cast that opened Enchanting at once has shown the window already: the click asked for the mode, so it never
+    -- turns off a mode left on by a minimized window.
+    if onEnchanting and shown then return self:SetDisenchantMode(casting or not self.deMode) end
     pendingAt = GetTime()
     if onEnchanting then return self:Show("recipes") end
     if casting then return end
@@ -399,6 +401,9 @@ function UI:QuickDisenchantClick(button, btn)
         if not IsPlayerSpell(FP.Disenchant.SPELL) and not InCombatLockdown() then self:OpenDisenchantRecipientMenu(button) end
         return
     end
+    -- The quick button and its key (UI/Launcher.lua) put the window away while it shows the mode, as a profession's
+    -- button does; the footer's cell, in the window itself, switches the mode.
+    if button.wasShowingMode then return self:PutAway() end
     self:ToggleDisenchantMode(button.castable)
 end
 

@@ -16,6 +16,7 @@ C_Calendar
 C_ChatInfo
 C_ClassColor
 C_Container
+C_EncodingUtil
 C_CurrencyInfo
 C_CVar
 C_DateAndTime
@@ -54,6 +55,7 @@ EllesmereUI
 EllesmereUIDB
 Enum
 EquipCursorItem
+ERR_CHAT_PLAYER_NOT_FOUND_S
 FAIR_DIFFICULTY_COLOR
 FauxScrollFrame_GetOffset
 FauxScrollFrame_OnVerticalScroll

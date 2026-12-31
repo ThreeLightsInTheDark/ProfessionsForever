@@ -1,16 +1,15 @@
 # Changelog
-## 0.14.2
+## 0.15.0
 
 ### Added
-- **Rare spawn vendors:** a vendor that is a rare spawn is marked "Rare Spawn", and asking for a waypoint again moves to the next place it can appear. The Skill Up Route does not count on one.
+- **Export Recorded Data:** a button under Options, Recorded Data (or `/pf export`) shows the trainers, vendors, bankers and disenchant results you recorded as one string to copy and send in for the next version's data. It holds no character names or inventory.
+- **Linked Accounts:** link two of your WoW accounts under Options, General, Linked Accounts (or `/pf link <name>`), with a character of each online. Each account then lists the other's characters with their professions, known recipes and cooldowns, kept up to date while both are online. The page shows when each character was last updated, and Unlink removes them.
+- **Dedicated Study in Cooldowns:** the Cooldowns window tracks Dedicated Study on every character that knows it. Click its row to cast it when it is ready.
 
 ### Changed
-- **Not in Forever Yet:** recipes whose only vendor has not been added to the game say so and list no source. For example, Rin'wosho the Trader and the Zandalar Tribe rep recipes he sells.
-- **Game data:** recipe source data updated to the latest forever-db, QuestieDB, ForeverDB.net and Drop Tables.
-- **Transfer Planner covers the Shopping List:** an item you add to the Shopping List by hand is now planned like a queue material. Your other characters holding it are asked to mail it to the character that added it.
+- The Cooldowns window closes when combat starts and can't be opened during combat.
+- **Game data:** recipe source data updated to the latest forever-db, QuestieDB and ForeverDB.net, with more trainers and vendors seen in game.
 
 ### Fixed
-- Transfer Planner rows had no highlight, tooltip or click when the list was long enough to scroll.
-- The Mail button now says in chat which items it could not attach because they are not in your bags. It only said so when none of them were.
-- Drop chances counted in Forever by the Drop Tables project said "(Classic Rate)". They now show how many were looted in Forever, and a Classic rate that Forever's kills make unlikely is no longer shown.
-- A recipe item's tooltip showed the auction price of the item it makes at the auction house and in the mailbox.
+- Recipe Scout did not mark a vendor that is a rare spawn. Its row now says "Rare Spawn", and a waypoint asked for again there or in the Sources list moves to the next place the vendor can appear, with the row's arrow and distance following.
+- The Disenchanting Mode quick button showed the Enchanting recipes when the window had been minimized in Disenchanting Mode. It now brings the window back in the mode, and puts the window away when it already shows the mode.

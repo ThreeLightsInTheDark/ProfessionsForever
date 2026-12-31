@@ -4,7 +4,9 @@ local UI = FP.UI
 local Panel = {}
 FP.CooldownPanel = Panel
 
--- The Cooldowns window: every character's recipe cooldowns (Core/Cooldowns.lua).
+-- The Cooldowns window: every character's recipe cooldowns (Core/Cooldowns.lua). A ready spell of no profession
+-- (Dedicated Study) on the current character is cast by a click on its row, through a secure button lying over the
+-- row. So the window can't be shown, nor the buttons set, during combat.
 
 local ROWS, ROW_H = 17, 22
 local REFRESH = 30 -- seconds between redraws while the panel is open
@@ -21,8 +23,21 @@ local function BuildRows(groups)
     return rows
 end
 
-function Panel:Open() UI:ShowSidePanel(self) end
+function Panel:Open()
+    local f = self.frame
+    if (not f and InCombatLockdown()) or (f and not f:IsShown() and UI.CombatBlocked(f)) then
+        return FP:Print(L["Cannot do that in combat."])
+    end
+    UI:ShowSidePanel(self)
+end
 Panel.Toggle = UI.ToggleSidePanel
+
+-- Whether a click on the row casts its spell: a ready one of the current character's.
+local function Castable(e)
+    local c = e.c
+    return e.kind == "entry" and e.g.key == FP.Alts:GetCharacterKey() and FP.Cooldowns.IsSpell(c.id)
+        and c.remaining == 0 and not (c.unknown or c.ignored)
+end
 
 local function RowTooltip(row)
     local e = row.entry
@@ -56,6 +71,7 @@ local function RowTooltip(row)
     if e.g.key == FP.Alts:GetCharacterKey() and not FP.Cooldowns.ItemID(c.id) and FP.Cooldowns.SkillLine(c) then
         FP.Tooltips:Hint(FP.Tooltips.HINT.open)
     end
+    if Castable(e) then FP.Tooltips:Hint(L["Click: Cast"], L["Click: cast this spell"]) end
     if c.ignored then
         FP.Tooltips:Hint(L["Right: Stop Ignoring"], L["Right-click: stop ignoring this cooldown"])
     else
@@ -76,7 +92,7 @@ end
 
 function Panel:Update()
     local f = self.frame
-    if not f or not f:IsShown() then return end
+    if not f or not f:IsShown() or InCombatLockdown() then return end
     local Alts = FP.Alts
     local groups = FP.Cooldowns:List()
     f.showIgnored:SetChecked(FP.db.showIgnoredCooldowns)
@@ -89,6 +105,7 @@ function Panel:Update()
     for i, row in ipairs(f.rows) do
         local e = i <= shown and list[offset + i] or nil
         row.entry = e
+        row.cast:Hide()
         if not e then
             row:Hide()
         else
@@ -124,6 +141,10 @@ function Panel:Update()
                     row.time:SetText(L["Ignored"])
                     row.time:SetTextColor(0.55, 0.55, 0.55)
                 end
+                if Castable(e) then
+                    row.cast:SetAttribute("macrotext1", "/cast " .. C_Spell.GetSpellName(c.id))
+                    row.cast:Show()
+                end
             else
                 local g = e.g
                 row.name:SetPoint("LEFT", 8, 0)
@@ -152,6 +173,7 @@ function Panel:Create()
             if s.ticker then s.ticker:Cancel() s.ticker = nil end
         end })
     self.frame = f
+    UI.CloseInCombat(f)
 
     UI:AddPanelList(f, { name = "ProfessionsForeverCooldownScroll", top = 40, bottom = 40, rows = ROWS, rowH = ROW_H,
         update = function() Panel:Update() end, rowBg = true, tooltip = RowTooltip, onClick = RowClick, rightClick = true,
@@ -170,6 +192,23 @@ function Panel:Create()
             row.prof:SetTextColor(0.6, 0.6, 0.6)
             row.name = UI:Text(row, 0)
             row.name:SetWordWrap(false)
+            -- Over the whole row, shown on a row whose spell a click casts. It takes the mouse there, so it has the
+            -- row's highlight and passes on the row's tooltip and its right click. The cast runs on the button's
+            -- release, whatever the game's cast-on-key-down setting.
+            local cast = CreateFrame("Button", nil, row, "SecureActionButtonTemplate")
+            cast:SetAllPoints()
+            cast:RegisterForClicks("AnyDown", "AnyUp")
+            cast:SetAttribute("useOnKeyDown", false)
+            cast:SetAttribute("type1", "macro")
+            local hl = cast:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.08)
+            cast:SetScript("OnEnter", function() row:GetScript("OnEnter")(row) end)
+            cast:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            cast:SetScript("PostClick", function(_, button, down)
+                if button == "RightButton" and not down then RowClick(row, button) end
+            end)
+            row.cast = cast
         end })
 
     f.empty = UI:Text(f, 0, "CENTER")

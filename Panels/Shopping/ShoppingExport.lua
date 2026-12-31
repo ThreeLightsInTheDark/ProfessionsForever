@@ -2,7 +2,6 @@ local addonName, FP = ...
 local L = FP.L
 local UI = FP.UI
 local Shop = FP.Shop
-local ACTION_BUTTON_H = Shop.ACTION_BUTTON_H
 
 -- Handing the list to other places: a copyable text export, Auctionator's shopping list, and the auction house search box.
 
@@ -15,45 +14,7 @@ function Shop:ExportText()
 end
 
 function Shop:ShowExport()
-    local f = self.exportFrame
-    if not f then
-        f = CreateFrame("Frame", "ProfessionsForeverExportFrame", UIParent, "BackdropTemplate")
-        f:SetSize(360, 300)
-        f:SetPoint("CENTER")
-        f:SetFrameStrata("FULLSCREEN")
-        f:SetMovable(true)
-        f:EnableMouse(true)
-        f:RegisterForDrag("LeftButton")
-        f:SetScript("OnDragStart", f.StartMoving)
-        f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        UI:Skin(f, "window")
-        tinsert(UISpecialFrames, "ProfessionsForeverExportFrame")
-        local t = UI:Text(f, 2)
-        t:SetPoint("TOPLEFT", 12, -10)
-        t:SetText(L["Shopping List Export"])
-        local sf = CreateFrame("ScrollFrame", "ProfessionsForeverExportScroll", f, "UIPanelScrollFrameTemplate")
-        sf:SetPoint("TOPLEFT", 12, -34)
-        sf:SetPoint("BOTTOMRIGHT", -32, 40)
-        local scrollBar = sf.ScrollBar or _G["ProfessionsForeverExportScrollScrollBar"]
-        local eb = CreateFrame("EditBox", nil, sf)
-        eb:SetMultiLine(true)
-        eb:SetAutoFocus(false)
-        eb:SetFontObject(ChatFontNormal)
-        eb:SetWidth(300)
-        eb:SetScript("OnEscapePressed", function() f:Hide() end)
-        sf:SetScrollChild(eb)
-        sf:HookScript("OnSizeChanged", function(_, w) eb:SetWidth(w) end)
-        UI:AttachScrollbar(sf, scrollBar, f, { top = 34, bottom = 40 }, eb)
-        sf:SetPoint("BOTTOMRIGHT", -16, 40) -- the thin bar needs no gutter
-        f.edit = eb
-        local close = UI:Button(f, L["Close"], 80, ACTION_BUTTON_H, function() f:Hide() end)
-        close:SetPoint("BOTTOM", 0, 10)
-        self.exportFrame = f
-    end
-    f.edit:SetText(self:ExportText())
-    f:Show()
-    f.edit:SetFocus()
-    f.edit:HighlightText()
+    UI:ShowCopy(L["Shopping List Export"], self:ExportText())
 end
 
 -- Keeps Auctionator's "ProfessionsForever" shopping list the same as what is still to buy at auction, through its

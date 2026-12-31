@@ -3,6 +3,7 @@ local _, FP = ...
 
 -- [recipe spell ID] = { cooldown in seconds, skill line ID, shared cooldown category or nil }
 -- An item's use is listed under its use spell, with the item and the skill it asks for: { seconds, skill line, nil, item ID, skill }.
+-- A spell of no profession (Dedicated Study) has its seconds alone.
 FP.CooldownData = {
     [11479] = { 3600, 171 }, -- Transmute: Iron to Gold
     [11480] = { 3600, 171 }, -- Transmute: Mithril to Truesilver
@@ -19,5 +20,6 @@ FP.CooldownData = {
     [19566] = { 255600, 165, nil, 15846, 250 }, -- Salt Shaker
     [22430] = { 7200, 171, 310 }, -- Refined Scale of Onyxia
     [25146] = { 600, 171, 310 }, -- Transmute: Elemental Fire
+    [1225469] = { 82800 }, -- Dedicated Study
     [1317279] = { 169200, 171, 310 }, -- Transmute: Legionite
 }
