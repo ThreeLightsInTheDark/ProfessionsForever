@@ -75,6 +75,7 @@ function UI:Show(page)
     local opening = new or not self.frame:IsShown()
     if opening then
         FP.Recipes:Reload()
+        self.openedAt = GetTime()
         self.frame:Show()
     end
     if not self.stationTicker then self.stationTicker = C_Timer.NewTicker(0.75, function() UI:PollStations() end) end
@@ -90,7 +91,10 @@ function UI:OnTradeSkillClosed()
     -- The overview and another character's profession have no trade skill open, so a close event isn't about them.
     if self.page == "overview" or FP.AltProfs.viewing then return end
     -- The game closed the profession: the window is put away (UI/Minimize.lua). Minimized, it comes back on the Overview.
-    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then self:PutAway() end
+    if self.frame and self.frame:IsShown() and not self.CombatBlocked(self.frame) then
+        self.closedAt = GetTime()
+        self:PutAway()
+    end
 end
 
 function UI:ResetWindow()
@@ -141,7 +145,10 @@ function UI:EndSession()
     FP.AltProfs:Stop()
     self.overviewChar = nil
     -- With the replacement off, Blizzard's window shares this trade skill, so leave it open.
-    if FP.db.replaceDefault then C_TradeSkillUI.CloseTradeSkill() end
+    if FP.db.replaceDefault then
+        C_TradeSkillUI.CloseTradeSkill()
+        FP:CloseBlizzard()
+    end
 end
 
 function UI:Create()
@@ -166,6 +173,7 @@ function UI:Create()
     f:SetFrameLevel(UI.WINDOW_LEVEL)
     f:SetScript("OnHide", function()
         if f:IsShown() then return end -- the whole interface was hidden: the window is back with it
+        FP:ReleaseGamepad()
         if UI.stationTicker then UI.stationTicker:Cancel() UI.stationTicker = nil end
         UI:CloseMenu()
         PlaySound(UI.page == "overview" and SOUNDKIT.IG_SPELLBOOK_CLOSE or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
@@ -182,7 +190,10 @@ function UI:Create()
     end)
 
     -- Docked side panels move over from the mailbox or bank to the main window when it opens there.
-    f:HookScript("OnShow", function() UI.ScheduleSidePanelReflow() end)
+    f:HookScript("OnShow", function()
+        UI.ScheduleSidePanelReflow()
+        FP:SyncGamepad()
+    end)
 
     self:CreateTitleBar(f)
     self:CreateHeader(f)

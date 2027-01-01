@@ -208,6 +208,8 @@ function UI:AfterCombat()
     local reopen = self.combatMinimized and FP.db.reopenAfterCombat
     self.combatMinimized = nil
     if reopen then self:Restore() end
+    -- What couldn't be done in the fight.
+    if self.frame and self.frame:IsShown() then FP:SyncGamepad() else FP:ReleaseGamepad() end
 end
 
 -- Brings the window back as it was. A profession that closed in the game meanwhile has nothing left to show: the
