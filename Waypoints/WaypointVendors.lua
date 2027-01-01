@@ -539,9 +539,18 @@ local function SetWaypoint(spot, who, recipeName)
     FP:Print(L["Waypoint set: %s"]:format(where))
 end
 
--- Waypoint to one given source of a recipe: a vendor spot or a trainer entry.
+-- Waypoint to one given source of a recipe: a vendor spot or a trainer entry. A rare spawn vendor comes up in one
+-- of several places: asked again, the next of them, nearest first (W.PlaceNext).
 function W:ForSpot(spot, who, recipeName)
-    if self:CheckNav() then SetWaypoint(spot, who, recipeName) end
+    if not self:CheckNav() then return end
+    local places = spot.rare and W.NpcSpots("vendors", spot.id)
+    if not (places and #places > 1) then return SetWaypoint(spot, who, recipeName) end
+    local cands = {}
+    for _, s in ipairs(places) do
+        cands[#cands + 1] = { id = spot.id, name = who or spot.name, uiMap = s.uiMap, x = s.x, y = s.y,
+            area = C_Map.GetMapInfo(s.uiMap).name }
+    end
+    W.PlaceNext("spot:" .. spot.id, W.SortNearest(cands), function(where) return ("%s (%s)"):format(where, recipeName) end)
 end
 
 -- Waypoint to a vendor of the recipe among `vendors` (RecipeVendorSpots; the known ones when not given), nearest

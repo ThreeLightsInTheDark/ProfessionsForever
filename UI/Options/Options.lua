@@ -435,6 +435,8 @@ Page({ key = "costs", parent = "general", label = "Costs", build = BuildCosts, r
     desc = "How materials you already hold figure into crafting costs." })
 Page({ key = "alts", parent = "general", label = "Alt Inventory", build = BuildAlts, reset = ResetAlts,
     desc = "Counting what your other characters hold." })
+Page({ key = "link", parent = "general", label = "Linked Accounts", build = O.BuildLink,
+    desc = "Sharing what your characters know with your other WoW accounts." })
 Page({ key = "notifications", parent = "general", label = "Notifications", build = BuildNotifications,
     reset = ResetNotifications,
     desc = "Login cooldown alerts and Transfer Planner pop-ups." })
@@ -473,6 +475,7 @@ Page({ key = "int_questie", parent = "integrations", label = "Questie", build = 
 Page({ key = "int_syndicator", parent = "integrations", label = "Syndicator", build = O.BuildIntSyndicator,
     reset = O.ResetIntSyndicator })
 Page({ key = "int_ellesmere", parent = "integrations", label = "EllesmereUI", build = O.BuildIntEllesmere })
+Page({ key = "recorded", label = "Recorded Data", build = O.BuildRecorded })
 Page({ key = "about", label = "About", build = O.BuildAbout })
 
 -- The tooltip previewer docks beside the Tooltips pages, so it follows the page shown (the window shows its page

@@ -11,7 +11,6 @@ local ROWS, ROW_H = 11, 24
 local LIST_BOTTOM, HINT_H = 140, 18
 local ACTION_BUTTON_H = 20
 local ICON_SLOT = 20 -- the icon of the item typed in the add box, as tall as the box
-Shop.ACTION_BUTTON_H = ACTION_BUTTON_H
 
 -- Columns run right to left; "Alts" only shows while alts count toward planning.
 local COLS = { { "cost", "Cost", 100 }, { "buy", "Buy" }, { "alts", "Alts" }, { "have", "Own" }, { "need", "Need" } }

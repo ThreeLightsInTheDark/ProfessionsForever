@@ -281,7 +281,8 @@ function Alts:ImportSyndicator()
     end
     -- Gone or hidden in Syndicator since last session, or Syndicator itself is gone.
     for key, rec in pairs(chars) do
-        if rec.fromSyndicator and not seen[key] then chars[key] = nil end
+        -- A linked account's character has more than Syndicator's view of it: that record stays.
+        if rec.fromSyndicator and not rec.account and not seen[key] then chars[key] = nil end
     end
     Reset()
     FP.Planner:Invalidate()
@@ -472,6 +473,9 @@ local function Changed()
     FP:RefreshPlanning()
 end
 
+-- A record was added or written from outside this file (a linked account's character, Alts/AccountLink.lua).
+function Alts:RecordsChanged() Changed() end
+
 function Alts:SetEnabled(key, on)
     local rec = FP.db.characters[key]
     if not rec or key == self:GetCharacterKey() then return end
@@ -522,15 +526,31 @@ end
 local onRemove = {}
 function Alts:OnRemove(fn) onRemove[#onRemove + 1] = fn end
 
-function Alts:Remove(key)
-    if key == self:GetCharacterKey() then return end
+local function Forget(key)
     for _, fn in ipairs(onRemove) do fn(key) end
-    -- Otherwise the next login would import it again from Syndicator.
-    FP.db.skipImport[key] = true
     FP.db.characters[key] = nil
     for _, rec in pairs(FP.db.characters) do
         if rec.takes then rec.takes[key] = nil end
     end
+end
+
+function Alts:Remove(key)
+    if key == self:GetCharacterKey() then return end
+    -- Otherwise the next login would import it again from Syndicator, or a linked account send it again.
+    FP.db.skipImport[key] = true
+    Forget(key)
+    Changed()
+end
+
+-- The characters a linked account sent, when it is unlinked (Alts/AccountLink.lua). One that Syndicator tracks as
+-- well goes back to what Syndicator alone gives: its inventory, with no professions.
+function Alts:RemoveAccount(id)
+    local keys = {}
+    for key, rec in pairs(FP.db.characters) do
+        if rec.account == id then keys[#keys + 1] = key end
+    end
+    for _, key in ipairs(keys) do Forget(key) end
+    self:ImportSyndicator()
     Changed()
 end
 

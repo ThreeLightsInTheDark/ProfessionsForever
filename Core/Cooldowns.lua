@@ -14,6 +14,9 @@ FP.Cooldowns = Cooldowns
 -- which the game tells at any time, so it is tracked while the character has that skill in its profession, whether
 -- it holds the item or not (Probe, at login, and when the item is used). Below that skill it is listed as not seen
 -- yet, as an unlearned recipe is.
+--
+-- A spell of no profession (Dedicated Study, a Legacy perk) is listed with its cooldown alone. Its cooldown can be
+-- read at any time as well, so it is tracked while the character knows the spell (Probe, at login, and when it is cast).
 
 local Data = FP.CooldownData
 local floor, max = math.floor, math.max
@@ -53,11 +56,13 @@ local function ReadRemaining(recipeID)
         if not start or start == 0 or duration <= MIN_SPELL_COOLDOWN then return nil end
         return Plausible(recipeID, start + duration - GetTime())
     end
-    local ok, cooldown, _, charges = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
-    if ok and (issecretvalue(cooldown) or issecretvalue(charges)) then return false end
-    if ok and cooldown then
-        if (charges or 0) > 0 then return nil end -- a charge is available
-        return Plausible(recipeID, cooldown)
+    if not d or d[2] then -- a spell of no profession is no recipe to ask about
+        local ok, cooldown, _, charges = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
+        if ok and (issecretvalue(cooldown) or issecretvalue(charges)) then return false end
+        if ok and cooldown then
+            if (charges or 0) > 0 then return nil end -- a charge is available
+            return Plausible(recipeID, cooldown)
+        end
     end
     local info = C_Spell.GetSpellCooldown(recipeID)
     if info and (issecretvalue(info.duration) or issecretvalue(info.startTime)) then return false end
@@ -138,9 +143,23 @@ function Cooldowns.RequiredSkill(id)
     return FP.Guide:RequiredSkill(id)
 end
 
--- Name and icon for an item's entry: its use spell's name (the item's own may not be loaded yet) and the item's icon.
-local function ItemSource(id)
-    return { name = C_Spell.GetSpellName(id), icon = C_Item.GetItemIconByID(Data[id][4]) }
+-- Whether the entry is tracked without its profession's recipe list: an item's use, or a spell of no profession.
+local function Standalone(id)
+    local d = Data[id]
+    return d ~= nil and (d[4] ~= nil or not d[2])
+end
+
+-- Whether the entry is a spell of no profession, which the Cooldowns window casts on a click.
+function Cooldowns.IsSpell(id)
+    local d = Data[id]
+    return d ~= nil and not d[2]
+end
+
+-- Name and icon for such an entry: the spell's name (an item's own may not be loaded yet), and the item's icon or
+-- the spell's.
+local function Source(id)
+    local item = Data[id][4]
+    return { name = C_Spell.GetSpellName(id), icon = item and C_Item.GetItemIconByID(item) or C_Spell.GetSpellTexture(id) }
 end
 
 -- The recipe's cooldown in seconds, nil when the data doesn't know it.
@@ -223,7 +242,7 @@ end
 -- cooldown of every recipe sharing its category. The cooldown may not be set the moment the cast succeeds, so it is
 -- read again shortly after.
 function Cooldowns:OnCast(spellID)
-    if not (FP.Recipes.byID[spellID] or Entry(spellID) or Cooldowns.ItemID(spellID)) then return end
+    if not (FP.Recipes.byID[spellID] or Entry(spellID) or Standalone(spellID)) then return end
     local ids, category = { spellID }, Data[spellID] and Data[spellID][3]
     if category then
         wipe(ids)
@@ -237,7 +256,7 @@ function Cooldowns:OnCast(spellID)
         local changed
         for _, id in ipairs(ids) do
             local e = FP.Recipes.byID[id]
-            local src = e and e.learned and e or mine[id] or Cooldowns.ItemID(id) and ItemSource(id)
+            local src = e and e.learned and e or mine[id] or Standalone(id) and Source(id)
             local remaining = src and ReadRemaining(id)
             if remaining and Observe(mine, id, src, remaining, e and (OpenProfession()) or nil) then changed = true end
         end
@@ -262,11 +281,19 @@ function Cooldowns:Probe()
             -- know of it. Its cooldown can be read at any time, so "no cooldown" marks it ready.
             local prof = FP:Profession(d[2])
             if prof and prof.rank >= d[5] then
-                if Observe(mine, id, ItemSource(id), ReadRemaining(id), C_TradeSkillUI.GetTradeSkillDisplayName(d[2])) then
+                if Observe(mine, id, Source(id), ReadRemaining(id), C_TradeSkillUI.GetTradeSkillDisplayName(d[2])) then
                     changed = true
                 end
             elseif mine[id] then
                 mine[id] = nil -- the profession is gone
+                changed = true
+            end
+        elseif not d[2] then
+            -- A spell of no profession: tracked while the character knows it, and read the same way.
+            if IsPlayerSpell(id) then
+                if Observe(mine, id, Source(id), ReadRemaining(id)) then changed = true end
+            elseif mine[id] then
+                mine[id] = nil -- the perk is gone
                 changed = true
             end
         elseif info and info.name then
@@ -280,7 +307,10 @@ function Cooldowns:Probe()
     if changed then self:Changed() end
 end
 
-function Cooldowns:Changed() FP:Changed("cooldowns") end
+function Cooldowns:Changed()
+    FP:Changed("cooldowns")
+    FP.Link:OwnChanged()
+end
 
 -- End times saved wrapped (0.11.0 and earlier), on every character, so alts show right before they log in: WRAP comes
 -- off, and what is still longer than the recipe's cooldown is set to ready. True when anything changed.

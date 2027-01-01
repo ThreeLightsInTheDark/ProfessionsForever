@@ -511,7 +511,7 @@ function W.PlaceNext(key, cands, title, what, stay)
     local pick = cands[at]
     local where = W.Where(pick.name or pick.npc or "?", pick.area or pick.zone)
     if not Place(pick.uiMap, pick.x, pick.y, title(where, pick), NpcOf(pick)) then return end
-    active.cycle, active.at = key, at
+    active.cycle, active.at, active.pick = key, at, pick
     local dist = W.DistanceTo(pick)
     local text = what and ("%s: %s"):format(what, where) or where
     if n > 1 then
@@ -521,6 +521,13 @@ function W.PlaceNext(key, cands, title, what, stay)
         FP:Print(dist and L["Waypoint set: %s (about %d yards)"]:format(text, dist) or L["Waypoint set: %s (on another continent)"]:format(text))
     end
     return pick
+end
+
+-- Where a rare spawn vendor's spot leads now: the place of its that the standing waypoint was clicked on to (W.PlaceNext),
+-- else the spot itself. For what points at the vendor besides the navigator (Recipe Scout's arrow and distance).
+function W.SpotPlace(spot)
+    local pick = spot.rare and active and active.pick
+    return pick and not pick.quest and pick.id == spot.id and pick or spot
 end
 
 -- A copy of `cands` nearest first (W.SortNearest), for lists that are kept and must not be reordered.

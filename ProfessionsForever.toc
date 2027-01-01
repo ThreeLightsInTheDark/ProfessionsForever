@@ -4,7 +4,7 @@
 ## Author: ThreeLightsInTheDark (Thorgrim Lightfist - PvE)
 ## X-Email: professionsforever@gmail.com
 ## X-License: GPL-3.0-only
-## Version: 0.14.2
+## Version: 0.15.0
 ## Category: Professions
 ## IconTexture: Interface\AddOns\ProfessionsForever\Media\icon
 ## SavedVariables: ProfessionsForeverDB
@@ -14,6 +14,7 @@
 ## AddonCompartmentFuncOnEnter: ProfessionsForever_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ProfessionsForever_OnAddonCompartmentLeave
 
+embeds.xml
 Locales\enUS.lua
 Locales\deDE.lua
 Locales\esES.lua
@@ -35,6 +36,7 @@ Alts\TransferPlanner.lua
 Alts\Outgoing.lua
 Alts\Mailbox.lua
 Alts\AltProfessions.lua
+Alts\AccountLink.lua
 Core\Prices.lua
 Core\NeutralPrices.lua
 Core\Tools.lua
@@ -51,6 +53,7 @@ Core\KnownRecipes.lua
 Data\Disenchant.lua
 Core\Disenchant.lua
 Core\DisenchantRecord.lua
+Core\RecordExport.lua
 Core\Cooldowns.lua
 Core\Queue.lua
 Core\QueueRunner.lua
@@ -79,6 +82,7 @@ Libs\ThreeLightsLib\Launcher.lua
 Libs\ThreeLightsLib\WhatsNew.lua
 UI\Common\ListHeader.lua
 UI\Common\CombatClose.lua
+UI\Common\CopyWindow.lua
 UI\ExtraSpell.lua
 UI\ProfessionOpener.lua
 Core\Fishing.lua
@@ -146,10 +150,12 @@ Core\ZoneRecipes.lua
 Panels\ZoneRecipes.lua
 Panels\Sources.lua
 UI\Options\OptionsAlts.lua
+UI\Options\OptionsLink.lua
 UI\Options\OptionsIntegrations.lua
 UI\Options\OptionsQuick.lua
 UI\Options\OptionsTooltips.lua
 UI\Options\OptionsFishing.lua
+UI\Options\OptionsRecorded.lua
 UI\Options\OptionsAbout.lua
 UI\Options\Options.lua
 UI\Minimap.lua

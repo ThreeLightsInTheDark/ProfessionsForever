@@ -48,6 +48,8 @@ local function Aim(f, text)
     local facing = GetPlayerFacing()
     for _, row in ipairs(f.rows) do
         if row:IsShown() and row.isSource then
+            -- A rare spawn vendor's row follows the place its waypoint was clicked on to.
+            if text then row.cont, row.wx, row.wy = FP.Waypoint.SpotWorldPos(FP.Waypoint.SpotPlace(row.entry.spot)) end
             local near = px and row.cont and row.cont == pc
             local north, west = near and row.wx - px, near and row.wy - py
             if near and facing then
@@ -177,7 +179,9 @@ local function SourceText(e)
     if e.kind == "Q" then return UI.QuestSource(e.spot) end
     if e.kind == "D" then return L["Dropped by: %s"]:format(e.npc) end
     if e.kind == "O" then return L["Found in: %s"]:format(e.npc) end
-    return L["Sold by: %s"]:format(e.npc)
+    -- A rare spawn says so: it may not be up.
+    local text = L["Sold by: %s"]:format(e.npc)
+    return e.spot.rare and ("%s (%s)"):format(text, L["Rare Spawn"]) or text
 end
 
 local function CanWaypoint(e)
@@ -226,6 +230,7 @@ local function RowClick(row, button)
     else
         UI:OpenRecipe(e.recipe, e.skillLine)
     end
+    Aim(frame, true) -- a waypoint clicked on to a rare spawn's next place moves its row's arrow at once
 end
 
 -- Row i of the list: a profession's header (icon and name), a source (who, how far, the arrow) or a recipe (name,
@@ -320,7 +325,7 @@ end
 -- One row for whoever offers the recipes that follow, with the one distance and arrow they share.
 local function FillSource(source, e)
     source.entry, source.isSource = e, true
-    source.cont, source.wx, source.wy = FP.Waypoint.SpotWorldPos(e.spot)
+    source.cont, source.wx, source.wy = FP.Waypoint.SpotWorldPos(FP.Waypoint.SpotPlace(e.spot))
     source:EnableMouse(true)
     source.icon:Hide()
     source.skill:Hide()

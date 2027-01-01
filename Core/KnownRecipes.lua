@@ -24,9 +24,13 @@ function Known:Snapshot()
     end
     rec.known = known
     index, lists = nil, nil
+    FP.Link:OwnChanged()
 end
 
 FP.Alts:OnRemove(function() index, lists = nil, nil end)
+
+-- A record's known recipes were written from outside this file (a linked account's character, Alts/AccountLink.lua).
+function Known:Invalidate() index, lists = nil, nil end
 
 -- Keys of the characters known to know the recipe. Treat the result as read-only.
 function Known:Who(recipeID)

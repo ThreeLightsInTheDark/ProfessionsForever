@@ -137,6 +137,7 @@ local defaults = {
     altMode = "include", -- other characters' materials: never | show | include (in planning)
     characters = {}, -- [name-realm] = cached bags and bank of each character, see AltInventory.lua
     skipImport = {}, -- [name-realm] = true for Syndicator characters removed from that cache
+    linkedAccounts = {}, -- [account id] = your other WoW accounts linked to this one, see AccountLink.lua
     transfers = {}, -- [crafter name-realm] = what each alt should send it, see Outgoing.lua
     professionData = {}, -- [skill line] = a profession's category tree, see AltProfessions.lua
     sortKey = "name", sortDesc = false,
@@ -296,7 +297,7 @@ FP.defaults = defaults
 local NO_DEFAULT = { "accent", "trackerPos", "launcherPos", "mainEnchanter" } -- mainEnchanter: nil is Automatic
 
 -- Saved data rather than options, so a reset leaves it alone.
-local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, questRecipes = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, vendorOdd = true, vendorVisits = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
+local DATA_KEYS = { guideAdded = true, guideCurrent = true, guidePlans = true, trainerRecipes = true, trainerLearn = true, trainerRanks = true, trainerNot = true, questRecipes = true, trainers = true, hiddenItems = true, bankers = true, vendors = true, vendorOdd = true, vendorVisits = true, shopping = true, shoppingFaction = true, neutralPrices = true, characters = true, skipImport = true, linkedAccounts = true, transfers = true, professionData = true, deObserved = true, deLog = true, writsDone = true, fishCVars = true, cratePay = true, writCustomers = true, writQty = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -395,6 +396,7 @@ FP:RegisterEvent("PLAYER_LOGIN", function(self)
     self.Shop:MoveOldQueueShare()
     self.Shop:MoveToAccountList() -- after it: that one works on the list as it was
     self.Alts:Init()
+    self.Link:Init()
     self.Queue:OnLogin()
     self.AltProfs:RecordRanks()
     self.Known:Snapshot()

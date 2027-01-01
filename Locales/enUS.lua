@@ -394,6 +394,7 @@ for _, k in ipairs({
     "%dd %dh", "%dd", "%dh %dm", "%dh", "%dm", "<1m", "Ready in %s", "Ready at %s",
     "Cooldown: %s - ready", "Cooldown: %s - %s left", "Cooldown: %s left",
     "Not seen yet. Learn it, or open its profession, to track it.",
+    "Click: Cast", "Click: cast this spell",
     "Click: open this recipe", "Right-click: ignore this cooldown", "Right-click: stop ignoring this cooldown",
     "Ignored", "Show Ignored", "List the cooldowns you ignored, so they can be turned back on.",
     "No recipes with a cooldown known yet. Open a profession that has one.",
@@ -854,6 +855,30 @@ for _, k in ipairs({
     "What a click does, each action on a line of its own. Off: all on one line, \"Click: Auction House, Right: Menu\".",
     "\"40x\" before each recipe: how many crafts are queued.",
     "Lines",
+
+    -- Recorded data export (Options, About)
+    "Export Recorded Data", "Recorded Data",
+    "The trainers, vendors, bankers and disenchant results you recorded, as one string to send to the addon's author for the next version's data. It holds no character names or inventory. Press Ctrl+C in the window that opens, then paste it in Discord.",
+
+    -- Linked accounts (Options, General)
+    "Linked Accounts",
+    "Link two of your WoW accounts so each sees what the other's characters know. Log in a character on both accounts at the same time, then enter each one's name on the other. The name is the full name, first and last.",
+    "Character Name",
+    "Link",
+    "Linked",
+    "No linked accounts.",
+    "Unlink",
+    "Forgets this account and its characters here. Unlink on the other account too.",
+    "Updated %s ago",
+    "No characters received yet.",
+    "Waiting for: %s",
+    "Stop waiting for this character.",
+    "%s is not online. Check the name.",
+    "Linking may not work on a trial account.",
+    "%s's account",
+    "Linked with %s's account.",
+    "Waiting for %s. On that character, enter %s under Options, General, Linked Accounts.",
+    "Sharing what your characters know with your other WoW accounts.",
 }) do
     if rawget(L, k) == nil then L[k] = k end
 end

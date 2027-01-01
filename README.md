@@ -108,6 +108,12 @@
 - The Transfer Planner opens by itself at a mailbox or bank when there is something to send, collect or withdraw, and closes again with it.
 - **Manual Transfers** (the letter button in the Transfer Planner's title bar) send items or gold between your characters, apart from any queue: pick a character, an item (type it, or drop a stack from your bags on the window) and an amount, and/or gold, then **Send** or **Ask**. They show on the sender's list, login reminder and mailbox prompt, and the Mail button attaches them. Click one to change it; click its X or right-click it to remove it. Soulbound items are refused.
 
+### Linked accounts
+- Two of your WoW accounts can share what their characters know. Log in a character on each at the same time, then name each one on the other: Options, General, Linked Accounts, or `/pf link <name>` with the full name. Nothing is shown to a character that was only named by someone else. A name you entered that has not answered is listed as "Waiting for"; click its x to stop waiting. If that character is not online, chat says so. Linking may not work on a trial account.
+- Once linked, each account has the other's characters with their professions, known recipes and cooldowns: in the Overview's Character menu, in the Cooldowns window, and wherever a tooltip or list names your characters that know a recipe.
+- The data is sent by whispered addon messages while a character of each account is online: everything at login, and a character again a few seconds after its skills, recipes or cooldowns change. Bags, bank and mail are not sent; Syndicator's own account sharing covers those.
+- The Linked Accounts page lists each linked account with the characters it sent and how long ago each was updated. **Unlink** forgets the account and removes those characters here; unlink on the other account too. A character you remove under Options, General, Alt Inventory is not added again.
+
 ### Disenchanting Mode
 - On the Enchanting tab, the dust icon swaps the recipes for the gear in your bags and bank that can be disenchanted, plus the unbound gear on your other characters (to mail over). The list has the recipe list's search, sort, groups, row spacing and filters (quality, bank items, other characters, equipment set pieces, only what's worth disenchanting).
 - Pick an item to see what it may give, with chances and amounts, and whether it's worth more sold to a vendor, disenchanted or sold at auction (with Auctionator, after the auction house cut). The best choice is highlighted, and the Disenchant button casts Disenchant on it. Items in an equipment set are marked and ask for confirmation first.
@@ -185,7 +191,7 @@
 
 ### Recipe cooldowns
 - A recipe with a cooldown (transmutes, Mooncloth and the like) shows the cooldown's length above the description in the recipe panel, then either "ready" or the time left. A recipe on cooldown also shows its time next to its name in the list, and its craft buttons are off until it is ready.
-- Which recipes have a cooldown, and how long it is, comes from `Data/Cooldowns.lua`, generated from the game's data by `tools/gen_cooldowns.py`. A character's cooldown recipes are tracked once they are known, so the **Cooldowns** window lists every character's, ready ones first, with recipes that share a cooldown counted once as ready. Click a row of the current character to open that recipe, switching profession if needed. Right-click a row to ignore that cooldown for that character for good; tick **Show ignored** to list the ignored ones and right-click again to turn one back on. The Salt Shaker is tracked the same way on every leatherworker with the skill to use one (250). A cooldown a character can't use yet is listed in gray with the skill it takes, in red while the character is below it.
+- Which recipes have a cooldown, and how long it is, comes from `Data/Cooldowns.lua`, generated from the game's data by `tools/gen_cooldowns.py`. A character's cooldown recipes are tracked once they are known, so the **Cooldowns** window lists every character's, ready ones first, with recipes that share a cooldown counted once as ready. Click a row of the current character to open that recipe, switching profession if needed. Right-click a row to ignore that cooldown for that character for good; tick **Show ignored** to list the ignored ones and right-click again to turn one back on. The Salt Shaker is tracked the same way on every leatherworker with the skill to use one (250), and Dedicated Study on every character that knows it; a click on its row casts it when it is ready. The window closes when combat starts and can't be opened during combat. A cooldown a character can't use yet is listed in gray with the skill it takes, in red while the character is below it.
 - At login, one chat line per character names its ready cooldowns (recipes sharing a cooldown are grouped, like "Transmute (9)"); an option turns it off. The minimap tooltip shows how many are ready.
 - The crafting queue crafts a tracked recipe once at a time and skips it while it is on cooldown.
 
@@ -201,6 +207,7 @@
 - Trainers, bankers and vendors you open are remembered (with the recipes and items a vendor sells), so the lookup improves as you play. They are saved account-wide and only used for characters of a faction that has opened them, or that the built-in data lists them for (a neutral vendor opened on one faction serves the other too).
 - `Data/ClassicNpcs.lua` ships the profession trainers, bankers and vendors of reagents and recipes from [cmangos/classic-db](https://github.com/cmangos/classic-db), so navigation works without Questie, with the trainers Forever added from ForeverTDB, the recipe vendors it added from forever-db, and the trainers and bankers only QuestieDB has. `Data/RecipeSources.lua` ships who or what each recipe is learned from: trainers, vendors, drops, objects and quest rewards, from QuestieDB, forever-db, ForeverTDB and classic-db, each under the best source that has it. `tools/gen_npcs.py` generates both (task **Update NPC data**; run `tools/gen_recipes.py` first), with `tools/recipe_sources.py` gathering the recipe sources. Recorded NPCs win over them.
 - `Data/Npcs.lua` ships NPCs players recorded in game, including ones classic-db lacks. `tools/merge_npcs.lua` merges players' `SavedVariables/ProfessionsForever.lua` files into it: `luajit tools/merge_npcs.lua <file>...`. The files are run in an empty environment and validated, but still only merge ones you trust.
+- **Export Recorded Data** (Options, Recorded Data, or `/pf export`) puts everything you recorded into one string to copy and send to the addon's author: the trainers, vendors and bankers you met and your disenchant results. It holds no character names or inventory. `tools/decode_export.py <file>` turns a file holding such a string into a Lua file `tools/merge_npcs.lua` takes.
 - Right-click Polestar's arrow, or use the **Clear waypoint** button, to remove it. Waypoints also clear on arrival.
 
 ### Look and feel
@@ -266,6 +273,8 @@ Features that need a missing addon are hidden rather than shown disabled. Each h
 | `/pf swapback` | Put your normal gear back on after One-Click Fishing |
 | `/pf route` | Toggle the Skill Up Route window |
 | `/pf whatsnew` | Show what's new in this version |
+| `/pf export` | Show your recorded data as a string to copy and send in |
+| `/pf link <name>` | Link the account of that character, another WoW account of yours; without a name, open Linked Accounts |
 | `/pf options` | Open the settings |
 | `/pf reset` | Reset window position and size |
 | `/pf clearway` | Remove the active waypoint |
@@ -310,6 +319,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Core/Chain.lua`, `Core/ReagentUses.lua` | Crafting a short reagent first; which recipes use a reagent |
 | `Core/KnownRecipes.lua` | Which of your characters know each recipe |
 | `Core/Disenchant.lua`, `Core/DisenchantRecord.lua` | Disenchant loot tables, values, the gear that can be disenchanted and your enchanters; recording your disenchants, the log of them, your seen rates and how they compare with the data |
+| `Core/RecordExport.lua` | Your recorded data as one string to send in |
 | `Core/Inventory.lua` | Bag and bank counts, withdrawing from the bank |
 | `Core/Prices.lua` | Auction prices (Auctionator or Advanced Market Tool), craft cost and profit |
 | `Core/Tools.lua` | Tool and station requirements |
@@ -323,6 +333,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | **Alts/** | **Other characters** |
 | `Alts/AltInventory.lua` | Account-wide cache of every character's bags, bank, mail and unbound gear |
 | `Alts/AltProfessions.lua` | Every character's professions, and browsing another character's profession |
+| `Alts/AccountLink.lua` | Linking two of the player's WoW accounts, and the whispered addon messages between them |
 | `Alts/TransferPlanner.lua` | Allocates enabled alts' stock against requirements; the one source of transfer and shortage results; what to fetch from your own bank and mailbox |
 | `Alts/Outgoing.lua` | What each character should mail the others, calculated from their queues |
 | `Alts/Mailbox.lua` | Writing and attaching a mail, reading the inbox, collecting from it |
@@ -332,6 +343,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | `Waypoints/WaypointVendors.lua`, `WaypointTrainers.lua`, `WaypointBankers.lua` | Vendor, trainer and banker navigation |
 | `Waypoints/WaypointSources.lua` | The quests that reward a recipe, where its item drops and how likely, and the calendar's holidays |
 | `Waypoints/WaypointSourceList.lua` | Every source of a recipe as rows for the Sources list, with what data each comes from |
+| **Libs/** (others) | AceComm-3.0, AceSerializer-3.0, LibDeflate and what they need, copied from Castellan and loaded by `embeds.xml` |
 | **Libs/ThreeLightsLib/** | **The shared UI library (a copy from the ThreeLightsLib repository; change it there and sync)** |
 | `UI/Host.lua` | What the library needs to know about this addon: its name, the saved options, the main window's scale and lock |
 | `Skin.lua`, `Controls.lua`, `Menu.lua` | Skins, EllesmereUI integration, fonts; buttons, steppers, placeholders, tooltips; dropdown menus |
@@ -340,6 +352,7 @@ Before deploying, `tools/check.py` (the "Check addon code" task) checks the code
 | **UI/Common/** | **This addon's own building blocks** |
 | `UI/Common/ListHeader.lua` | The search, sort, category, row spacing and filter rows above the recipe list and Disenchanting Mode's list |
 | `UI/Common/SidePanel.lua`, `UI/Common/CombatClose.lua` | Building, docking and pinning the side windows, their window buttons; closing windows as combat starts |
+| `UI/Common/CopyWindow.lua` | The window with text to copy out of the game |
 | **UI/** | **The main window** |
 | `UI/UI.lua`, `UI/Shared.lua`, `UI/Redraw.lua` | The window frame, refresh and title bar; shared constants; redrawing windows once when data changes |
 | `UI/SkillBarArt.lua` | The game's animated fill inside a skill bar (Animated Skill Bars) |

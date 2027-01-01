@@ -1,7 +1,8 @@
 local addonName, FP = ...
 local W = FP.Waypoint
 
--- Each recording notes the addon version and game build that made it; tools/merge_npcs.lua lets newer recordings win.
+-- Each recording notes the addon version and game build that made it, and the day (as 20261228):
+-- tools/merge_npcs.lua lets newer recordings win.
 local VERSION = C_AddOns.GetAddOnMetadata(addonName, "Version")
 local BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -181,7 +182,7 @@ function W.Remember(kind)
     entry.npc = UnitName("npc")
     -- The zone the game names where you stand ("City of Dalaran"), which Questie may file under a parent zone.
     entry.zone = GetRealZoneText()
-    entry.ver, entry.build = VERSION, BUILD
+    entry.ver, entry.build, entry.day = VERSION, BUILD, tonumber(date("%Y%m%d"))
     local faction = UnitFactionGroup("player")
     if faction then entry[faction:lower()] = true end
     return entry, npcId, isNew
