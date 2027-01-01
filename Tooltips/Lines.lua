@@ -77,16 +77,16 @@ local PRICES = "auction,neutral,vendor,_,"
 local QUEUE = "onList,queue,queueRecipes+,madeBy,stillToBuy"
 local RECIPE = "sources,knownBy,couldLearn,couldLater"
 Tips:AddLayout("items", { label = L["Items"], desc = L["Item tooltips outside the addon's windows, such as in your bags or at the auction house."], sample = "reagent", samples = { gear = true },
-    default = PRICES .. "craftsInto,_," .. QUEUE .. ",_,deSummary,deDetail+,_,keyHint" })
+    default = PRICES .. "usedIn,_,craftsInto,_," .. QUEUE .. ",_,deSummary,deDetail+,_,keyHint" })
 Tips:AddLayout("recipe", { label = L["Recipes"], desc = L["Recipe items, such as patterns and plans, wherever they are shown."], sample = "pattern",
     default = PRICES .. RECIPE .. ",_," .. QUEUE .. ",_,window,hints,sourcesKey,keyHint" })
 Tips:AddLayout("order", { label = L["Crates & Writs"], desc = L["Crates and writs outside the addon's windows."], sample = "crate", samples = { writ = true },
     default = PRICES .. "crate,writ,_,keyHint" })
 Tips:AddLayout("shop", { label = L["Shopping List"], desc = L["The rows of the Shopping List."], sample = "shop",
-    default = "auction,neutral,vendor,rowCost,_,queue,queueRecipes+,madeBy,yourChange,_,altChars,altTotal,altToBuy,_,altIgnored,_,window,hints,keyHint",
+    default = "auction,neutral,vendor,rowCost,_,usedIn,_,queue,queueRecipes+,madeBy,yourChange,_,altChars,altTotal,altToBuy,_,altIgnored,_,window,hints,keyHint",
     also = RECIPE .. ",sourcesKey" })
 Tips:AddLayout("window", { label = L["Windows"], desc = L["Items in the addon's other windows, such as the recipe list and the Transfer Planner."], sample = "recipe",
-    default = PRICES .. "window,hints,sourcesKey,keyHint",
+    default = PRICES .. "usedIn,_,window,hints,sourcesKey,keyHint",
     also = "craftsInto," .. QUEUE .. ",deSummary,deDetail+" })
 
 -- A row of the Shopping List (or anything else with a place in the plan) has its own kind; any other tooltip of

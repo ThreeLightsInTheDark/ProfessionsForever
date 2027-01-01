@@ -102,10 +102,19 @@ function O.BuildTipLines(page)
     Check(page, L["Show How Many Are in the Bank"], "altTipBank", L["\"(26 bank)\" after what they have."])
     Check(page, L["Show What to Send"], "altTipSend",
         L["\"Send 42\": what the plan takes from them. \"Could Send\" while your alts don't count toward planning."])
+
+    O.Section(page, L["Used In"])
+    Check(page, L["Mark Queued Reagents"], "tipTrackedReagents",
+        L["Mark professions whose recipes in your crafting queue need this reagent."])
+    Check(page, L["Mark Tracked Reagents"], "tipObjectiveReagents",
+        L["Mark professions whose recipes in the objective tracker need this reagent."])
+    Check(page, L["Mark Favorite Recipes"], "tipFavoriteReagents",
+        L["Show a star if a favorite recipe uses this reagent."])
 end
 
 function O.ResetTipLines()
-    O.ResetKeys("queueTooltipGroup", "queueTooltipCrafts", "altTipBank", "altTipSend")
+    O.ResetKeys("queueTooltipGroup", "queueTooltipCrafts", "altTipBank", "altTipSend", "tipTrackedReagents",
+        "tipObjectiveReagents", "tipFavoriteReagents")
 end
 
 ---------------------------------------------------------------------------
