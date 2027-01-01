@@ -165,8 +165,8 @@ end
 -- with no discount, 0.9 with Bartering's two points or the Honored discount; Waypoints/WaypointVendors.lua); nil for
 -- an item no vendor is known to sell. In order: the full price seen in a vendor's window, a price reviewed by hand
 -- for a vendor that serves you (FP.VendorSeen), the game's own (FP.VendorPrices, Data/VendorPrices.lua) for a recipe
--- item or a reagent a known vendor sells without a limit, or for a tool vendors sell (FP.ToolPrice, Data/Recipes.lua:
--- Flint and Tinder, Blacksmith Hammer), and last the one Auctionator or Advanced Market Tool saw in a vendor's window
+-- item its sources list a vendor for, or a reagent a known vendor sells without a limit, or for a tool vendors sell
+-- (FP.ToolPrice, Data/Recipes.lua: Flint and Tinder, Blacksmith Hammer), and last the one Auctionator or Advanced Market Tool saw in a vendor's window
 -- (with Use Auction Prices on; the tool's GetMerchantPrice, from its 2.9 on: its GetVendorPrice is what a vendor
 -- pays). Theirs has the discount of whichever character saw it in it, so no share comes with it, and it only stands
 -- in where the addon has no price of its own. It needs no auction prices.
@@ -179,7 +179,11 @@ function P:VendorUnit(itemID)
         share = W:VendorShare(seen[2])
         return seen[1] * share, share
     end
-    local full = (FP.RecipeItems[itemID] or W:SoldWithoutLimit(itemID)) and FP.VendorPrices[itemID] or FP.ToolPrice[itemID]
+    -- Nearly every recipe item has a price in the game's data, also one that only drops: it needs a vendor too.
+    local recipeID = FP.RecipeItems[itemID]
+    local sold
+    if recipeID then sold = W:SellsRecipe(recipeID) else sold = W:SoldWithoutLimit(itemID) end
+    local full = sold and FP.VendorPrices[itemID] or FP.ToolPrice[itemID]
     if full then
         share = W:ItemShare(itemID)
         return full * share, share
